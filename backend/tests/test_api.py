@@ -269,6 +269,75 @@ def test_backfill_unknown_source(client):
     assert resp.status_code == 404
 
 
+def test_backfill_happy_path(client, monkeypatch):
+    """Admin posts /backfill; sync_source runs with the custom window
+    and the response surfaces failures count."""
+    h = _auth_header(client)
+
+    captured: dict = {}
+
+    def _fake_sync(source_code, start=None, end=None):
+        captured["source_code"] = source_code
+        captured["start"] = start
+        captured["end"] = end
+        return {"source": source_code, "status": "success", "records": 42, "failures": 0}
+
+    # The router imports sync_source by name, so patch at the source module.
+    from app.api import sources as sources_api
+
+    monkeypatch.setattr(sources_api, "sync_source", _fake_sync)
+
+    resp = client.post(
+        "/api/sources/fred/backfill",
+        json={"start": "2010-01-01", "end": "2020-12-31"},
+        headers=h,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "success"
+    assert body["records"] == 42
+    assert body["failures"] == 0
+    assert captured["source_code"] == "fred"
+    # Dates round-trip through the schema
+    assert str(captured["start"]) == "2010-01-01"
+    assert str(captured["end"]) == "2020-12-31"
+
+
+def test_backfill_reports_failures(client, monkeypatch):
+    h = _auth_header(client)
+    from app.api import sources as sources_api
+
+    monkeypatch.setattr(
+        sources_api,
+        "sync_source",
+        lambda *a, **kw: {"source": "fred", "status": "partial", "records": 5, "failures": 3},
+    )
+    resp = client.post(
+        "/api/sources/fred/backfill",
+        json={"start": "2020-01-01"},
+        headers=h,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "partial"
+    assert body["failures"] == 3
+
+
+def test_sync_endpoint_calls_sync_source_with_default_window(client, monkeypatch):
+    """Plain /sync (no backfill body) exercises the default-window path."""
+    h = _auth_header(client)
+    from app.api import sources as sources_api
+
+    monkeypatch.setattr(
+        sources_api,
+        "sync_source",
+        lambda *a, **kw: {"source": "fred", "status": "success", "records": 10, "failures": 0},
+    )
+    resp = client.post("/api/sources/fred/sync", headers=h)
+    assert resp.status_code == 200
+    assert resp.json()["records"] == 10
+
+
 def test_list_indicators_has_total_count_header(client):
     h = _auth_header(client)
     resp = client.get("/api/indicators", headers=h)

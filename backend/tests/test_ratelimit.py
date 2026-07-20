@@ -13,6 +13,7 @@ import time
 import pytest
 
 from app.core import ratelimit
+from app.db import reset_engine_cache
 
 
 def test_parse_limit_accepts_standard_specs():
@@ -76,3 +77,134 @@ def test_make_limiter_dep_noop_when_disabled(monkeypatch):
     # Should not raise even though limit is 1/minute and we call many times
     for _ in range(20):
         dep(FakeRequest())
+
+
+class _FakePipe:
+    """Minimal subset of redis-py pipeline used by _check_redis.
+
+    Backs onto a dict-of-dicts: outer key is the redis key, inner dict
+    is member -> score. This matches ZSET semantics: zadd with the same
+    member updates the score rather than adding a duplicate.
+    """
+
+    def __init__(self, store):
+        self._store = store
+        self._ops: list[tuple] = []
+
+    def zremrangebyscore(self, key, low, high):
+        self._ops.append(("zremrangebyscore", key, low, high))
+
+    def zcard(self, key):
+        self._ops.append(("zcard", key))
+
+    def zadd(self, key, mapping):
+        self._ops.append(("zadd", key, mapping))
+
+    def expire(self, key, ttl):
+        self._ops.append(("expire", key, ttl))
+
+    def execute(self):
+        results: list = []
+        for op in self._ops:
+            kind = op[0]
+            if kind == "zremrangebyscore":
+                _, key, low, high = op
+                zset = self._store.setdefault(key, {})
+                # Drop members whose score is in [low, high]
+                for m in [k for k, v in zset.items() if low <= v <= high]:
+                    del zset[m]
+                results.append(0)
+            elif kind == "zcard":
+                _, key = op
+                results.append(len(self._store.get(key, {})))
+            elif kind == "zadd":
+                _, key, mapping = op
+                zset = self._store.setdefault(key, {})
+                added = 0
+                for member, score in mapping.items():
+                    if member not in zset:
+                        added += 1
+                    zset[member] = score
+                results.append(added)
+            elif kind == "expire":
+                results.append(True)
+        self._ops.clear()
+        return results
+
+
+class _FakeRedis:
+    """In-memory Redis stand-in for unit tests of the Redis path."""
+
+    def __init__(self):
+        # outer: key -> {member: score}
+        self.store: dict[str, dict[str, float]] = {}
+
+    def pipeline(self):
+        return _FakePipe(self.store)
+
+    def zrem(self, key, member):
+        zset = self.store.get(key, {})
+        if member in zset:
+            del zset[member]
+            return 1
+        return 0
+
+
+@pytest.fixture
+def fake_redis(monkeypatch):
+    fake = _FakeRedis()
+
+    def _fake_get_redis_client():
+        return fake
+
+    monkeypatch.setattr(ratelimit, "_redis", _fake_get_redis_client)
+    return fake
+
+
+def test_check_redis_allows_under_limit(fake_redis):
+    fake_redis.store.clear()
+    now = 1_000_000.0
+    for i in range(3):
+        assert ratelimit._check_redis("k", count=5, window=60, now=now + i) is True
+    # 4th still under limit
+    assert ratelimit._check_redis("k", count=5, window=60, now=now + 10) is True
+
+
+def test_check_redis_blocks_at_limit(fake_redis):
+    fake_redis.store.clear()
+    now = 1_000_000.0
+    # 5 distinct `now` values → 5 distinct members, all under limit
+    for i in range(5):
+        assert ratelimit._check_redis("k", count=5, window=60, now=now + i) is True
+    # 6th within the window should be blocked (now+10 < 60s window)
+    assert ratelimit._check_redis("k", count=5, window=60, now=now + 10) is False
+    # And the rejected request must not have been added to the set
+    assert len(fake_redis.store["k"]) == 5
+
+
+def test_check_redis_blocks_after_limit_and_undoes_add(fake_redis):
+    """Critical invariant: when over-limit, the speculative zadd is undone."""
+    fake_redis.store.clear()
+    now = 1_000_000.0
+    for i in range(3):
+        ratelimit._check_redis("k", count=3, window=60, now=now + i)
+    pre = len(fake_redis.store["k"])
+    assert pre == 3
+    # Over-limit call within the window must not increase the set size
+    assert ratelimit._check_redis("k", count=3, window=60, now=now + 10) is False
+    assert len(fake_redis.store["k"]) == 3
+
+
+def test_check_redis_prunes_expired_entries(fake_redis):
+    """zremrangebyscore should evict members older than the window."""
+    fake_redis.store.clear()
+    base = 1_000_000.0
+    # Add 3 entries at base
+    for i in range(3):
+        ratelimit._check_redis("k", count=10, window=60, now=base + i)
+    # Advance well past the window — old entries should be pruned by
+    # zremrangebyscore inside _check_redis, leaving room for a new add.
+    result = ratelimit._check_redis("k", count=3, window=60, now=base + 1000)
+    assert result is True
+    # Only the fresh entry should remain
+    assert len(fake_redis.store["k"]) == 1
