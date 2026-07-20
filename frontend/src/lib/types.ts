@@ -1,0 +1,79 @@
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  username: string;
+}
+
+export interface Whoami {
+  username: string;
+  is_admin: boolean;
+}
+
+export interface IndicatorSummary {
+  id: number;
+  code: string;
+  name: string;
+  source_id: number;
+  frequency: string;
+  unit: string | null;
+  category: string | null;
+  country: string | null;
+  description: string | null;
+  first_observed: string | null;
+  last_observed: string | null;
+}
+
+export interface IndicatorDetail extends IndicatorSummary {
+  tags: Record<string, unknown> | null;
+  created_at: string | null;
+  updated_at: string | null;
+  observation_start: string | null;
+  observation_end: string | null;
+  last_synced_at: string | null;
+}
+
+export interface ObservationPoint {
+  timestamp: string;
+  value: string | null;
+}
+
+export interface IndicatorSeries {
+  indicator: IndicatorSummary;
+  observations: ObservationPoint[];
+}
+
+export interface DataSourceOut {
+  id: number;
+  code: string;
+  name: string;
+  connector: string;
+  base_url: string | null;
+  enabled: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  failure_count: number;
+  last_error_message: string | null;
+  last_records_fetched: number;
+}
+
+export interface IngestionLogOut {
+  id: number;
+  source_id: number;
+  series_id: number | null;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  records_fetched: number;
+  error_message: string | null;
+}
+
+export interface SyncTriggerResponse {
+  source: string;
+  status: string;
+  records: number | null;
+  error: string | null;
+  failures: number | null;
+}
