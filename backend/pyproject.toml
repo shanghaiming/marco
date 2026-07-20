@@ -53,6 +53,7 @@ addopts = "-ra -q --strict-markers"
 markers = [
     "integration: marks tests that require docker (testcontainers)",
     "slow: marks slow tests",
+    "live: marks tests that hit live external APIs (skipped by default)",
 ]
 
 [tool.ruff]

@@ -99,6 +99,14 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "oecd",
+        "name": "OECD Main Economic Indicators (SDMX)",
+        "connector": "app.connectors.oecd.OecdConnector",
+        "base_url": "https://sdmx.oecd.org",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",

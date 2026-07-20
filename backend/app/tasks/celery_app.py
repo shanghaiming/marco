@@ -79,6 +79,13 @@ celery_app.conf.update(
             "schedule": crontab(hour=9, minute=30),
             "args": ("bis",),
         },
+        # OECD rate-limits aggressively (~30 req/min). Daily at 09:45 UTC,
+        # after BIS finishes. Catalog stays small (~11 series) to fit one window.
+        "sync-oecd-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=9, minute=45),
+            "args": ("oecd",),
+        },
         # Yahoo disabled — geo-blocked from CN. Re-enable in `SEED_SOURCES`
         # and add a beat entry when running from a non-blocked region.
     },
