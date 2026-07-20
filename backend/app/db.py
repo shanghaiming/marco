@@ -28,6 +28,8 @@ def make_session_factory(engine) -> sessionmaker[Session]:
 
 _engine = None
 _session_factory: sessionmaker[Session] | None = None
+_redis_client = None
+_redis_unavailable = False
 
 
 def get_engine():
@@ -46,11 +48,38 @@ def get_session_factory() -> sessionmaker[Session]:
     return _session_factory
 
 
+def get_redis_client():
+    """Return a Redis client, or None if Redis is not reachable.
+
+    Used by the rate limiter. Cached after first successful connection.
+    On failure, marks Redis unavailable so callers fall back to in-memory.
+    """
+    global _redis_client, _redis_unavailable
+    if _redis_client is not None:
+        return _redis_client
+    if _redis_unavailable:
+        return None
+    try:
+        import redis  # type: ignore[import-untyped]
+
+        settings = get_settings()
+        client = redis.from_url(settings.redis_url, socket_connect_timeout=1)
+        client.ping()
+        _redis_client = client
+        return client
+    except Exception:
+        # Redis is optional — fall back to in-memory limiter
+        _redis_unavailable = True
+        return None
+
+
 def reset_engine_cache() -> None:
     """Test helper to force re-creation of engine."""
-    global _engine, _session_factory
+    global _engine, _session_factory, _redis_client, _redis_unavailable
     _engine = None
     _session_factory = None
+    _redis_client = None
+    _redis_unavailable = False
 
 
 def get_db() -> Generator[Session, None, None]:

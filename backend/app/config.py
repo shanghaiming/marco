@@ -22,9 +22,16 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret: str = Field(..., min_length=32, description="JWT signing secret")
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
+    jwt_expire_minutes: int = 30  # short-lived access tokens; use refresh token to renew
+    jwt_refresh_expire_days: int = 30
     admin_username: str = Field(..., description="Admin username")
     admin_password: str = Field(..., description="Admin password (plaintext; compared via compare_digest)")
+
+    # Rate limiting (per-IP login brute-force protection)
+    login_rate_limit: str = Field(
+        default="10/minute",
+        description="Per-IP rate limit on POST /api/auth/login, e.g. '10/minute'",
+    )
 
     # Source API keys
     fred_api_key: str = Field(default="", description="FRED API key (optional)")

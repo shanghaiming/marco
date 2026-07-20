@@ -80,7 +80,44 @@ def test_login_success(client):
     assert body["token_type"] == "bearer"
     assert body["username"] == "admin"
     assert body["access_token"]
+    assert body["refresh_token"]
     assert body["expires_in"] > 0
+
+
+def test_refresh_returns_new_tokens(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    refresh_token = login.json()["refresh_token"]
+    resp = client.post("/api/auth/refresh", json={"refresh_token": refresh_token})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert body["username"] == "admin"
+
+
+def test_refresh_decodes_to_valid_access_token(client):
+    """The access token returned by /refresh must authenticate the user."""
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    refresh_token = login.json()["refresh_token"]
+    refresh_resp = client.post("/api/auth/refresh", json={"refresh_token": refresh_token})
+    access = refresh_resp.json()["access_token"]
+    who = client.get(
+        "/api/auth/whoami", headers={"Authorization": f"Bearer {access}"}
+    )
+    assert who.status_code == 200
+    assert who.json()["username"] == "admin"
+
+
+def test_refresh_rejects_access_token(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    access_token = login.json()["access_token"]
+    resp = client.post("/api/auth/refresh", json={"refresh_token": access_token})
+    assert resp.status_code == 401
+
+
+def test_refresh_rejects_garbage(client):
+    resp = client.post("/api/auth/refresh", json={"refresh_token": "not-a-jwt"})
+    assert resp.status_code == 401
 
 
 def test_login_wrong_password(client):
