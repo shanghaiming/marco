@@ -49,7 +49,10 @@ def login(
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh(body: RefreshRequest) -> TokenResponse:
+def refresh(
+    body: RefreshRequest,
+    _rl: None = Depends(make_limiter(get_settings().refresh_rate_limit)),
+) -> TokenResponse:
     """Exchange a valid refresh token for a fresh access + refresh pair.
 
     The refresh token is type-checked; access tokens are rejected here.

@@ -1,7 +1,7 @@
 """DataSource and IngestionLog schemas."""
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 
 class DataSourceOut(BaseModel):
@@ -38,3 +38,19 @@ class SyncTriggerResponse(BaseModel):
     records: int | None = None
     error: str | None = None
     failures: int | None = None
+
+
+class BackfillRequest(BaseModel):
+    """Backfill window. `end` defaults to today. Range capped at 10 years."""
+
+    start: date
+    end: date | None = None
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> "BackfillRequest":
+        effective_end = self.end or date.today()
+        if self.start > effective_end:
+            raise ValueError("start must be <= end")
+        if (effective_end - self.start).days > 3653:  # ~10 years incl. leap days
+            raise ValueError("backfill range too wide (max 10 years)")
+        return self

@@ -61,6 +61,62 @@ def test_is_disabled_honors_env(monkeypatch):
     assert ratelimit._is_disabled() is False
 
 
+def test_client_ip_ignores_xff_from_untrusted_peer(monkeypatch):
+    """X-Forwarded-For from an untrusted direct peer must NOT be honored."""
+    from app.api import deps  # noqa: F401  -- ensure app.config importable
+    from app.config import reset_settings_cache
+
+    reset_settings_cache()
+    monkeypatch.setenv("TRUSTED_PROXIES", "127.0.0.1,::1")
+
+    class FakeReq:
+        class _U:
+            path = "/x"
+
+        url = _U()
+        headers = {"x-forwarded-for": "9.9.9.9"}
+        client = type("C", (), {"host": "203.0.113.7"})()
+
+    # Direct peer is 203.0.113.7 — not in trusted_proxies → ignore XFF.
+    assert ratelimit._client_ip(FakeReq()) == "203.0.113.7"
+
+
+def test_client_ip_honors_xff_from_trusted_peer(monkeypatch):
+    """When the direct peer is a trusted proxy, XFF is honored."""
+    from app.config import reset_settings_cache
+
+    reset_settings_cache()
+    monkeypatch.setenv("TRUSTED_PROXIES", "127.0.0.1,::1")
+
+    class FakeReq:
+        class _U:
+            path = "/x"
+
+        url = _U()
+        headers = {"x-forwarded-for": "9.9.9.9, 10.0.0.1"}
+        client = type("C", (), {"host": "127.0.0.1"})()
+
+    # Direct peer is 127.0.0.1 — trusted → leftmost XFF entry is used.
+    assert ratelimit._client_ip(FakeReq()) == "9.9.9.9"
+
+
+def test_client_ip_no_xff_returns_direct_host(monkeypatch):
+    from app.config import reset_settings_cache
+
+    reset_settings_cache()
+    monkeypatch.setenv("TRUSTED_PROXIES", "127.0.0.1")
+
+    class FakeReq:
+        class _U:
+            path = "/x"
+
+        url = _U()
+        headers: dict[str, str] = {}
+        client = type("C", (), {"host": "198.51.100.20"})()
+
+    assert ratelimit._client_ip(FakeReq()) == "198.51.100.20"
+
+
 def test_make_limiter_dep_noop_when_disabled(monkeypatch):
     monkeypatch.setenv("RATELIMIT_DISABLED", "1")
     ratelimit._LOGIN_BUCKETS.clear()

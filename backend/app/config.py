@@ -32,6 +32,21 @@ class Settings(BaseSettings):
         default="10/minute",
         description="Per-IP rate limit on POST /api/auth/login, e.g. '10/minute'",
     )
+    refresh_rate_limit: str = Field(
+        default="30/minute",
+        description="Per-IP rate limit on POST /api/auth/refresh, e.g. '30/minute'",
+    )
+    trusted_proxies: str = Field(
+        default="127.0.0.1,::1",
+        description=(
+            "Comma-separated list of trusted reverse-proxy IPs allowed to "
+            "set X-Forwarded-For. Empty means XFF is never trusted."
+        ),
+    )
+
+    @property
+    def trusted_proxies_list(self) -> frozenset[str]:
+        return frozenset(o.strip() for o in self.trusted_proxies.split(",") if o.strip())
 
     # Source API keys
     fred_api_key: str = Field(default="", description="FRED API key (optional)")

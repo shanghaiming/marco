@@ -50,10 +50,25 @@ def parse_limit(spec: str) -> tuple[int, int]:
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    """Return the originating client IP.
+
+    Only honors X-Forwarded-For when the immediate peer is a trusted
+    proxy (configured via Settings.trusted_proxies). This prevents
+    arbitrary clients from spoofing their IP to bypass per-IP limits.
+    """
+    client_host = request.client.host if request.client else "unknown"
+    try:
+        from app.config import get_settings
+
+        trusted = get_settings().trusted_proxies_list
+    except Exception:
+        trusted = frozenset()
+    if client_host in trusted:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            # left-most entry is the original client (per RFC 7239)
+            return forwarded.split(",")[0].strip()
+    return client_host
 
 
 def _redis():

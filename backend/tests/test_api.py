@@ -259,6 +259,28 @@ def test_backfill_validates_dates(client):
     assert resp.status_code == 422
 
 
+def test_backfill_rejects_start_after_end(client):
+    """Range validator: start > end must be a 422."""
+    h = _auth_header(client)
+    resp = client.post(
+        "/api/sources/fred/backfill",
+        json={"start": "2020-12-31", "end": "2020-01-01"},
+        headers=h,
+    )
+    assert resp.status_code == 422
+
+
+def test_backfill_rejects_excessive_range(client):
+    """Range > 10 years must be rejected to prevent resource exhaustion."""
+    h = _auth_header(client)
+    resp = client.post(
+        "/api/sources/fred/backfill",
+        json={"start": "1900-01-01", "end": "2030-12-31"},
+        headers=h,
+    )
+    assert resp.status_code == 422
+
+
 def test_backfill_unknown_source(client):
     h = _auth_header(client)
     resp = client.post(
@@ -289,7 +311,7 @@ def test_backfill_happy_path(client, monkeypatch):
 
     resp = client.post(
         "/api/sources/fred/backfill",
-        json={"start": "2010-01-01", "end": "2020-12-31"},
+        json={"start": "2015-01-01", "end": "2020-12-31"},
         headers=h,
     )
     assert resp.status_code == 200, resp.text
@@ -299,7 +321,7 @@ def test_backfill_happy_path(client, monkeypatch):
     assert body["failures"] == 0
     assert captured["source_code"] == "fred"
     # Dates round-trip through the schema
-    assert str(captured["start"]) == "2010-01-01"
+    assert str(captured["start"]) == "2015-01-01"
     assert str(captured["end"]) == "2020-12-31"
 
 

@@ -1,25 +1,22 @@
 """Source + log endpoints."""
-from datetime import date
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
 from app.db import get_db
 from app.models import DataSource, IngestionLog
-from app.schemas.source import DataSourceOut, IngestionLogOut, SyncTriggerResponse
+from app.schemas.source import (
+    BackfillRequest,
+    DataSourceOut,
+    IngestionLogOut,
+    SyncTriggerResponse,
+)
 from app.tasks.ingestion import sync_source
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 
 _CACHE_PRIVATE_60 = "private, max-age=60"
-
-
-class BackfillRequest(BaseModel):
-    start: date
-    end: date | None = None
 
 
 @router.get("", response_model=list[DataSourceOut])
@@ -30,6 +27,7 @@ def list_sources(
 ) -> list[DataSourceOut]:
     rows = db.scalars(select(DataSource).order_by(DataSource.code)).all()
     response.headers["Cache-Control"] = _CACHE_PRIVATE_60
+    response.headers["Vary"] = "Authorization"
     return [DataSourceOut.model_validate(r, from_attributes=True) for r in rows]
 
 
