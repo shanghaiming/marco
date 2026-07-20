@@ -51,6 +51,22 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "ecb",
+        "name": "European Central Bank Data Portal",
+        "connector": "app.connectors.ecb.EcbConnector",
+        "base_url": "https://data-api.ecb.europa.eu",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        "code": "boj",
+        "name": "Bank of Japan Time-Series Data Portal",
+        "connector": "app.connectors.boj.BojConnector",
+        "base_url": "https://www.stat-search.boj.or.jp",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",

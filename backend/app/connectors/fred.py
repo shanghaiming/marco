@@ -31,6 +31,9 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("DEXCHUS", "DEXCHUS", "CNY/USD Exchange Rate", "D", "rate", "fx", "CN"),
     IndicatorDef("DEXJPUS", "DEXJPUS", "JPY/USD Exchange Rate", "D", "rate", "fx", "JP"),
     IndicatorDef("WALCL", "WALCL", "Fed Total Assets", "W", "M$", "balance_sheet", "US"),
+    # United Kingdom (partial — BoE direct iadb requires session cookies; FRED carries these)
+    IndicatorDef("GBRCPIALLMINMEI", "UK_CPI_YOY", "UK CPI YoY", "M", "%", "inflation", "GB"),
+    IndicatorDef("DEXUSUK", "GBPUSD", "GBP/USD Exchange Rate", "D", "rate", "fx", "GB"),
 ]
 
 

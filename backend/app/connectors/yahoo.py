@@ -4,6 +4,7 @@ Uses the `yfinance` library which handles Yahoo's crumb/cookie auth so we
 avoid the 403/429 errors that direct API calls hit.
 """
 import logging
+import time
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -13,6 +14,10 @@ import yfinance as yt
 from app.connectors.base import BaseConnector, IndicatorDef, Observation
 
 logger = logging.getLogger(__name__)
+
+# Yahoo rate-limits rapid successive requests ("Too Many Requests").
+# A 2-second delay between calls avoids the limit during bulk syncs (~50s for 23 tickers).
+_FETCH_DELAY_SECONDS = 2.0
 
 _CATALOG = [
     # US indices
@@ -86,6 +91,8 @@ class YahooConnector(BaseConnector):
         except Exception as exc:
             logger.warning("yfinance history failed for %s: %s", series_id, exc)
             return []
+        finally:
+            time.sleep(_FETCH_DELAY_SECONDS)
 
         if df is None or df.empty or "Close" not in df.columns:
             return []
