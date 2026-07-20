@@ -77,4 +77,5 @@ export interface SyncTriggerResponse {
   records: number | null;
   error: string | null;
   failures: number | null;
+  task_id?: string | null;
 }

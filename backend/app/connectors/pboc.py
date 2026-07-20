@@ -13,10 +13,10 @@ policy/rates and are grouped under a dedicated source for clarity in the UI.
 """
 import logging
 import re
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import lru_cache
-from typing import Callable
 
 import akshare as ak
 import pandas as pd
@@ -83,8 +83,8 @@ def _parse_date(v) -> datetime | None:
         ts = parsed.to_pydatetime()
 
     if ts.tzinfo is None:
-        return ts.replace(tzinfo=timezone.utc)
-    return ts.astimezone(timezone.utc)
+        return ts.replace(tzinfo=UTC)
+    return ts.astimezone(UTC)
 
 
 # ---------------------------------------------------------------------------

@@ -1,9 +1,6 @@
 """Tests for BoJ connector (Bank of Japan Time-Series Data Portal)."""
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from unittest.mock import patch
-
-import pytest
 
 from app.connectors import boj as boj_module
 from app.connectors.base import BaseConnector

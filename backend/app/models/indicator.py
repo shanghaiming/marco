@@ -1,7 +1,7 @@
 """Indicator model — represents one macroeconomic indicator (e.g., CPI)."""
 from datetime import date
 
-from sqlalchemy import Date, ForeignKey, JSON, String, Text
+from sqlalchemy import JSON, Date, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin

@@ -1,7 +1,6 @@
 """Tests for PBoC connector."""
 from datetime import UTC, datetime
 from decimal import Decimal
-from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest

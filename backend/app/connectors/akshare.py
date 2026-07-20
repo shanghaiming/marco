@@ -5,10 +5,11 @@ through Chinese financial data providers instead of Yahoo Finance directly.
 """
 import logging
 import re
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any
 
 import akshare as ak
 import pandas as pd
@@ -28,7 +29,7 @@ def _parse_month(s: str) -> datetime | None:
     y, mo = int(m.group(1)), int(m.group(2))
     if mo < 1 or mo > 12:
         return None
-    return datetime(y, mo, 1, tzinfo=timezone.utc)
+    return datetime(y, mo, 1, tzinfo=UTC)
 
 
 def _parse_quarter(s: str) -> datetime | None:
@@ -39,16 +40,16 @@ def _parse_quarter(s: str) -> datetime | None:
     mo = {1: 1, 2: 4, 3: 7, 4: 10}.get(q)
     if mo is None:
         return None
-    return datetime(y, mo, 1, tzinfo=timezone.utc)
+    return datetime(y, mo, 1, tzinfo=UTC)
 
 
 def _parse_date(s: Any) -> datetime | None:
     if isinstance(s, datetime):
-        return s.astimezone(timezone.utc) if s.tzinfo else s.replace(tzinfo=timezone.utc)
+        return s.astimezone(UTC) if s.tzinfo else s.replace(tzinfo=UTC)
     if hasattr(s, "to_pydatetime"):
-        return s.to_pydatetime().astimezone(timezone.utc)
+        return s.to_pydatetime().astimezone(UTC)
     try:
-        return datetime.fromisoformat(str(s)).replace(tzinfo=timezone.utc)
+        return datetime.fromisoformat(str(s)).replace(tzinfo=UTC)
     except (ValueError, TypeError):
         return None
 

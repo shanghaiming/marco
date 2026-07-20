@@ -79,5 +79,7 @@ def test_fetch_series_raises_on_http_error(fred_connector):
     respx.get("https://api.stlouisfed.org/fred/series/observations").mock(
         return_value=Response(500)
     )
-    with pytest.raises(Exception):
+    import httpx
+
+    with pytest.raises(httpx.HTTPStatusError):
         fred_connector.fetch_series("CPIAUCSL")

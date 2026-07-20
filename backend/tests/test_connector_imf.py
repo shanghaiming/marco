@@ -2,12 +2,9 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-import pytest
-
 from app.connectors import imf as imf_module
 from app.connectors.base import BaseConnector
 from app.connectors.imf import ImfConnector, _parse_month, _parse_series_by_indicator, _to_decimal
-
 
 _FAKE_XML = """<?xml version="1.0"?>
 <message:StructureSpecificData xmlns:ss="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/structurespecific">

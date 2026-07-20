@@ -12,7 +12,7 @@ from app.schemas.source import (
     IngestionLogOut,
     SyncTriggerResponse,
 )
-from app.tasks.ingestion import sync_source
+from app.tasks.ingestion import sync_source, sync_source_task
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 
@@ -57,6 +57,7 @@ def trigger_sync(
     _: str = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> SyncTriggerResponse:
+    """Run a default-window sync synchronously. For historical backfill use /backfill."""
     src = db.scalar(select(DataSource).where(DataSource.code == source_code))
     if src is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
@@ -64,16 +65,30 @@ def trigger_sync(
     return SyncTriggerResponse(**result)
 
 
-@router.post("/{source_code}/backfill", response_model=SyncTriggerResponse)
+@router.post("/{source_code}/backfill", response_model=SyncTriggerResponse, status_code=202)
 def trigger_backfill(
     source_code: str,
     body: BackfillRequest,
     _: str = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> SyncTriggerResponse:
-    """Backfill historical data between [start, end] (end defaults to today)."""
+    """Dispatch a backfill job to Celery. Returns immediately with task_id.
+
+    Backfill windows can be large (up to 10 years) and the underlying sync
+    hits external APIs and writes thousands of rows — running it inline in
+    the HTTP request thread would block uvicorn workers and risk timeouts.
+    Client polls /logs or Celery result to observe progress.
+    """
     src = db.scalar(select(DataSource).where(DataSource.code == source_code))
     if src is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
-    result = sync_source(source_code, start=body.start, end=body.end)
-    return SyncTriggerResponse(**result)
+    async_result = sync_source_task.delay(
+        source_code,
+        start=body.start.isoformat(),
+        end=body.end.isoformat() if body.end else None,
+    )
+    return SyncTriggerResponse(
+        source=source_code,
+        status="queued",
+        task_id=async_result.id,
+    )

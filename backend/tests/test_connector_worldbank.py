@@ -2,12 +2,9 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-import pytest
-
 from app.connectors import worldbank as wb_module
 from app.connectors.base import BaseConnector
 from app.connectors.worldbank import WorldBankConnector, _parse_year, _to_decimal
-
 
 _FAKE_PAYLOAD = [
     {"page": 1, "pages": 1, "per_page": 1000, "total": 4, "lastupdated": "2026-07-13"},

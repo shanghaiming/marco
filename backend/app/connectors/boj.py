@@ -16,10 +16,10 @@ All series are official Bank of Japan releases.
 import csv
 import io
 import logging
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
-from typing import Callable
 from urllib.request import Request, urlopen
 
 from app.connectors.base import BaseConnector, IndicatorDef, Observation
@@ -50,7 +50,7 @@ def _parse_month(s: str) -> datetime | None:
         return None
     try:
         y, m = s.split("/")
-        return datetime(int(y), int(m), 1, tzinfo=timezone.utc)
+        return datetime(int(y), int(m), 1, tzinfo=UTC)
     except (ValueError, TypeError):
         return None
 

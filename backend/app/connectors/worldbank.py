@@ -11,7 +11,7 @@ series_id encoding: "WB:{country}:{indicator_code}" e.g. "WB:CN:NY.GDP.MKTP.CD".
 import json
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from urllib.parse import urlencode
@@ -44,7 +44,7 @@ def _parse_year(s: str) -> datetime | None:
     if not s or not _DATE_RE.match(s):
         return None
     try:
-        return datetime(int(s), 1, 1, tzinfo=timezone.utc)
+        return datetime(int(s), 1, 1, tzinfo=UTC)
     except ValueError:
         return None
 

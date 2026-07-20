@@ -14,7 +14,6 @@ from app.connectors.oecd import (
     _to_decimal,
 )
 
-
 # SDMX 3.0 JSON differs from 2.1: structures is a LIST, dataset has 'series' as dict.
 _FAKE_MEI_MONTHLY = {
     "meta": {"id": "test", "prepared": "2026-07-20T00:00:00Z"},

@@ -2,12 +2,9 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-import pytest
-
 from app.connectors import bis as bis_module
 from app.connectors.base import BaseConnector
 from app.connectors.bis import BisConnector, _parse_period, _parse_sdmx_json, _to_decimal
-
 
 # Realistic SDMX-JSON response from WS_DSR for Q.US.H
 _FAKE_DSR = {

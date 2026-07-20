@@ -1,5 +1,4 @@
 """Tests for NbscConnector (direct stats.gov.cn via nbsc library)."""
-import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
@@ -7,8 +6,8 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from app.connectors.base import BaseConnector
 from app.connectors import nbsc_connector
+from app.connectors.base import BaseConnector
 
 
 @pytest.fixture(autouse=True)

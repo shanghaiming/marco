@@ -1,5 +1,5 @@
 """FRED (St. Louis Fed) connector."""
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 
 import httpx
@@ -81,7 +81,7 @@ class FREDConnector(BaseConnector):
     @staticmethod
     def _parse(raw: dict, series_id: str) -> Observation:
         ts_str = raw["date"]
-        ts = datetime.fromisoformat(ts_str).replace(tzinfo=timezone.utc)
+        ts = datetime.fromisoformat(ts_str).replace(tzinfo=UTC)
         value_raw = raw.get("value", ".")
         try:
             value = Decimal(value_raw) if value_raw not in {".", ""} else None

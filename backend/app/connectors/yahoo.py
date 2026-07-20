@@ -5,7 +5,7 @@ avoid the 403/429 errors that direct API calls hit.
 """
 import logging
 import time
-from datetime import date, datetime, timezone
+from datetime import UTC, date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -103,7 +103,7 @@ class YahooConnector(BaseConnector):
             value = _to_decimal(close)
             if value is None:
                 continue
-            ts_utc = ts.to_pydatetime().astimezone(timezone.utc) if hasattr(ts, "to_pydatetime") else ts
+            ts_utc = ts.to_pydatetime().astimezone(UTC) if hasattr(ts, "to_pydatetime") else ts
             obs.append(
                 Observation(
                     source_series_id=series_id,

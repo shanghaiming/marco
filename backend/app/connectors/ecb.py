@@ -13,9 +13,8 @@ All series are official ECB releases.
 import csv
 import io
 import logging
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Callable
 from urllib.request import Request, urlopen
 
 from app.connectors.base import BaseConnector, IndicatorDef, Observation
@@ -45,15 +44,15 @@ def _parse_period(s: str, freq: str) -> datetime | None:
         return None
     try:
         if freq == "D":
-            return datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            return datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=UTC)
         if freq == "M":
-            return datetime.strptime(s, "%Y-%m").replace(tzinfo=timezone.utc)
+            return datetime.strptime(s, "%Y-%m").replace(tzinfo=UTC)
         if freq == "Q":
             y, q = s.split("-Q")
             month = (int(q) - 1) * 3 + 1
-            return datetime(int(y), month, 1, tzinfo=timezone.utc)
+            return datetime(int(y), month, 1, tzinfo=UTC)
         if freq == "A":
-            return datetime(int(s), 1, 1, tzinfo=timezone.utc)
+            return datetime(int(s), 1, 1, tzinfo=UTC)
     except (ValueError, TypeError):
         return None
     return None

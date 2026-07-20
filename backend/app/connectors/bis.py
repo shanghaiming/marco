@@ -16,7 +16,7 @@ series_id encoding: "BIS:{flow}:{dim1}/{dim2}/..." e.g. "BIS:WS_DSR:Q/US/H".
 import json
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from urllib.parse import quote
@@ -53,7 +53,7 @@ def _parse_period(s: str) -> datetime | None:
     m = _MONTH_RE.match(s)
     if m:
         try:
-            return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=timezone.utc)
+            return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
         except ValueError:
             return None
     m = _QUARTER_RE.match(s)
@@ -63,7 +63,7 @@ def _parse_period(s: str) -> datetime | None:
             return None
         month = {1: 1, 2: 4, 3: 7, 4: 10}[q]
         try:
-            return datetime(int(m.group(1)), month, 1, tzinfo=timezone.utc)
+            return datetime(int(m.group(1)), month, 1, tzinfo=UTC)
         except ValueError:
             return None
     return None
@@ -229,7 +229,6 @@ def _parse_sdmx_json(payload: dict) -> list[tuple[datetime | None, Decimal | Non
         return []
 
     structure = data.get("structure") or {}
-    dims_def = (structure.get("dimensions") or {}).get("series") or []
     obs_def = (structure.get("dimensions") or {}).get("observation") or []
 
     # TIME_PERIOD is the only obs dimension in practice.

@@ -7,13 +7,9 @@ Redis path is exercised via _check_redis separately. We focus on:
 """
 from __future__ import annotations
 
-import os
-import time
-
 import pytest
 
 from app.core import ratelimit
-from app.db import reset_engine_cache
 
 
 def test_parse_limit_accepts_standard_specs():

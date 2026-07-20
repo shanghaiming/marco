@@ -12,16 +12,16 @@ Current derived series:
   - FED_BOJ_DIFF: FEDFUNDS - BOJ_CALL_RATE (monthly)
 """
 import logging
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Callable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.connectors.base import BaseConnector, IndicatorDef, Observation
-from app.tasks.ingestion import get_db_session
 from app.models import Indicator, SeriesMetadata, TimeSeries
+from app.tasks.ingestion import get_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +45,8 @@ def _load_series(session: Session, code: str) -> list[tuple[datetime, Decimal]]:
 def _to_utc(d: datetime) -> datetime:
     """Normalize a datetime to UTC (drop tzinfo if naive)."""
     if d.tzinfo is None:
-        return d.replace(tzinfo=timezone.utc)
-    return d.astimezone(timezone.utc)
+        return d.replace(tzinfo=UTC)
+    return d.astimezone(UTC)
 
 
 def _as_date_key(d: datetime) -> date:
@@ -235,7 +235,7 @@ class DerivedConnector(BaseConnector):
 
         obs: list[Observation] = []
         for d, v in computed:
-            ts = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+            ts = datetime(d.year, d.month, d.day, tzinfo=UTC)
             if start and ts.date() < start:
                 continue
             if end and ts.date() > end:

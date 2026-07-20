@@ -1,9 +1,6 @@
 """Tests for ECB connector (European Central Bank Data Portal)."""
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
-
-import pytest
 
 from app.connectors import ecb as ecb_module
 from app.connectors.base import BaseConnector

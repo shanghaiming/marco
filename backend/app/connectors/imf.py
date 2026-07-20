@@ -14,7 +14,7 @@ catalog only trigger one HTTP fetch per sync run.
 """
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from urllib.request import Request, urlopen
@@ -48,7 +48,7 @@ def _parse_month(s: str) -> datetime | None:
     if not m:
         return None
     try:
-        return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=timezone.utc)
+        return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
     except ValueError:
         return None
 

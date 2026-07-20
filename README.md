@@ -6,7 +6,7 @@
 
 ✅ **Phase 1 + Phase 2/3 大部分完成** — FastAPI + Celery + PostgreSQL/TimescaleDB + React 前端,11 个数据源接入(10 启用,1 因网络限制禁用)。
 
-- 后端: **215 个测试通过,覆盖率 85%**
+- 后端: **236 个测试通过,覆盖率 85%**
 - 前端: TypeScript 严格模式 + Tailwind,ECharts 可视化,生产构建通过
 - 安全: JWT 双 token(access 30min / refresh 30day)+ 按 IP 滑窗限流(Redis ZSET 带内存回退)+ 审计过的 admin 端点
 - CI: GitHub Actions(ruff + mypy + pytest + frontend build + docker smoke)
@@ -101,7 +101,7 @@ Celery Beat 错峰调度,每个源独立 cron 任务:
 ## 测试
 
 ```bash
-make test          # pytest,215 个测试
+make test          # pytest,236 个测试
 make coverage      # 覆盖率报告(当前 85%)
 make typecheck     # 前端 tsc
 ```
@@ -128,7 +128,7 @@ make typecheck     # 前端 tsc
 | `/api/sources` | GET | 用户 | 数据源列表(含健康状态字段:`last_success_at`/`failure_count`/`last_error_message`) |
 | `/api/sources/{code}/logs` | GET | 用户 | 同步日志 |
 | `/api/sources/{code}/sync` | POST | 管理员 | 触发默认窗口同步(最近 N 天) |
-| `/api/sources/{code}/backfill` | POST | 管理员 | 回填指定日期范围(最多 10 年,start ≤ end) |
+| `/api/sources/{code}/backfill` | POST | 管理员 | 异步回填(返回 `task_id` + 202,实际跑在 Celery;最多 10 年,start ≤ end) |
 | `/health` | GET | — | 健康检查 |
 | `/docs` | GET | — | Swagger UI |
 

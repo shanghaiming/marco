@@ -38,6 +38,7 @@ class SyncTriggerResponse(BaseModel):
     records: int | None = None
     error: str | None = None
     failures: int | None = None
+    task_id: str | None = None
 
 
 class BackfillRequest(BaseModel):

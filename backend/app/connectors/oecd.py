@@ -19,7 +19,7 @@ directly with the full URN form.
 import json
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from urllib.parse import quote
@@ -58,13 +58,13 @@ def _parse_period(s: str) -> datetime | None:
     m = _YEAR_RE.match(s)
     if m:
         try:
-            return datetime(int(m.group(1)), 1, 1, tzinfo=timezone.utc)
+            return datetime(int(m.group(1)), 1, 1, tzinfo=UTC)
         except ValueError:
             return None
     m = _MONTH_RE.match(s)
     if m:
         try:
-            return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=timezone.utc)
+            return datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
         except ValueError:
             return None
     m = _QUARTER_RE.match(s)
@@ -74,7 +74,7 @@ def _parse_period(s: str) -> datetime | None:
             return None
         month = {1: 1, 2: 4, 3: 7, 4: 10}[q]
         try:
-            return datetime(int(m.group(1)), month, 1, tzinfo=timezone.utc)
+            return datetime(int(m.group(1)), month, 1, tzinfo=UTC)
         except ValueError:
             return None
     return None

@@ -8,9 +8,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api.deps import get_db
 from app.config import reset_settings_cache
-from app.db import reset_engine_cache
+from app.db import get_db, reset_engine_cache
 from app.main import app, seed_data_sources
 from app.models import Base, Indicator, SeriesMetadata, TimeSeries
 
@@ -292,57 +291,38 @@ def test_backfill_unknown_source(client):
 
 
 def test_backfill_happy_path(client, monkeypatch):
-    """Admin posts /backfill; sync_source runs with the custom window
-    and the response surfaces failures count."""
+    """Admin posts /backfill; the endpoint dispatches to Celery with the
+    custom window and returns 202 with a task_id."""
     h = _auth_header(client)
 
     captured: dict = {}
 
-    def _fake_sync(source_code, start=None, end=None):
+    class _FakeAsyncResult:
+        id = "test-task-id-123"
+
+    def _fake_delay(source_code, start=None, end=None):
         captured["source_code"] = source_code
         captured["start"] = start
         captured["end"] = end
-        return {"source": source_code, "status": "success", "records": 42, "failures": 0}
+        return _FakeAsyncResult()
 
-    # The router imports sync_source by name, so patch at the source module.
     from app.api import sources as sources_api
 
-    monkeypatch.setattr(sources_api, "sync_source", _fake_sync)
+    monkeypatch.setattr(sources_api, "sync_source_task", type("X", (), {"delay": _fake_delay}))
 
     resp = client.post(
         "/api/sources/fred/backfill",
         json={"start": "2015-01-01", "end": "2020-12-31"},
         headers=h,
     )
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 202, resp.text
     body = resp.json()
-    assert body["status"] == "success"
-    assert body["records"] == 42
-    assert body["failures"] == 0
+    assert body["status"] == "queued"
+    assert body["task_id"] == "test-task-id-123"
     assert captured["source_code"] == "fred"
-    # Dates round-trip through the schema
-    assert str(captured["start"]) == "2015-01-01"
-    assert str(captured["end"]) == "2020-12-31"
-
-
-def test_backfill_reports_failures(client, monkeypatch):
-    h = _auth_header(client)
-    from app.api import sources as sources_api
-
-    monkeypatch.setattr(
-        sources_api,
-        "sync_source",
-        lambda *a, **kw: {"source": "fred", "status": "partial", "records": 5, "failures": 3},
-    )
-    resp = client.post(
-        "/api/sources/fred/backfill",
-        json={"start": "2020-01-01"},
-        headers=h,
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "partial"
-    assert body["failures"] == 3
+    # Dates round-trip as ISO strings through the Celery task signature
+    assert captured["start"] == "2015-01-01"
+    assert captured["end"] == "2020-12-31"
 
 
 def test_sync_endpoint_calls_sync_source_with_default_window(client, monkeypatch):

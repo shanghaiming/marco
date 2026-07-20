@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core import auth
-from app.db import get_db
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 

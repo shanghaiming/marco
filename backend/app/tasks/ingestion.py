@@ -2,7 +2,6 @@
 import importlib
 import logging
 from datetime import UTC, date, datetime, timedelta
-from typing import Type
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,7 +13,7 @@ from app.models import DataSource, Indicator, IngestionLog, SeriesMetadata, Time
 logger = logging.getLogger(__name__)
 
 
-def get_connector_class(connector_path: str) -> Type[BaseConnector]:
+def get_connector_class(connector_path: str) -> type[BaseConnector]:
     """Import a connector class by dotted path."""
     module_path, _, class_name = connector_path.rpartition(".")
     module = importlib.import_module(module_path)
@@ -31,7 +30,7 @@ def get_db_session() -> Session:
     return get_session_factory()()
 
 
-def _instantiate(connector_cls: Type[BaseConnector], source: DataSource) -> BaseConnector | None:
+def _instantiate(connector_cls: type[BaseConnector], source: DataSource) -> BaseConnector | None:
     """Instantiate connector with appropriate env-based config."""
     if source.code == "fred":
         from app.config import get_settings
@@ -290,13 +289,15 @@ from app.tasks.celery_app import celery_app  # noqa: E402
 
 
 @celery_app.task(name="app.tasks.ingestion.sync_source", bind=True, max_retries=3)
-def sync_source_task(self, source_code: str) -> dict:
-    """Celery wrapper around sync_source."""
+def sync_source_task(self, source_code: str, start: str | None = None, end: str | None = None) -> dict:
+    """Celery wrapper around sync_source. start/end as ISO date strings."""
     try:
-        return sync_source(source_code)
+        return sync_source(
+            source_code,
+            start=date.fromisoformat(start) if start else None,
+            end=date.fromisoformat(end) if end else None,
+        )
     except Exception as exc:
-        from celery.exceptions import Retry
-
         raise self.retry(exc=exc, countdown=60 * (2 ** self.request.retries)) from exc
 
 

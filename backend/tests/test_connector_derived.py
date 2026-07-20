@@ -1,20 +1,16 @@
 """Tests for the derived connector."""
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from unittest.mock import patch
 
-import pytest
-
-from app.connectors.base import BaseConnector
 from app.connectors import derived as derived_module
+from app.connectors.base import BaseConnector
 from app.connectors.derived import (
     DerivedConnector,
+    _diff,
     _join_by_date,
     _join_by_month,
-    _diff,
     _sum,
 )
-from app.connectors.base import Observation
 
 
 def test_source_code():

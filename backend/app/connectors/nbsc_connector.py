@@ -7,10 +7,9 @@ so it works from non-China IPs where akshare's `macro_china_nbs_*` and
 Source attribution: "statsgov" — these are official 国家统计局 releases.
 """
 import logging
-import time
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Callable
 
 import pandas as pd
 
@@ -47,8 +46,8 @@ def _period_to_datetime(period: pd.Period, freq: str) -> datetime | None:
         # Period.start_time gives a Timestamp at the beginning of the period
         ts = period.start_time
         if ts.tzinfo is None:
-            return ts.to_pydatetime().replace(tzinfo=timezone.utc)
-        return ts.to_pydatetime().astimezone(timezone.utc)
+            return ts.to_pydatetime().replace(tzinfo=UTC)
+        return ts.to_pydatetime().astimezone(UTC)
     except (AttributeError, ValueError):
         return None
 
