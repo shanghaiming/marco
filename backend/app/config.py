@@ -1,5 +1,5 @@
 """Application settings loaded from environment."""
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,13 +24,30 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
     admin_username: str = Field(..., description="Admin username")
-    admin_password: str = Field(..., description="Admin password (plaintext; bcrypt-hashed at compare)")
+    admin_password: str = Field(..., description="Admin password (plaintext; compared via compare_digest)")
 
     # Source API keys
     fred_api_key: str = Field(default="", description="FRED API key (optional)")
 
     # Ingestion
     default_history_years: int = Field(default=10, ge=1, le=100)
+
+    # CORS (comma-separated)
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:3000",
+        description="Comma-separated CORS allowed origins",
+    )
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @field_validator("admin_password")
+    @classmethod
+    def _nonempty_password(cls, v: str) -> str:
+        if not v:
+            raise ValueError("admin_password must not be empty")
+        return v
 
 
 _settings_cache: Settings | None = None

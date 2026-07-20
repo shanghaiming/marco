@@ -1,0 +1,207 @@
+"""Integration tests for API endpoints."""
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.deps import get_db
+from app.config import reset_settings_cache
+from app.db import reset_engine_cache
+from app.main import app, seed_data_sources
+from app.models import Base, Indicator, SeriesMetadata, TimeSeries
+
+
+@pytest.fixture
+def client():
+    """In-memory DB + TestClient with auth disabled by injecting a fake user."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
+
+    reset_engine_cache()
+    reset_settings_cache()
+
+    # Bind app.db singletons to test engine so lifespan + API share the same DB.
+    import app.db as db_module
+
+    db_module._engine = engine
+    db_module._session_factory = factory
+
+    def _override_get_db():
+        s = factory()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = _override_get_db
+
+    with factory() as s:
+        seed_data_sources(s)
+
+    with TestClient(app) as c:
+        yield c
+
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+
+
+def _open_session():
+    """Return a context-manager session tied to the same factory used by the app."""
+    from app.db import get_session_factory
+
+    return get_session_factory()()
+
+
+def _auth_header(client: TestClient) -> dict:
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+def test_health(client):
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_login_success(client):
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["token_type"] == "bearer"
+    assert body["username"] == "admin"
+    assert body["access_token"]
+    assert body["expires_in"] > 0
+
+
+def test_login_wrong_password(client):
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "WRONG"})
+    assert resp.status_code == 401
+
+
+def test_whoami_requires_auth(client):
+    resp = client.get("/api/auth/whoami")
+    assert resp.status_code == 401
+
+
+def test_whoami_with_token(client):
+    h = _auth_header(client)
+    resp = client.get("/api/auth/whoami", headers=h)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["username"] == "admin"
+    assert body["is_admin"] is True
+
+
+def test_list_sources(client):
+    h = _auth_header(client)
+    resp = client.get("/api/sources", headers=h)
+    assert resp.status_code == 200
+    codes = {s["code"] for s in resp.json()}
+    assert {"fred", "akshare", "yahoo"}.issubset(codes)
+
+
+def test_indicators_empty_list_requires_auth(client):
+    resp = client.get("/api/indicators")
+    assert resp.status_code == 401
+
+
+def test_indicators_crud(client):
+    h = _auth_header(client)
+
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="TEST_CPI",
+            name="Test CPI",
+            source_id=src.id,
+            frequency="M",
+            category="inflation",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+
+    # List
+    resp = client.get("/api/indicators", headers=h)
+    assert resp.status_code == 200
+    codes = {i["code"] for i in resp.json()}
+    assert "TEST_CPI" in codes
+
+    # Detail
+    resp = client.get("/api/indicators/TEST_CPI", headers=h)
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Test CPI"
+
+    # Series (no data yet)
+    resp = client.get("/api/indicators/TEST_CPI/series", headers=h)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["observations"] == []
+
+    # 404
+    resp = client.get("/api/indicators/NOT_REAL", headers=h)
+    assert resp.status_code == 404
+
+
+def test_indicators_series_returns_data(client):
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="GDP_USA",
+            name="US GDP",
+            source_id=src.id,
+            frequency="Q",
+            category="gdp",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+        sm = SeriesMetadata(
+            indicator_id=ind.id, source_series_id="GDP", frequency="Q", units="bn"
+        )
+        s.add(sm)
+        s.commit()
+        s.add(
+            TimeSeries(
+                series_id=sm.id,
+                timestamp=datetime(2024, 1, 1, tzinfo=UTC),
+                value=Decimal("100.5"),
+            )
+        )
+        s.add(
+            TimeSeries(
+                series_id=sm.id,
+                timestamp=datetime(2024, 4, 1, tzinfo=UTC),
+                value=Decimal("101.2"),
+            )
+        )
+        s.commit()
+
+    resp = client.get("/api/indicators/GDP_USA/series", headers=h)
+    assert resp.status_code == 200
+    obs = resp.json()["observations"]
+    assert len(obs) == 2
+    # Decimal is stored as Numeric(28, 10) → normalize for comparison
+    assert float(obs[0]["value"]) == 100.5
+    assert float(obs[1]["value"]) == 101.2
+
+
+def test_trigger_sync_requires_admin(client):
+    # Non-admin: wrong login — we just call without auth, expect 401
+    resp = client.post("/api/sources/fred/sync")
+    assert resp.status_code == 401

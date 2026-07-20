@@ -1,1 +1,109 @@
-"""FastAPI entry point. Expanded in later tasks."""
+"""FastAPI application factory."""
+from contextlib import asynccontextmanager
+from logging import getLogger
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api import auth as auth_router
+from app.api import indicators as indicators_router
+from app.api import sources as sources_router
+from app.config import get_settings
+from app.db import get_engine, get_session_factory
+from app.models import Base, DataSource
+
+logger = getLogger(__name__)
+
+
+SEED_SOURCES = [
+    {
+        "code": "fred",
+        "name": "Federal Reserve Economic Data (FRED)",
+        "connector": "app.connectors.fred.FREDConnector",
+        "base_url": "https://api.stlouisfed.org/fred",
+        "api_key_env": "FRED_API_KEY",
+        "enabled": True,
+    },
+    {
+        "code": "akshare",
+        "name": "AKShare (中国宏观数据)",
+        "connector": "app.connectors.akshare.AKShareConnector",
+        "base_url": "https://akshare.akfamily.xyz",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        "code": "yahoo",
+        "name": "Yahoo Finance (Indices/FX/Commodities)",
+        "connector": "app.connectors.yahoo.YahooConnector",
+        "base_url": "https://finance.yahoo.com",
+        "api_key_env": None,
+        "enabled": True,
+    },
+]
+
+
+def seed_data_sources(session: Session) -> int:
+    """Insert any missing DataSource rows. Returns count inserted."""
+    inserted = 0
+    for s in SEED_SOURCES:
+        existing = session.scalar(select(DataSource).where(DataSource.code == s["code"]))
+        if existing is None:
+            session.add(DataSource(**s))
+            inserted += 1
+        else:
+            existing.name = s["name"]
+            existing.connector = s["connector"]
+            existing.base_url = s["base_url"]
+            existing.api_key_env = s["api_key_env"]
+            existing.enabled = s["enabled"]
+    session.commit()
+    return inserted
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Create tables and seed data sources on startup."""
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    factory = get_session_factory()
+    with factory() as s:
+        n = seed_data_sources(s)
+        if n:
+            logger.info("Seeded %s data sources", n)
+    yield
+
+
+def create_app() -> FastAPI:
+    """Build FastAPI app."""
+    settings = get_settings()
+    app = FastAPI(
+        title="Marco Macro Platform",
+        version="0.1.0",
+        description="Aggregated macroeconomic data from FRED, AKShare, Yahoo Finance.",
+        lifespan=lifespan,
+    )
+
+    origins = settings.cors_origins_list
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(auth_router.router)
+    app.include_router(indicators_router.router)
+    app.include_router(sources_router.router)
+
+    @app.get("/health", tags=["health"])
+    def health() -> dict:
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()
