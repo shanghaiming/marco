@@ -63,6 +63,11 @@ celery_app.conf.update(
             "schedule": crontab(hour=9, minute=0),
             "args": ("derived",),
         },
+        "sync-imf-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=8, minute=45),
+            "args": ("imf",),
+        },
         # Yahoo disabled — geo-blocked from CN. Re-enable in `SEED_SOURCES`
         # and add a beat entry when running from a non-blocked region.
     },

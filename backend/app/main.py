@@ -75,6 +75,14 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "imf",
+        "name": "International Monetary Fund SDMX",
+        "connector": "app.connectors.imf.ImfConnector",
+        "base_url": "https://api.imf.org",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",
