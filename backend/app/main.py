@@ -67,12 +67,24 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "derived",
+        "name": "Derived analytics (yield spreads, real rates, policy diffs)",
+        "connector": "app.connectors.derived.DerivedConnector",
+        "base_url": "internal://computed",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",
         "base_url": "https://finance.yahoo.com",
         "api_key_env": None,
-        "enabled": True,
+        # Disabled: Yahoo is geo-blocked from CN IPs (returns 403).
+        # AKShare covers US indices (S&P/NASDAQ/Dow/Nasdaq100) and US/CN yields.
+        # FRED covers US yields + FX (EUR/USD, JPY/USD, CNY/USD, GBP/USD).
+        # Re-enable when running from a non-blocked region or via VPN.
+        "enabled": False,
     },
 ]
 

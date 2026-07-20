@@ -24,11 +24,47 @@ celery_app.conf.update(
     task_default_retry_delay=60,
     task_time_limit=60 * 30,
     beat_schedule={
-        # Daily full incremental sync at 06:00 UTC
-        "sync-all-daily": {
-            "task": "app.tasks.ingestion.sync_all_sources",
+        # Stagger per-source daily syncs across morning hours UTC.
+        # Yahoo is intentionally separate (4h cadence) because it rate-limits
+        # by IP and would dominate a bulk run.
+        "sync-fred-daily": {
+            "task": "app.tasks.ingestion.sync_source",
             "schedule": crontab(hour=6, minute=0),
+            "args": ("fred",),
         },
+        "sync-ecb-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=6, minute=20),
+            "args": ("ecb",),
+        },
+        "sync-boj-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=7, minute=0),
+            "args": ("boj",),
+        },
+        "sync-pboc-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=7, minute=30),
+            "args": ("pboc",),
+        },
+        "sync-statsgov-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=8, minute=0),
+            "args": ("statsgov",),
+        },
+        "sync-akshare-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=8, minute=30),
+            "args": ("akshare",),
+        },
+        # Derived analytics run after all source syncs complete.
+        "sync-derived-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=9, minute=0),
+            "args": ("derived",),
+        },
+        # Yahoo disabled — geo-blocked from CN. Re-enable in `SEED_SOURCES`
+        # and add a beat entry when running from a non-blocked region.
     },
 )
 
