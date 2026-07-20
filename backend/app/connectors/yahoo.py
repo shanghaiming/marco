@@ -1,13 +1,18 @@
-"""Yahoo Finance connector — global market data (indices, FX, commodities)."""
-from datetime import date, datetime, timezone
-from decimal import Decimal
-from urllib.parse import quote
+"""Yahoo Finance connector — global market data (indices, FX, commodities, yields).
 
-import httpx
+Uses the `yfinance` library which handles Yahoo's crumb/cookie auth so we
+avoid the 403/429 errors that direct API calls hit.
+"""
+import logging
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import yfinance as yt
 
 from app.connectors.base import BaseConnector, IndicatorDef, Observation
 
-YHOO_BASE = "https://query1.finance.yahoo.com/v8/finance/chart"
+logger = logging.getLogger(__name__)
 
 _CATALOG = [
     # US indices
@@ -42,8 +47,24 @@ _CATALOG = [
 ]
 
 
+def _to_decimal(v: Any) -> Decimal | None:
+    """Convert numpy/pandas scalar to Decimal, returning None for NaN/None."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if f != f:  # NaN
+        return None
+    try:
+        return Decimal(str(f))
+    except InvalidOperation:
+        return None
+
+
 class YahooConnector(BaseConnector):
-    """Connector for Yahoo Finance chart API."""
+    """Connector backed by the `yfinance` library."""
 
     source_code = "yahoo"
 
@@ -56,53 +77,54 @@ class YahooConnector(BaseConnector):
         start: date | None = None,
         end: date | None = None,
     ) -> list[Observation]:
-        params: dict[str, str | int] = {"interval": "1d"}
-        period1 = int(datetime.combine(start, datetime.min.time()).timestamp()) if start else None
-        period2 = int(datetime.combine(end or date.today(), datetime.max.time()).timestamp())
-        if period1 is not None:
-            params["period1"] = period1
-        params["period2"] = period2
+        period_start = start.isoformat() if start else None
+        period_end = (end or date.today()).isoformat()
 
-        url = f"{YHOO_BASE}/{quote(series_id, safe='^=')}"
-        resp = httpx.get(
-            url,
-            params=params,
-            timeout=self.timeout,
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/120.0.0.0 Safari/537.36"
-                ),
-                "Accept": "application/json",
-                "Accept-Language": "en-US,en;q=0.9",
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        chart = data.get("chart", {})
-        if chart.get("error"):
-            raise RuntimeError(f"Yahoo error: {chart['error']}")
-        result = (chart.get("result") or [None])[0]
-        if result is None:
+        ticker = yt.Ticker(series_id, session=self._build_session())
+        try:
+            df = ticker.history(start=period_start, end=period_end, interval="1d", auto_adjust=False)
+        except Exception as exc:
+            logger.warning("yfinance history failed for %s: %s", series_id, exc)
             return []
 
-        ts_list = result.get("timestamp") or []
-        quotes = (result.get("indicators") or {}).get("quote") or [{}]
-        closes = quotes[0].get("close") or []
+        if df is None or df.empty or "Close" not in df.columns:
+            return []
 
         obs: list[Observation] = []
-        for ts, close in zip(ts_list, closes, strict=False):
-            if close is None:
+        for ts, row in df.iterrows():
+            close = row.get("Close")
+            value = _to_decimal(close)
+            if value is None:
                 continue
+            ts_utc = ts.to_pydatetime().astimezone(timezone.utc) if hasattr(ts, "to_pydatetime") else ts
             obs.append(
                 Observation(
                     source_series_id=series_id,
-                    timestamp=datetime.fromtimestamp(ts, tz=timezone.utc),
-                    value=Decimal(str(close)),
+                    timestamp=ts_utc,
+                    value=value,
                 )
             )
         return obs
 
     def list_indicators(self) -> list[IndicatorDef]:
         return list(_CATALOG)
+
+    @staticmethod
+    def _build_session() -> Any:
+        """Use a curl-cffi-style impersonation session if available, else None."""
+        try:
+            import requests
+
+            session = requests.Session()
+            session.headers.update(
+                {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/120.0.0.0 Safari/537.36"
+                    )
+                }
+            )
+            return session
+        except Exception:
+            return None

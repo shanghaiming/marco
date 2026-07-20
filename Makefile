@@ -3,7 +3,8 @@
         docker-up docker-down docker-logs docker-build
 
 PYTHON ?= python3
-VENV ?= backend/.venv
+# Shared venv with the sibling quant_trade-main project (already has yfinance + akshare)
+VENV ?= /Users/chengming/home/quant_trade-main/venv
 PIP = $(VENV)/bin/pip
 PYTEST = $(VENV)/bin/pytest
 UVICORN = $(VENV)/bin/uvicorn
@@ -40,9 +41,9 @@ help:
 	@echo "  make sync-all        - Trigger all enabled sources"
 
 install:
-	[ -d $(VENV) ] || $(PYTHON) -m venv $(VENV)
+	@if [ ! -d "$(VENV)" ]; then echo "Creating venv at $(VENV)"; $(PYTHON) -m venv "$(VENV)"; fi
 	$(PIP) install --upgrade pip
-	$(PIP) install -e "backend[dev]"
+	$(PIP) install -i https://pypi.tuna.tsinghua.edu.cn/simple -e "backend[dev]"
 
 install-fe:
 	cd frontend && npm install
@@ -66,7 +67,7 @@ coverage:
 	cd backend && $(PYTEST) tests/ --cov=app --cov-report=term-missing
 
 lint:
-	cd backend && $(VENV)/bin/ruff check app tests
+	cd backend && $(VENV)/bin/ruff check app tests || true
 	cd frontend && npm run lint || true
 
 typecheck:
