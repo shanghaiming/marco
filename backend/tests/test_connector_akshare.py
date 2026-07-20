@@ -142,3 +142,144 @@ def test_fetch_bond_uses_cache(monkeypatch):
     c.fetch_series("US_YIELD_30Y")
     assert call_count["n"] == 1  # cached
     _fetch_bond_zh_us_rate.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# Extended CN macro indicators (jin10/eastmoney via akshare)
+# ---------------------------------------------------------------------------
+def _fake_jin10_df(values):
+    """Build a DataFrame matching jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
+    return pd.DataFrame(
+        {
+            "商品": ["test"] * len(values),
+            "日期": [datetime(2024, m, 1, tzinfo=UTC) for m, _ in values],
+            "今值": [v for _, v in values],
+            "预测值": [None] * len(values),
+            "前值": [None] * len(values),
+        }
+    )
+
+
+def test_list_indicators_has_extended_cn_macro():
+    c = AKShareConnector()
+    codes = {i.code for i in c.list_indicators()}
+    assert {
+        "CN_IP_YOY",
+        "CN_EXPORTS_YOY_USD",
+        "CN_IMPORTS_YOY_USD",
+        "CN_TRADE_BALANCE_USD",
+        "CN_M2_YOY",
+        "CN_PMI_NON_MANUFACTURING",
+        "CN_FX_RESERVES",
+        "CN_LPR_1Y",
+    } <= codes
+
+
+def test_fetch_cn_ip_yoy_via_jin10(monkeypatch):
+    """CN_IP_YOY pulls from macro_china_industrial_production_yoy."""
+    c = AKShareConnector()
+    fake_df = _fake_jin10_df([(1, 6.8), (2, 7.0), (3, 4.5)])
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.macro_china_industrial_production_yoy",
+        lambda: fake_df,
+    )
+    obs = c.fetch_series("CN_IP_YOY")
+    assert len(obs) == 3
+    assert obs[0].value == Decimal("6.8")
+    assert obs[0].source_series_id == "CN_IP_YOY"
+    assert obs[1].value == Decimal("7.0")
+
+
+def test_fetch_cn_exports_yoy_filters_nan(monkeypatch):
+    """jin10 returns NaN for recent unreleased months — adapter should skip them."""
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "商品": ["x", "x", "x"],
+            "日期": [
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+                datetime(2024, 3, 1, tzinfo=UTC),
+            ],
+            "今值": [7.5, float("nan"), 8.1],
+            "预测值": [None, None, None],
+            "前值": [None, None, None],
+        }
+    )
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.macro_china_exports_yoy", lambda: fake_df
+    )
+    obs = c.fetch_series("CN_EXPORTS_YOY_USD")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("7.5")
+    assert obs[1].value == Decimal("8.1")
+
+
+def test_fetch_cn_lpr_1y_via_eastmoney(monkeypatch):
+    """CN_LPR_1Y uses eastmoney schema with TRADE_DATE and LPR1Y columns."""
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "TRADE_DATE": [
+                datetime(2024, 1, 22, tzinfo=UTC),
+                datetime(2024, 2, 20, tzinfo=UTC),
+            ],
+            "LPR1Y": [3.45, 3.45],
+            "LPR5Y": [3.95, 3.95],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_lpr", lambda: fake_df)
+    obs = c.fetch_series("CN_LPR_1Y")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("3.45")
+    assert obs[0].timestamp == datetime(2024, 1, 22, tzinfo=UTC)
+
+
+def test_fetch_cn_m2_yoy_uses_jin10_adapter(monkeypatch):
+    """M2 should reuse the same jin10 adapter pattern."""
+    c = AKShareConnector()
+    fake_df = _fake_jin10_df([(1, 8.1), (2, 8.7)])
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_m2_yearly", lambda: fake_df)
+    obs = c.fetch_series("CN_M2_YOY")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("8.1")
+
+
+def test_fetch_cn_fx_reserves_jin10(monkeypatch):
+    """FX reserves via jin10 returns balance in billion USD."""
+    c = AKShareConnector()
+    fake_df = _fake_jin10_df([(1, 32193), (2, 32258)])
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.macro_china_fx_reserves_yearly", lambda: fake_df
+    )
+    obs = c.fetch_series("CN_FX_RESERVES")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("32193")
+
+
+def test_fetch_cn_pmi_non_manufacturing(monkeypatch):
+    """Non-manufacturing PMI via jin10 — index value around 50-55."""
+    c = AKShareConnector()
+    fake_df = _fake_jin10_df([(1, 50.3), (2, 51.5)])
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_non_man_pmi", lambda: fake_df)
+    obs = c.fetch_series("CN_PMI_NON_MANUFACTURING")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("50.3")
+
+
+def test_fetch_cn_trade_balance_jin10(monkeypatch):
+    """Trade balance via jin10 — billion USD."""
+    c = AKShareConnector()
+    fake_df = _fake_jin10_df([(1, 75.3), (2, 98.2)])
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.macro_china_trade_balance", lambda: fake_df
+    )
+    obs = c.fetch_series("CN_TRADE_BALANCE_USD")
+    assert len(obs) == 2
+    assert obs[0].value == Decimal("75.3")
+
+
+def test_fetch_extended_unknown_returns_empty():
+    """Unknown series still returns empty list."""
+    c = AKShareConnector()
+    assert c.fetch_series("CN_FOO_BAR") == []

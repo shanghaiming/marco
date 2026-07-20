@@ -177,6 +177,39 @@ def _usdcny_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation
 
 
 # ---------------------------------------------------------------------------
+# jin10 adapter — covers macro_china_* functions with 商品/日期/今值 schema
+# Used for: industrial production, exports, imports, trade balance, M2, PMI, FX reserves
+# ---------------------------------------------------------------------------
+def _make_jin10_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation]]:
+    """Adapter for akshare functions returning jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get("今值"))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
+# ---------------------------------------------------------------------------
+# LPR adapter — eastmoney schema: TRADE_DATE | LPR1Y | LPR5Y
+# ---------------------------------------------------------------------------
+def _lpr_adapter(df: pd.DataFrame) -> list[Observation]:
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("TRADE_DATE"))
+        value = _safe_decimal(row.get("LPR1Y"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_LPR_1Y", ts, value))
+    return obs
+
+
+# ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
 _CATALOG = [
@@ -193,6 +226,23 @@ _CATALOG = [
         "CN",
     ),
     IndicatorDef("CN_GDP_YOY", "CN_GDP_YOY", "China GDP YoY", "Q", "%", "gdp", "CN"),
+    # China macro — extended (via jin10/eastmoney scrapes of official releases)
+    IndicatorDef("CN_IP_YOY", "CN_IP_YOY", "China Industrial Production YoY", "M", "%", "activity", "CN"),
+    IndicatorDef("CN_EXPORTS_YOY_USD", "CN_EXPORTS_YOY_USD", "China Exports YoY (USD)", "M", "%", "trade", "CN"),
+    IndicatorDef("CN_IMPORTS_YOY_USD", "CN_IMPORTS_YOY_USD", "China Imports YoY (USD)", "M", "%", "trade", "CN"),
+    IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "China Trade Balance (USD)", "M", "bn_usd", "trade", "CN"),
+    IndicatorDef("CN_M2_YOY", "CN_M2_YOY", "China M2 Money Supply YoY", "M", "%", "monetary", "CN"),
+    IndicatorDef(
+        "CN_PMI_NON_MANUFACTURING",
+        "CN_PMI_NON_MANUFACTURING",
+        "China Non-Manufacturing PMI",
+        "M",
+        "index",
+        "survey",
+        "CN",
+    ),
+    IndicatorDef("CN_FX_RESERVES", "CN_FX_RESERVES", "China FX Reserves", "M", "bn_usd", "fx", "CN"),
+    IndicatorDef("CN_LPR_1Y", "CN_LPR_1Y", "China Loan Prime Rate 1Y", "D", "%", "rates", "CN"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "S&P 500", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "NASDAQ Composite", "D", "index", "equity_index", "US"),
@@ -218,6 +268,14 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_PPI_YOY": ("simple", "macro_china_ppi_yearly", _ppi_yearly_adapter),
     "CN_PMI_MANUFACTURING": ("simple", "macro_china_pmi", _pmi_adapter),
     "CN_GDP_YOY": ("simple", "macro_china_gdp_yearly", _gdp_adapter),
+    "CN_IP_YOY": ("simple", "macro_china_industrial_production_yoy", _make_jin10_adapter("CN_IP_YOY")),
+    "CN_EXPORTS_YOY_USD": ("simple", "macro_china_exports_yoy", _make_jin10_adapter("CN_EXPORTS_YOY_USD")),
+    "CN_IMPORTS_YOY_USD": ("simple", "macro_china_imports_yoy", _make_jin10_adapter("CN_IMPORTS_YOY_USD")),
+    "CN_TRADE_BALANCE_USD": ("simple", "macro_china_trade_balance", _make_jin10_adapter("CN_TRADE_BALANCE_USD")),
+    "CN_M2_YOY": ("simple", "macro_china_m2_yearly", _make_jin10_adapter("CN_M2_YOY")),
+    "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_non_man_pmi", _make_jin10_adapter("CN_PMI_NON_MANUFACTURING")),
+    "CN_FX_RESERVES": ("simple", "macro_china_fx_reserves_yearly", _make_jin10_adapter("CN_FX_RESERVES")),
+    "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
     "US_SPX": ("sina_index", ".INX", _make_us_index_adapter("US_SPX")),
     "US_IXIC": ("sina_index", ".IXIC", _make_us_index_adapter("US_IXIC")),
     "US_DJI": ("sina_index", ".DJI", _make_us_index_adapter("US_DJI")),

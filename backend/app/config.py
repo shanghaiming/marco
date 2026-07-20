@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     # CORS (comma-separated)
     cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:3000",
+        default="http://localhost:5180,http://localhost:3000",
         description="Comma-separated CORS allowed origins",
     )
 

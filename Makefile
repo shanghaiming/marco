@@ -18,8 +18,8 @@ help:
 	@echo "  make install-fe      - Install frontend deps"
 	@echo ""
 	@echo "Dev:"
-	@echo "  make dev             - Run backend (uvicorn :8000)"
-	@echo "  make dev-fe          - Run frontend (vite :5173)"
+	@echo "  make dev             - Run backend (uvicorn :8010)"
+	@echo "  make dev-fe          - Run frontend (vite :5180)"
 	@echo "  make worker          - Run Celery worker"
 	@echo "  make beat            - Run Celery beat scheduler"
 	@echo ""
@@ -49,7 +49,7 @@ install-fe:
 	cd frontend && npm install
 
 dev:
-	cd backend && $(UVICORN) app.main:app --reload --host 0.0.0.0 --port 8000
+	cd backend && $(UVICORN) app.main:app --reload --host 0.0.0.0 --port 8010
 
 dev-fe:
 	cd frontend && npm run dev
@@ -88,10 +88,10 @@ docker-logs:
 docker-build:
 	docker compose -f docker/docker-compose.yml build
 
-# Sync helpers — requires backend running on :8000
+# Sync helpers — requires backend running on :8010
 ADMIN_USER ?= admin
 ADMIN_PASS ?= test-pass
-APIBASE ?= http://localhost:8000
+APIBASE ?= http://localhost:8010
 
 sync-fred:
 	$(eval TOKEN := $(shell curl -s -X POST $(APIBASE)/api/auth/login -H "Content-Type: application/json" -d '{"username":"$(ADMIN_USER)","password":"$(ADMIN_PASS)"}' | $(PYTHON) -c "import sys,json; print(json.load(sys.stdin)['access_token'])"))

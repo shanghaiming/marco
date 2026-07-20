@@ -37,7 +37,7 @@
 ```bash
 cp docker/.env docker/.env       # 然后修改密码与 JWT_SECRET
 make docker-up
-# 后端 http://localhost:8000  (Swagger at /docs)
+# 后端 http://localhost:8010  (Swagger at /docs)
 # 前端 http://localhost:3000
 # 默认账号:admin / 你在 .env 里设的 ADMIN_PASSWORD
 ```
@@ -52,7 +52,7 @@ export JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))'
 export ADMIN_USERNAME=admin ADMIN_PASSWORD=test-pass
 export REDIS_URL="redis://localhost:6379/0"
 export FRED_API_KEY=218ef66142f13bd15b4d3dfb166faaf9   # 你自己的 key
-make dev                                              # uvicorn :8000
+make dev                                              # uvicorn :8010
 
 # 2) (可选) Celery worker + beat — 也可以通过 API 触发同步
 make worker
@@ -60,7 +60,7 @@ make beat
 
 # 3) 前端
 make install-fe
-make dev-fe                                           # vite :5173
+make dev-fe                                           # vite :5180
 ```
 
 ### 触发数据同步
@@ -71,11 +71,11 @@ make sync-fred                                        # 拉取 FRED ~10 年数�
 make sync-akshare                                     # 拉取中国宏观
 
 # 或直接 curl
-TOKEN=$(curl -s -X POST localhost:8000/api/auth/login \
+TOKEN=$(curl -s -X POST localhost:8010/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"test-pass"}' \
   | jq -r .access_token)
-curl -X POST localhost:8000/api/sources/fred/sync -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:8010/api/sources/fred/sync -H "Authorization: Bearer $TOKEN"
 ```
 
 Celery Beat 每天 06:00 UTC 自动跑 `sync_all_sources`,可通过 `.env` / `app/tasks/celery_app.py` 调整。
