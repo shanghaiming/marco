@@ -1,0 +1,276 @@
+"""Ingestion tasks. Each task syncs one or all sources."""
+import importlib
+import logging
+from datetime import UTC, date, datetime, timedelta
+from typing import Type
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.connectors.base import BaseConnector, IndicatorDef, Observation
+from app.models import DataSource, Indicator, IngestionLog, SeriesMetadata, TimeSeries
+
+logger = logging.getLogger(__name__)
+
+
+def get_connector_class(connector_path: str) -> Type[BaseConnector]:
+    """Import a connector class by dotted path."""
+    module_path, _, class_name = connector_path.rpartition(".")
+    module = importlib.import_module(module_path)
+    cls = getattr(module, class_name)
+    if not isinstance(cls, type) or not issubclass(cls, BaseConnector):
+        raise TypeError(f"{connector_path} is not a BaseConnector subclass")
+    return cls
+
+
+def get_db_session() -> Session:
+    """DB session for use within tasks (not a FastAPI request)."""
+    from app.db import get_session_factory
+
+    return get_session_factory()()
+
+
+def _instantiate(connector_cls: Type[BaseConnector], source: DataSource) -> BaseConnector | None:
+    """Instantiate connector with appropriate env-based config."""
+    if source.code == "fred":
+        from app.config import get_settings
+
+        settings = get_settings()
+        if not settings.fred_api_key:
+            logger.warning("FRED_API_KEY missing; skipping FRED")
+            return None
+        return connector_cls(api_key=settings.fred_api_key)  # type: ignore[call-arg]
+    return connector_cls()  # AKShare, Yahoo
+
+
+def register_indicators(session: Session, source: DataSource, defs: list[IndicatorDef]) -> None:
+    """Upsert indicators into DB."""
+    for d in defs:
+        existing = session.scalar(select(Indicator).where(Indicator.code == d.code))
+        if existing:
+            existing.name = d.name
+            existing.frequency = d.frequency
+            existing.unit = d.unit
+            existing.category = d.category
+            existing.country = d.country
+            existing.description = d.description
+            existing.source_id = source.id
+        else:
+            session.add(
+                Indicator(
+                    code=d.code,
+                    name=d.name,
+                    source_id=source.id,
+                    frequency=d.frequency,
+                    unit=d.unit,
+                    category=d.category,
+                    country=d.country,
+                    description=d.description,
+                    tags=d.tags,
+                )
+            )
+    session.flush()
+
+
+def _normalize_ts(ts: datetime) -> datetime:
+    """Normalize datetime to naive UTC for cross-DB consistency (sqlite drops tzinfo)."""
+    if ts.tzinfo is not None:
+        return ts.astimezone(UTC).replace(tzinfo=None)
+    return ts
+
+
+def sync_series(session: Session, series_meta: SeriesMetadata, obs_list: list[Observation]) -> int:
+    """Upsert observations. Returns count of NEW rows inserted."""
+    if not obs_list:
+        return 0
+
+    rows = [
+        {
+            "series_id": series_meta.id,
+            "timestamp": _normalize_ts(o.timestamp),
+            "value": o.value,
+        }
+        for o in obs_list
+    ]
+
+    if session.bind.dialect.name == "postgresql":
+        stmt = pg_insert(TimeSeries).values(rows)
+        stmt = stmt.on_conflict_do_nothing(index_elements=["series_id", "timestamp"])
+        result = session.execute(stmt)
+        inserted = result.rowcount or 0
+    else:
+        inserted = 0
+        existing_keys = set(
+            session.execute(
+                select(TimeSeries.series_id, TimeSeries.timestamp).where(
+                    TimeSeries.series_id == series_meta.id
+                )
+            ).all()
+        )
+        for r in rows:
+            key = (r["series_id"], r["timestamp"])
+            if key in existing_keys:
+                continue
+            session.add(TimeSeries(**r))
+            inserted += 1
+        session.flush()
+
+    series_meta.last_synced_at = datetime.now(UTC)
+    if obs_list:
+        starts = [o.timestamp.date() for o in obs_list]
+        ends = [o.timestamp.date() for o in obs_list]
+        series_meta.observation_start = (
+            min([series_meta.observation_start or date.max, min(starts)])
+            if series_meta.observation_start
+            else min(starts)
+        )
+        series_meta.observation_end = (
+            max([series_meta.observation_end or date.min, max(ends)])
+            if series_meta.observation_end
+            else max(ends)
+        )
+    return inserted
+
+
+def _ensure_series_metadata(session: Session, indicator: Indicator) -> SeriesMetadata:
+    sm = session.scalar(
+        select(SeriesMetadata).where(SeriesMetadata.indicator_id == indicator.id)
+    )
+    if sm is None:
+        sm = SeriesMetadata(
+            indicator_id=indicator.id,
+            source_series_id=indicator.code,
+            frequency=indicator.frequency,
+            units=indicator.unit,
+        )
+        session.add(sm)
+        session.flush()
+    return sm
+
+
+def sync_source(source_code: str) -> dict:
+    """Sync a single source. Returns summary dict."""
+    session = get_db_session()
+    started_at = datetime.now(UTC)
+    source: DataSource | None = None
+    try:
+        source = session.scalar(select(DataSource).where(DataSource.code == source_code))
+        if source is None:
+            raise RuntimeError(f"Source {source_code} not registered")
+        if not source.enabled:
+            logger.info("Source %s disabled, skipping", source_code)
+            return {"source": source_code, "status": "skipped", "records": 0}
+
+        connector_cls = get_connector_class(source.connector)
+        connector = _instantiate(connector_cls, source)
+        if connector is None:
+            return {"source": source_code, "status": "skipped", "records": 0}
+
+        defs = connector.list_indicators()
+        register_indicators(session, source, defs)
+        session.commit()
+
+        total = 0
+        end = date.today()
+        start = end - timedelta(days=10 * 365)
+
+        for d in defs:
+            ind = session.scalar(select(Indicator).where(Indicator.code == d.code))
+            if ind is None:
+                continue
+            sm = _ensure_series_metadata(session, ind)
+            session.commit()
+
+            try:
+                obs_list = connector.fetch_series(d.source_series_id, start=start, end=end)
+                inserted = sync_series(session, sm, obs_list)
+                total += inserted
+                session.add(
+                    IngestionLog(
+                        source_id=source.id,
+                        series_id=sm.id,
+                        started_at=started_at,
+                        finished_at=datetime.now(UTC),
+                        status="success",
+                        records_fetched=len(obs_list),
+                    )
+                )
+                session.commit()
+            except Exception as exc:
+                logger.exception("Failed to sync %s", d.code)
+                session.add(
+                    IngestionLog(
+                        source_id=source.id,
+                        series_id=sm.id,
+                        started_at=started_at,
+                        finished_at=datetime.now(UTC),
+                        status="failed",
+                        error_message=str(exc),
+                    )
+                )
+                session.commit()
+
+        session.add(
+            IngestionLog(
+                source_id=source.id,
+                series_id=None,
+                started_at=started_at,
+                finished_at=datetime.now(UTC),
+                status="success",
+                records_fetched=total,
+            )
+        )
+        session.commit()
+        return {"source": source_code, "status": "success", "records": total}
+
+    except Exception as exc:
+        logger.exception("Source sync failed: %s", source_code)
+        if source is not None:
+            session.add(
+                IngestionLog(
+                    source_id=source.id,
+                    series_id=None,
+                    started_at=started_at,
+                    finished_at=datetime.now(UTC),
+                    status="failed",
+                    error_message=str(exc),
+                )
+            )
+            session.commit()
+        return {"source": source_code, "status": "failed", "error": str(exc)}
+    finally:
+        session.close()
+
+
+def sync_all_sources() -> dict:
+    """Sync every enabled source. Called by Celery Beat daily."""
+    session = get_db_session()
+    try:
+        sources = session.scalars(select(DataSource).where(DataSource.enabled.is_(True))).all()
+        results = {}
+        for src in sources:
+            results[src.code] = sync_source(src.code)
+        return results
+    finally:
+        session.close()
+
+
+from app.tasks.celery_app import celery_app  # noqa: E402
+
+
+@celery_app.task(name="app.tasks.ingestion.sync_source", bind=True, max_retries=3)
+def sync_source_task(self, source_code: str) -> dict:
+    """Celery wrapper around sync_source."""
+    try:
+        return sync_source(source_code)
+    except Exception as exc:
+        from celery.exceptions import Retry
+
+        raise self.retry(exc=exc, countdown=60 * (2 ** self.request.retries)) from exc
+
+
+@celery_app.task(name="app.tasks.ingestion.sync_all_sources")
+def sync_all_sources_task() -> dict:
+    """Celery wrapper around sync_all_sources."""
+    return sync_all_sources()
