@@ -1,4 +1,13 @@
-# Placeholder - filled in Task 23
-FROM node:20-alpine
+FROM node:20-alpine AS builder
 WORKDIR /app
-CMD ["echo", "frontend placeholder"]
+COPY package.json ./
+RUN npm config set registry https://registry.npmmirror.com && \
+    npm install
+COPY . .
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/dist /usr/share/nginx/html
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]

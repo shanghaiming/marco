@@ -1,0 +1,45 @@
+import { useEffect } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useAuth, bootstrapAuth } from "./lib/auth";
+import { getToken } from "./lib/api";
+import Layout from "./components/Layout";
+import LoginPage from "./pages/LoginPage";
+import DashboardPage from "./pages/DashboardPage";
+import IndicatorsPage from "./pages/IndicatorsPage";
+import IndicatorDetailPage from "./pages/IndicatorDetailPage";
+import SourcesPage from "./pages/SourcesPage";
+
+function Protected({ children }: { children: React.ReactNode }) {
+  const token = getToken();
+  if (!token) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+export default function App() {
+  const username = useAuth((s) => s.username);
+  useEffect(() => {
+    if (getToken() && !username) {
+      bootstrapAuth();
+    }
+  }, [username]);
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <Protected>
+            <Layout />
+          </Protected>
+        }
+      >
+        <Route index element={<DashboardPage />} />
+        <Route path="indicators" element={<IndicatorsPage />} />
+        <Route path="indicators/:code" element={<IndicatorDetailPage />} />
+        <Route path="sources" element={<SourcesPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
