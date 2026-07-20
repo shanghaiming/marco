@@ -1,8 +1,8 @@
 """Indicator endpoints."""
-from datetime import date
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -17,9 +17,15 @@ from app.schemas.indicator import (
 
 router = APIRouter(prefix="/api/indicators", tags=["indicators"])
 
+# Read endpoints are stable per (data-update, query) pair. Allows the browser
+# and any intermediate proxy to reuse responses for authenticated users.
+_CACHE_PRIVATE_60 = "private, max-age=60"
+
 
 @router.get("", response_model=list[IndicatorSummary])
 def list_indicators(
+    request: Request,
+    response: Response,
     category: str | None = Query(None),
     country: str | None = Query(None),
     source_id: int | None = Query(None),
@@ -39,8 +45,15 @@ def list_indicators(
     if q:
         like = f"%{q}%"
         stmt = stmt.where((Indicator.name.ilike(like)) | (Indicator.code.ilike(like)))
+    count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
+    total = int(db.scalar(count_stmt) or 0)
     stmt = stmt.order_by(Indicator.category, Indicator.country, Indicator.code).limit(limit).offset(offset)
     rows = db.scalars(stmt).all()
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["Cache-Control"] = _CACHE_PRIVATE_60
+    # Vary by Authorization so cached responses are not shared across users
+    existing_vary = response.headers.get("Vary", "")
+    response.headers["Vary"] = ", ".join([v for v in [existing_vary, "Authorization"] if v])
     return [IndicatorSummary.model_validate(r, from_attributes=True) for r in rows]
 
 
@@ -65,6 +78,8 @@ def get_indicator(
 @router.get("/{indicator_code}/series", response_model=IndicatorSeries)
 def get_indicator_series(
     indicator_code: str,
+    request: Request,
+    response: Response,
     start: date | None = Query(None),
     end: date | None = Query(None),
     limit: int = Query(5000, ge=1, le=50000),
@@ -81,6 +96,19 @@ def get_indicator_series(
             observations=[],
         )
 
+    # ETag from series_id + data window + last sync. Cheap to compute and
+    # lets clients short-circuit with a 304 when nothing changed.
+    sync_token = int(sm.last_synced_at.timestamp()) if sm.last_synced_at else 0
+    etag = f'"{ind.code}-{sm.id}-{sync_token}-{start or ""}-{end or ""}-{limit}"'
+    if request.headers.get("if-none-match") == etag:
+        response.status_code = status.HTTP_304_NOT_MODIFIED
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = _CACHE_PRIVATE_60
+        return IndicatorSeries(
+            indicator=IndicatorSummary.model_validate(ind, from_attributes=True),
+            observations=[],
+        )
+
     stmt = select(TimeSeries).where(TimeSeries.series_id == sm.id)
     if start:
         stmt = stmt.where(TimeSeries.timestamp >= start)
@@ -88,6 +116,13 @@ def get_indicator_series(
         stmt = stmt.where(TimeSeries.timestamp <= end)
     stmt = stmt.order_by(TimeSeries.timestamp.asc()).limit(limit)
     rows = db.scalars(stmt).all()
+
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = _CACHE_PRIVATE_60
+    response.headers["X-Series-Total"] = str(len(rows))
+    response.headers["X-Last-Synced"] = (
+        sm.last_synced_at.isoformat() if sm.last_synced_at else ""
+    )
     return IndicatorSeries(
         indicator=IndicatorSummary.model_validate(ind, from_attributes=True),
         observations=[ObservationPoint(timestamp=r.timestamp, value=r.value) for r in rows],

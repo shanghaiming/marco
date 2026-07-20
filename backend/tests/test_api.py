@@ -230,3 +230,55 @@ def test_backfill_unknown_source(client):
         headers=h,
     )
     assert resp.status_code == 404
+
+
+def test_list_indicators_has_total_count_header(client):
+    h = _auth_header(client)
+    resp = client.get("/api/indicators", headers=h)
+    assert resp.status_code == 200
+    assert "X-Total-Count" in resp.headers
+    assert int(resp.headers["X-Total-Count"]) >= 0
+    assert resp.headers["Cache-Control"].startswith("private")
+    assert "Authorization" in resp.headers["Vary"]
+
+
+def test_indicator_series_etag_short_circuits(client):
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="ETAG_TEST",
+            name="ETAG Test",
+            source_id=src.id,
+            frequency="Q",
+            category="test",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+        s.add(
+            SeriesMetadata(
+                indicator_id=ind.id, source_series_id="ETAG", frequency="Q", units="bn"
+            )
+        )
+        s.commit()
+
+    resp1 = client.get("/api/indicators/ETAG_TEST/series", headers=h)
+    assert resp1.status_code == 200
+    etag = resp1.headers.get("ETag")
+    assert etag, "ETag should be present on series endpoint"
+
+    resp2 = client.get(
+        "/api/indicators/ETAG_TEST/series",
+        headers={**h, "If-None-Match": etag},
+    )
+    assert resp2.status_code == 304
+
+
+def test_sources_list_has_cache_control(client):
+    h = _auth_header(client)
+    resp = client.get("/api/sources", headers=h)
+    assert resp.status_code == 200
+    assert resp.headers["Cache-Control"].startswith("private")
