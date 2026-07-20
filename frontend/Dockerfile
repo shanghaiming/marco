@@ -1,8 +1,11 @@
 FROM node:20-alpine AS builder
+ARG NPM_REGISTRY=https://registry.npmjs.org
 WORKDIR /app
-COPY package.json ./
-RUN npm config set registry https://registry.npmmirror.com && \
-    npm install
+COPY package.json package-lock.json ./
+RUN if [ "$NPM_REGISTRY" != "https://registry.npmjs.org" ]; then \
+        npm config set registry "$NPM_REGISTRY"; \
+    fi && \
+    npm ci
 COPY . .
 RUN npm run build
 
