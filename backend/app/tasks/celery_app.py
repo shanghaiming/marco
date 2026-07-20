@@ -68,6 +68,17 @@ celery_app.conf.update(
             "schedule": crontab(hour=8, minute=45),
             "args": ("imf",),
         },
+        # WB and BIS run weekly (annual data + monthly/quarterly data with low churn).
+        "sync-worldbank-weekly": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=9, minute=15, day_of_week="mon"),
+            "args": ("worldbank",),
+        },
+        "sync-bis-daily": {
+            "task": "app.tasks.ingestion.sync_source",
+            "schedule": crontab(hour=9, minute=30),
+            "args": ("bis",),
+        },
         # Yahoo disabled — geo-blocked from CN. Re-enable in `SEED_SOURCES`
         # and add a beat entry when running from a non-blocked region.
     },

@@ -83,6 +83,22 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "worldbank",
+        "name": "World Bank World Development Indicators",
+        "connector": "app.connectors.worldbank.WorldBankConnector",
+        "base_url": "https://api.worldbank.org",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        "code": "bis",
+        "name": "Bank for International Settlements SDMX",
+        "connector": "app.connectors.bis.BisConnector",
+        "base_url": "https://stats.bis.org",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",

@@ -149,8 +149,12 @@ def _ensure_series_metadata(session: Session, indicator: Indicator) -> SeriesMet
     return sm
 
 
-def sync_source(source_code: str) -> dict:
-    """Sync a single source. Returns summary dict."""
+def sync_source(source_code: str, start: date | None = None, end: date | None = None) -> dict:
+    """Sync a single source. Returns summary dict.
+
+    Pass `start` to backfill historical data (default: 10 years lookback).
+    Pass `end` to fetch up to a specific date (default: today).
+    """
     session = get_db_session()
     started_at = datetime.now(UTC)
     source: DataSource | None = None
@@ -171,9 +175,12 @@ def sync_source(source_code: str) -> dict:
         register_indicators(session, source, defs)
         session.commit()
 
+        actual_end = end or date.today()
+        actual_start = start or (actual_end - timedelta(days=10 * 365))
+
         total = 0
-        end = date.today()
-        start = end - timedelta(days=10 * 365)
+        failures = 0
+        last_error: str | None = None
 
         for d in defs:
             ind = session.scalar(select(Indicator).where(Indicator.code == d.code))
@@ -183,7 +190,7 @@ def sync_source(source_code: str) -> dict:
             session.commit()
 
             try:
-                obs_list = connector.fetch_series(d.source_series_id, start=start, end=end)
+                obs_list = connector.fetch_series(d.source_series_id, start=actual_start, end=actual_end)
                 inserted = sync_series(session, sm, obs_list)
                 total += inserted
                 session.add(
@@ -198,6 +205,8 @@ def sync_source(source_code: str) -> dict:
                 )
                 session.commit()
             except Exception as exc:
+                failures += 1
+                last_error = str(exc)
                 logger.exception("Failed to sync %s", d.code)
                 session.add(
                     IngestionLog(
@@ -211,22 +220,43 @@ def sync_source(source_code: str) -> dict:
                 )
                 session.commit()
 
+        # Update source health
+        if failures == 0:
+            source.last_success_at = datetime.now(UTC)
+            source.last_records_fetched = total
+            # Reset failure streak on success
+            if source.failure_count > 0:
+                source.failure_count = 0
+                source.last_error_message = None
+        else:
+            source.last_failure_at = datetime.now(UTC)
+            source.failure_count = (source.failure_count or 0) + 1
+            source.last_error_message = last_error
+
         session.add(
             IngestionLog(
                 source_id=source.id,
                 series_id=None,
                 started_at=started_at,
                 finished_at=datetime.now(UTC),
-                status="success",
+                status="success" if failures == 0 else "partial",
                 records_fetched=total,
             )
         )
         session.commit()
-        return {"source": source_code, "status": "success", "records": total}
+        return {
+            "source": source_code,
+            "status": "success" if failures == 0 else "partial",
+            "records": total,
+            "failures": failures,
+        }
 
     except Exception as exc:
         logger.exception("Source sync failed: %s", source_code)
         if source is not None:
+            source.last_failure_at = datetime.now(UTC)
+            source.failure_count = (source.failure_count or 0) + 1
+            source.last_error_message = str(exc)
             session.add(
                 IngestionLog(
                     source_id=source.id,

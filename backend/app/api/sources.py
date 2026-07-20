@@ -1,5 +1,8 @@
 """Source + log endpoints."""
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,6 +13,11 @@ from app.schemas.source import DataSourceOut, IngestionLogOut, SyncTriggerRespon
 from app.tasks.ingestion import sync_source
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
+
+
+class BackfillRequest(BaseModel):
+    start: date
+    end: date | None = None
 
 
 @router.get("", response_model=list[DataSourceOut])
@@ -51,4 +59,19 @@ def trigger_sync(
     if src is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
     result = sync_source(source_code)
+    return SyncTriggerResponse(**result)
+
+
+@router.post("/{source_code}/backfill", response_model=SyncTriggerResponse)
+def trigger_backfill(
+    source_code: str,
+    body: BackfillRequest,
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SyncTriggerResponse:
+    """Backfill historical data between [start, end] (end defaults to today)."""
+    src = db.scalar(select(DataSource).where(DataSource.code == source_code))
+    if src is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+    result = sync_source(source_code, start=body.start, end=body.end)
     return SyncTriggerResponse(**result)

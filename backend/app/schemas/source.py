@@ -13,6 +13,12 @@ class DataSourceOut(BaseModel):
     enabled: bool
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    # Health fields
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    failure_count: int = 0
+    last_error_message: str | None = None
+    last_records_fetched: int = 0
 
 
 class IngestionLogOut(BaseModel):
@@ -31,3 +37,4 @@ class SyncTriggerResponse(BaseModel):
     status: str
     records: int | None = None
     error: str | None = None
+    failures: int | None = None

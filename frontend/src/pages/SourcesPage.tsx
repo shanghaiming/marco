@@ -17,6 +17,34 @@ function statusBadge(status: string) {
   return colors[status] ?? "bg-bg text-muted";
 }
 
+function healthBadge(failureCount: number, lastSuccessAt: string | null) {
+  if (failureCount === 0 && lastSuccessAt) {
+    return { label: "Healthy", cls: "bg-accent/15 text-accent" };
+  }
+  if (failureCount > 0 && !lastSuccessAt) {
+    return { label: "Failing", cls: "bg-danger/15 text-danger" };
+  }
+  if (failureCount > 0) {
+    return { label: "Degraded", cls: "bg-accent2/15 text-accent2" };
+  }
+  return { label: "Idle", cls: "bg-bg text-muted" };
+}
+
+function fmtRelative(iso: string | null | undefined): string {
+  if (!iso) return "never";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "never";
+  const diff = Date.now() - d.getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day}d ago`;
+  return d.toISOString().slice(0, 10);
+}
+
 export default function SourcesPage() {
   const { data: sources, isLoading } = useSources();
   const [selected, setSelected] = useState<string | null>(null);
@@ -47,6 +75,7 @@ export default function SourcesPage() {
           {isLoading && <div className="text-muted">Loading…</div>}
           {(sources ?? []).map((s) => {
             const isActive = s.code === active;
+            const health = healthBadge(s.failure_count, s.last_success_at);
             return (
               <div
                 key={s.code}
@@ -58,14 +87,43 @@ export default function SourcesPage() {
               >
                 <div className="flex items-center justify-between">
                   <div className="font-mono text-text uppercase">{s.code}</div>
-                  <span className={`badge ${s.enabled ? statusBadge("success") : statusBadge("skipped")}`}>
-                    {s.enabled ? "Active" : "Off"}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {s.enabled && (
+                      <span className={`badge ${health.cls}`}>{health.label}</span>
+                    )}
+                    <span className={`badge ${s.enabled ? statusBadge("success") : statusBadge("skipped")}`}>
+                      {s.enabled ? "Active" : "Off"}
+                    </span>
+                  </div>
                 </div>
                 <div className="mt-2 text-sm text-muted">{s.name}</div>
                 <div className="mt-3 text-xs text-muted font-mono truncate">
                   {s.connector}
                 </div>
+                {s.enabled && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <div className="text-muted">Last success</div>
+                      <div className="text-text font-mono" title={s.last_success_at ?? ""}>
+                        {fmtRelative(s.last_success_at)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-muted">Records</div>
+                      <div className="text-text font-mono tabular-nums">
+                        {fmtNumber(s.last_records_fetched, 0)}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {s.enabled && s.failure_count > 0 && s.last_error_message && (
+                  <div
+                    className="mt-3 text-xs text-danger font-mono truncate"
+                    title={s.last_error_message}
+                  >
+                    {s.failure_count} failure(s) · {s.last_error_message}
+                  </div>
+                )}
                 {isActive && (
                   <button
                     className="btn-primary w-full justify-center mt-4 disabled:opacity-50"
@@ -94,13 +152,18 @@ export default function SourcesPage() {
               <div className="mt-0.5 text-text font-mono">{active ?? "—"}</div>
             </div>
             {syncMutation.data && (
-              <div className="text-xs">
-                <span className={statusBadge(syncMutation.data.status)}>
+              <div className="text-xs flex items-center gap-2">
+                <span className={`badge ${statusBadge(syncMutation.data.status)}`}>
                   {syncMutation.data.status}
                 </span>
-                <span className="ml-2 text-muted">
+                <span className="text-muted">
                   {syncMutation.data.records ?? 0} records
                 </span>
+                {syncMutation.data.failures && syncMutation.data.failures > 0 && (
+                  <span className="badge bg-danger/15 text-danger">
+                    {syncMutation.data.failures} failures
+                  </span>
+                )}
               </div>
             )}
           </div>
