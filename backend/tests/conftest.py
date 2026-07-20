@@ -15,13 +15,21 @@ import pytest
 @pytest.fixture(autouse=True)
 def _reset_db_engine():
     """Reset DB engine singletons between tests for isolation."""
-    import app.db
+    try:
+        import app.db
 
-    app.db._engine = None
-    app.db._session_factory = None
+        app.db._engine = None
+        app.db._session_factory = None
+    except ImportError:
+        pass
     yield
-    app.db._engine = None
-    app.db._session_factory = None
+    try:
+        import app.db
+
+        app.db._engine = None
+        app.db._session_factory = None
+    except ImportError:
+        pass
 
 
 @pytest.fixture
