@@ -5,30 +5,51 @@ import { useIndicators, useSources } from "../lib/hooks";
 import { fmtDate } from "../lib/format";
 import { cn } from "../lib/cn";
 
+const PAGE_SIZE = 50;
+
 export default function IndicatorsPage() {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<string>("");
   const [country, setCountry] = useState<string>("");
   const [sourceId, setSourceId] = useState<string>("");
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
 
-  const { data: indicators, isLoading } = useIndicators({
+  const params = {
     q: q || undefined,
     category: category || undefined,
     country: country || undefined,
     source_id: sourceId ? Number(sourceId) : undefined,
-  });
+    limit: visibleCount,
+    offset: 0,
+  };
+
+  const { data, isLoading } = useIndicators(params);
+  const indicators = data?.items ?? [];
+  const total = data?.total ?? 0;
   const { data: sources } = useSources();
+
+  const sourceCodeById = useMemo(() => {
+    const m: Record<number, string> = {};
+    (sources ?? []).forEach((s) => {
+      m[s.id] = s.code;
+    });
+    return m;
+  }, [sources]);
 
   const categories = useMemo(() => {
     const s = new Set<string>();
-    (indicators ?? []).forEach((i) => i.category && s.add(i.category));
+    indicators.forEach((i) => i.category && s.add(i.category));
     return [...s].sort();
   }, [indicators]);
   const countries = useMemo(() => {
     const s = new Set<string>();
-    (indicators ?? []).forEach((i) => i.country && s.add(i.country));
+    indicators.forEach((i) => i.country && s.add(i.country));
     return [...s].sort();
   }, [indicators]);
+
+  function resetPaging() {
+    setVisibleCount(PAGE_SIZE);
+  }
 
   return (
     <>
@@ -42,9 +63,19 @@ export default function IndicatorsPage() {
             className="input md:col-span-2"
             placeholder="Search name or code…"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              resetPaging();
+            }}
           />
-          <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select
+            className="input"
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              resetPaging();
+            }}
+          >
             <option value="">All categories</option>
             {categories.map((c) => (
               <option key={c} value={c}>
@@ -52,7 +83,14 @@ export default function IndicatorsPage() {
               </option>
             ))}
           </select>
-          <select className="input" value={country} onChange={(e) => setCountry(e.target.value)}>
+          <select
+            className="input"
+            value={country}
+            onChange={(e) => {
+              setCountry(e.target.value);
+              resetPaging();
+            }}
+          >
             <option value="">All countries</option>
             {countries.map((c) => (
               <option key={c} value={c}>
@@ -60,7 +98,14 @@ export default function IndicatorsPage() {
               </option>
             ))}
           </select>
-          <select className="input" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+          <select
+            className="input"
+            value={sourceId}
+            onChange={(e) => {
+              setSourceId(e.target.value);
+              resetPaging();
+            }}
+          >
             <option value="">All sources</option>
             {(sources ?? []).map((s) => (
               <option key={s.id} value={s.id}>
@@ -68,6 +113,28 @@ export default function IndicatorsPage() {
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="flex items-center justify-between text-xs text-muted px-1">
+          <div>
+            Showing <span className="text-text font-mono">{indicators.length}</span> of{" "}
+            <span className="text-text font-mono">{total}</span> indicator
+            {total === 1 ? "" : "s"}
+          </div>
+          {(q || category || country || sourceId) && (
+            <button
+              className="text-muted hover:text-accent"
+              onClick={() => {
+                setQ("");
+                setCategory("");
+                setCountry("");
+                setSourceId("");
+                resetPaging();
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
 
         <div className="card overflow-hidden">
@@ -78,6 +145,7 @@ export default function IndicatorsPage() {
                 <th className="text-left px-4 py-3 font-medium">Name</th>
                 <th className="text-left px-4 py-3 font-medium">Country</th>
                 <th className="text-left px-4 py-3 font-medium">Category</th>
+                <th className="text-left px-4 py-3 font-medium">Source</th>
                 <th className="text-left px-4 py-3 font-medium">Freq</th>
                 <th className="text-left px-4 py-3 font-medium">Last observed</th>
               </tr>
@@ -85,15 +153,15 @@ export default function IndicatorsPage() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted">
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted">
                     Loading…
                   </td>
                 </tr>
               )}
-              {!isLoading && (indicators ?? []).length === 0 && (
+              {!isLoading && indicators.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted">
-                    No indicators yet. Trigger a sync from{" "}
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted">
+                    No indicators match. Trigger a sync from{" "}
                     <Link to="/sources" className="text-accent hover:underline">
                       Sources
                     </Link>
@@ -101,13 +169,12 @@ export default function IndicatorsPage() {
                   </td>
                 </tr>
               )}
-              {(indicators ?? []).map((i) => (
+              {indicators.map((i) => (
                 <tr
                   key={i.code}
                   className={cn(
-                    "border-t border-border hover:bg-bg/40 transition-colors cursor-pointer"
+                    "border-t border-border hover:bg-bg/40 transition-colors"
                   )}
-                  onClick={() => (window.location.href = `/indicators/${i.code}`)}
                 >
                   <td className="px-4 py-3">
                     <Link
@@ -117,13 +184,20 @@ export default function IndicatorsPage() {
                       {i.code}
                     </Link>
                   </td>
-                  <td className="px-4 py-3 text-text">{i.name}</td>
+                  <td className="px-4 py-3">
+                    <Link to={`/indicators/${i.code}`} className="text-text hover:text-accent">
+                      {i.name}
+                    </Link>
+                  </td>
                   <td className="px-4 py-3">
                     <span className="badge bg-bg text-muted">
                       {i.country ?? "—"}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-muted">{i.category ?? "—"}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-muted">
+                    {i.source_id ? (sourceCodeById[i.source_id] ?? `#${i.source_id}`) : "—"}
+                  </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">{i.frequency}</td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">
                     {fmtDate(i.last_observed)}
@@ -132,6 +206,16 @@ export default function IndicatorsPage() {
               ))}
             </tbody>
           </table>
+          {indicators.length < total && (
+            <div className="border-t border-border px-4 py-3 text-center">
+              <button
+                className="btn-ghost text-xs"
+                onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+              >
+                Load more ({total - indicators.length} remaining)
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </>

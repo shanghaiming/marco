@@ -26,9 +26,19 @@ export default function IndicatorDetailPage() {
 
   const obs = (series?.observations ?? []).filter((o) => o.value !== null);
   const latest = obs.at(-1);
+  const prev = obs.at(-2);
   const first = obs.at(0);
   const minV = obs.reduce((m, o) => Math.min(m, Number(o.value)), Infinity);
   const maxV = obs.reduce((m, o) => Math.max(m, Number(o.value)), -Infinity);
+
+  const latestValue = latest ? Number(latest.value) : null;
+  const prevValue = prev ? Number(prev.value) : null;
+  const delta = latestValue !== null && prevValue !== null ? latestValue - prevValue : null;
+  const deltaPct =
+    delta !== null && prevValue !== null && prevValue !== 0
+      ? (delta / Math.abs(prevValue)) * 100
+      : null;
+  const unitSuffix = detail?.unit ? ` ${detail.unit}` : "";
 
   return (
     <>
@@ -55,8 +65,21 @@ export default function IndicatorDetailPage() {
               <div className="text-xs uppercase tracking-wider text-muted">Latest</div>
               <div className="mt-1 text-2xl font-semibold text-accent">
                 {latest ? fmtNumber(latest.value) : "—"}
+                {latest && <span className="text-xs text-muted ml-1">{unitSuffix}</span>}
               </div>
               <div className="text-xs text-muted">{fmtDate(latest?.timestamp)}</div>
+              {delta !== null && deltaPct !== null && (
+                <div
+                  className={`mt-2 text-xs font-mono ${
+                    delta > 0 ? "text-accent" : delta < 0 ? "text-danger" : "text-muted"
+                  }`}
+                  title="Change vs previous observation"
+                >
+                  {delta > 0 ? "▲" : delta < 0 ? "▼" : "■"} {fmtNumber(Math.abs(delta))} (
+                  {deltaPct > 0 ? "+" : ""}
+                  {deltaPct.toFixed(2)}%)
+                </div>
+              )}
             </div>
             <div className="card p-4">
               <div className="text-xs uppercase tracking-wider text-muted">First</div>

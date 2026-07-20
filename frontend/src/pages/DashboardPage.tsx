@@ -24,13 +24,14 @@ function StatCard({
 }
 
 export default function DashboardPage() {
-  const { data: indicators } = useIndicators({});
+  const { data } = useIndicators({});
+  const indicators = data?.items ?? [];
   const { data: sources } = useSources();
 
-  const totalIndicators = indicators?.length ?? 0;
+  const totalIndicators = data?.total ?? indicators.length;
   const byCountry = new Map<string, number>();
   const byCategory = new Map<string, number>();
-  for (const i of indicators ?? []) {
+  for (const i of indicators) {
     if (i.country) byCountry.set(i.country, (byCountry.get(i.country) ?? 0) + 1);
     if (i.category) byCategory.set(i.category, (byCategory.get(i.category) ?? 0) + 1);
   }

@@ -8,17 +8,29 @@ import type {
   IngestionLogOut,
 } from "./types";
 
-export function useIndicators(params: {
-  category?: string;
-  country?: string;
-  source_id?: number;
-  q?: string;
-}) {
-  return useQuery<IndicatorSummary[]>({
+export interface IndicatorListResult {
+  items: IndicatorSummary[];
+  total: number;
+}
+
+export function useIndicators(
+  params: {
+    category?: string;
+    country?: string;
+    source_id?: number;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  },
+  options?: { enabled?: boolean }
+) {
+  return useQuery<IndicatorListResult>({
     queryKey: ["indicators", params],
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
-      const { data } = await api.get<IndicatorSummary[]>("/indicators", { params });
-      return data;
+      const resp = await api.get<IndicatorSummary[]>("/indicators", { params });
+      const total = Number(resp.headers["x-total-count"] ?? resp.data.length);
+      return { items: resp.data, total };
     },
   });
 }
