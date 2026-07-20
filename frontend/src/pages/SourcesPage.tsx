@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import PageHeader from "../components/PageHeader";
 import { useSourceLogs, useSources } from "../lib/hooks";
+import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
 import { fmtDateTime, fmtNumber } from "../lib/format";
 import type { SyncTriggerResponse } from "../lib/types";
@@ -48,6 +49,10 @@ function fmtRelative(iso: string | null | undefined): string {
 export default function SourcesPage() {
   const { data: sources, isLoading } = useSources();
   const [selected, setSelected] = useState<string | null>(null);
+  const [backfillOpen, setBackfillOpen] = useState<string | null>(null);
+  const [backfillStart, setBackfillStart] = useState("");
+  const [backfillEnd, setBackfillEnd] = useState("");
+  const isAdmin = useAuth((s) => s.isAdmin);
   const qc = useQueryClient();
   const active = selected ?? sources?.[0]?.code ?? null;
 
@@ -61,6 +66,25 @@ export default function SourcesPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["sources"] });
       qc.invalidateQueries({ queryKey: ["source-logs"] });
+    },
+  });
+
+  const backfillMutation = useMutation({
+    mutationFn: async (params: { code: string; start: string; end?: string }) => {
+      const body: { start: string; end?: string } = { start: params.start };
+      if (params.end) body.end = params.end;
+      const { data } = await api.post<SyncTriggerResponse>(
+        `/sources/${params.code}/backfill`,
+        body
+      );
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sources"] });
+      qc.invalidateQueries({ queryKey: ["source-logs"] });
+      setBackfillOpen(null);
+      setBackfillStart("");
+      setBackfillEnd("");
     },
   });
 
@@ -125,18 +149,102 @@ export default function SourcesPage() {
                   </div>
                 )}
                 {isActive && (
-                  <button
-                    className="btn-primary w-full justify-center mt-4 disabled:opacity-50"
-                    disabled={syncMutation.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      syncMutation.mutate(s.code);
-                    }}
-                  >
-                    {syncMutation.isPending && syncMutation.variables === s.code
-                      ? "Syncing…"
-                      : "Trigger sync"}
-                  </button>
+                  <>
+                    <button
+                      className="btn-primary w-full justify-center mt-4 disabled:opacity-50"
+                      disabled={syncMutation.isPending}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        syncMutation.mutate(s.code);
+                      }}
+                    >
+                      {syncMutation.isPending && syncMutation.variables === s.code
+                        ? "Syncing…"
+                        : "Trigger sync"}
+                    </button>
+                    {isAdmin && (
+                      <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+                        {!backfillOpen || backfillOpen !== s.code ? (
+                          <button
+                            className="text-xs text-muted hover:text-accent2 underline-offset-2 hover:underline"
+                            onClick={() => {
+                              setBackfillOpen(s.code);
+                              const today = new Date();
+                              const tenYearsAgo = new Date(
+                                today.getFullYear() - 10,
+                                today.getMonth(),
+                                today.getDate()
+                              );
+                              setBackfillStart(tenYearsAgo.toISOString().slice(0, 10));
+                              setBackfillEnd("");
+                            }}
+                          >
+                            Backfill custom range…
+                          </button>
+                        ) : (
+                          <div className="mt-2 p-3 rounded border border-border bg-surface/60 space-y-2">
+                            <div className="text-xs text-muted">Custom date range</div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="text-xs text-muted">
+                                Start
+                                <input
+                                  type="date"
+                                  className="block w-full mt-1 bg-bg border border-border rounded px-2 py-1 text-text font-mono text-xs"
+                                  value={backfillStart}
+                                  onChange={(e) => setBackfillStart(e.target.value)}
+                                />
+                              </label>
+                              <label className="text-xs text-muted">
+                                End (optional)
+                                <input
+                                  type="date"
+                                  className="block w-full mt-1 bg-bg border border-border rounded px-2 py-1 text-text font-mono text-xs"
+                                  value={backfillEnd}
+                                  onChange={(e) => setBackfillEnd(e.target.value)}
+                                />
+                              </label>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                className="btn-primary text-xs px-3 py-1 disabled:opacity-50"
+                                disabled={
+                                  !backfillStart ||
+                                  (backfillMutation.isPending &&
+                                    backfillMutation.variables?.code === s.code)
+                                }
+                                onClick={() =>
+                                  backfillMutation.mutate({
+                                    code: s.code,
+                                    start: backfillStart,
+                                    end: backfillEnd || undefined,
+                                  })
+                                }
+                              >
+                                {backfillMutation.isPending &&
+                                backfillMutation.variables?.code === s.code
+                                  ? "Backfilling…"
+                                  : "Run backfill"}
+                              </button>
+                              <button
+                                className="text-xs text-muted hover:text-text"
+                                onClick={() => setBackfillOpen(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            {backfillMutation.isError &&
+                              backfillMutation.variables?.code === s.code && (
+                                <div className="text-xs text-danger">
+                                  {backfillMutation.error instanceof Error
+                                    ? backfillMutation.error.message
+                                    : "Backfill failed"}
+                                </div>
+                              )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             );

@@ -205,3 +205,28 @@ def test_trigger_sync_requires_admin(client):
     # Non-admin: wrong login — we just call without auth, expect 401
     resp = client.post("/api/sources/fred/sync")
     assert resp.status_code == 401
+
+
+def test_backfill_requires_admin(client):
+    resp = client.post(
+        "/api/sources/fred/backfill",
+        json={"start": "2020-01-01"},
+    )
+    assert resp.status_code == 401
+
+
+def test_backfill_validates_dates(client):
+    h = _auth_header(client)
+    # Missing start
+    resp = client.post("/api/sources/fred/backfill", json={}, headers=h)
+    assert resp.status_code == 422
+
+
+def test_backfill_unknown_source(client):
+    h = _auth_header(client)
+    resp = client.post(
+        "/api/sources/does_not_exist/backfill",
+        json={"start": "2020-01-01", "end": "2020-12-31"},
+        headers=h,
+    )
+    assert resp.status_code == 404
