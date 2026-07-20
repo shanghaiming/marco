@@ -4,6 +4,7 @@ import { cn } from "../lib/cn";
 
 const navItems = [
   { to: "/", label: "Overview", end: true },
+  { to: "/markets", label: "Markets", end: false },
   { to: "/indicators", label: "Indicators", end: false },
   { to: "/sources", label: "Sources", end: false },
 ];

@@ -5,6 +5,7 @@ import { getToken } from "./lib/api";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
+import MarketsDashboardPage from "./pages/MarketsDashboardPage";
 import IndicatorsPage from "./pages/IndicatorsPage";
 import IndicatorDetailPage from "./pages/IndicatorDetailPage";
 import SourcesPage from "./pages/SourcesPage";
@@ -35,6 +36,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="markets" element={<MarketsDashboardPage />} />
         <Route path="indicators" element={<IndicatorsPage />} />
         <Route path="indicators/:code" element={<IndicatorDetailPage />} />
         <Route path="sources" element={<SourcesPage />} />
