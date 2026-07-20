@@ -68,37 +68,6 @@ def _safe_decimal(v: Any) -> Decimal | None:
 # ---------------------------------------------------------------------------
 # Per-series adapters (China macro)
 # ---------------------------------------------------------------------------
-def _cpi_yearly_adapter(df: pd.DataFrame) -> list[Observation]:
-    obs: list[Observation] = []
-    for _, row in df.iterrows():
-        month = row.get("月份")
-        if month is None:
-            continue
-        ts = _parse_month(str(month))
-        value = _safe_decimal(row.get("同比增长"))
-        if ts is None or value is None:
-            continue
-        obs.append(Observation("CN_CPI_YOY", ts, value))
-    return obs
-
-
-def _ppi_yearly_adapter(df: pd.DataFrame) -> list[Observation]:
-    obs: list[Observation] = []
-    for _, row in df.iterrows():
-        month = row.get("月份")
-        if month is None:
-            continue
-        ts = _parse_month(str(month))
-        value_raw = row.get("当月同比")
-        if value_raw is None or (isinstance(value_raw, float) and value_raw != value_raw):
-            value_raw = row.get("同比增长")
-        value = _safe_decimal(value_raw)
-        if ts is None or value is None:
-            continue
-        obs.append(Observation("CN_PPI_YOY", ts, value))
-    return obs
-
-
 def _pmi_adapter(df: pd.DataFrame) -> list[Observation]:
     obs: list[Observation] = []
     for _, row in df.iterrows():
@@ -109,19 +78,6 @@ def _pmi_adapter(df: pd.DataFrame) -> list[Observation]:
         if ts is None or value is None:
             continue
         obs.append(Observation("CN_PMI_MANUFACTURING", ts, value))
-    return obs
-
-
-def _gdp_adapter(df: pd.DataFrame) -> list[Observation]:
-    obs: list[Observation] = []
-    for _, row in df.iterrows():
-        if len(row) < 2:
-            continue
-        ts = _parse_quarter(str(row.iloc[0]))
-        value = _safe_decimal(row.iloc[1])
-        if ts is None or value is None:
-            continue
-        obs.append(Observation("CN_GDP_YOY", ts, value))
     return obs
 
 
@@ -264,10 +220,10 @@ _CATALOG = [
 #   ("bond_zh_us_rate", None, adapter)               — shared call, cache via lru_cache
 #   ("usdcny", None, adapter)                        — call currency_boc_sina(symbol="美元")
 _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation]]]] = {
-    "CN_CPI_YOY": ("simple", "macro_china_cpi_yearly", _cpi_yearly_adapter),
-    "CN_PPI_YOY": ("simple", "macro_china_ppi_yearly", _ppi_yearly_adapter),
+    "CN_CPI_YOY": ("simple", "macro_china_cpi_yearly", _make_jin10_adapter("CN_CPI_YOY")),
+    "CN_PPI_YOY": ("simple", "macro_china_ppi_yearly", _make_jin10_adapter("CN_PPI_YOY")),
     "CN_PMI_MANUFACTURING": ("simple", "macro_china_pmi", _pmi_adapter),
-    "CN_GDP_YOY": ("simple", "macro_china_gdp_yearly", _gdp_adapter),
+    "CN_GDP_YOY": ("simple", "macro_china_gdp_yearly", _make_jin10_adapter("CN_GDP_YOY")),
     "CN_IP_YOY": ("simple", "macro_china_industrial_production_yoy", _make_jin10_adapter("CN_IP_YOY")),
     "CN_EXPORTS_YOY_USD": ("simple", "macro_china_exports_yoy", _make_jin10_adapter("CN_EXPORTS_YOY_USD")),
     "CN_IMPORTS_YOY_USD": ("simple", "macro_china_imports_yoy", _make_jin10_adapter("CN_IMPORTS_YOY_USD")),

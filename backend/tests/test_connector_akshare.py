@@ -36,11 +36,19 @@ def test_list_indicators_has_global_via_sina():
 
 
 def test_fetch_cn_cpi_yoy_normalizes(monkeypatch):
+    """CPI YoY now uses jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
     c = AKShareConnector()
     fake_df = pd.DataFrame(
         {
-            "月份": ["2024年1月份", "2024年2月份", "2024年3月份"],
-            "同比增长": [0.9, 0.7, 0.1],
+            "商品": ["中国CPI年率报告"] * 3,
+            "日期": [
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+                datetime(2024, 3, 1, tzinfo=UTC),
+            ],
+            "今值": [0.9, 0.7, 0.1],
+            "预测值": [None, None, None],
+            "前值": [None, 0.9, 0.7],
         }
     )
     monkeypatch.setattr(

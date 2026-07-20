@@ -35,6 +35,22 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        "code": "statsgov",
+        "name": "国家统计局 NBS Direct (via nbsc)",
+        "connector": "app.connectors.nbsc_connector.NbscConnector",
+        "base_url": "https://data.stats.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        "code": "pboc",
+        "name": "People's Bank of China (PBoC rates/RRR/SHIBOR)",
+        "connector": "app.connectors.pboc.PbocConnector",
+        "base_url": "https://www.pbc.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "yahoo",
         "name": "Yahoo Finance (Indices/FX/Commodities)",
         "connector": "app.connectors.yahoo.YahooConnector",
