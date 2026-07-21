@@ -162,3 +162,30 @@ export interface AlertEventOut {
   rule_name: string | null;
   indicator_code: string | null;
 }
+
+export interface ReportStatus {
+  enabled: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_from: string;
+  recipients: string[];
+  base_url: string;
+}
+
+export interface ReportPreview {
+  window_label: string;
+  generated_at: string;
+  alerts_fired: number;
+  alerts_unacked: number;
+  movers_count: number;
+  html: string;
+}
+
+export interface ReportSendResult {
+  ok: boolean;
+  kind: string;
+  recipients: string[];
+  alerts_fired: number;
+  alerts_unacked: number;
+  movers: number;
+}

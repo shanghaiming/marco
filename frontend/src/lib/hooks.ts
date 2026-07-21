@@ -14,6 +14,9 @@ import type {
   IndicatorSeries,
   IndicatorSummary,
   IngestionLogOut,
+  ReportPreview,
+  ReportSendResult,
+  ReportStatus,
 } from "./types";
 
 export interface IndicatorListResult {
@@ -352,6 +355,48 @@ export function useScanAlerts() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["alert-events"] });
       qc.invalidateQueries({ queryKey: ["alert-rules"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Email reports
+// ---------------------------------------------------------------------------
+
+export function useReportStatus() {
+  return useQuery<ReportStatus>({
+    queryKey: ["report-status"],
+    queryFn: async () => {
+      const { data } = await api.get<ReportStatus>("/reports/status");
+      return data;
+    },
+  });
+}
+
+export function usePreviewReport(kind: "daily" | "weekly" | null) {
+  return useQuery<ReportPreview>({
+    queryKey: ["report-preview", kind],
+    enabled: kind !== null,
+    queryFn: async () => {
+      const { data } = await api.get<ReportPreview>("/reports/preview", {
+        params: { kind },
+      });
+      return data;
+    },
+  });
+}
+
+export function useSendReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (kind: "daily" | "weekly") => {
+      const { data } = await api.post<ReportSendResult>("/reports/send", null, {
+        params: { kind },
+      });
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["report-status"] });
     },
   });
 }
