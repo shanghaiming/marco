@@ -10,6 +10,7 @@ import DashboardsPage from "./pages/DashboardsPage";
 import MarketsDashboardPage from "./pages/MarketsDashboardPage";
 import IndicatorsPage from "./pages/IndicatorsPage";
 import IndicatorDetailPage from "./pages/IndicatorDetailPage";
+import AlertsPage from "./pages/AlertsPage";
 import CorrelationPage from "./pages/CorrelationPage";
 import SourcesPage from "./pages/SourcesPage";
 
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="dashboards" element={<DashboardsPage />} />
         <Route path="dashboards/:id" element={<DashboardDetailPage />} />
         <Route path="correlation" element={<CorrelationPage />} />
+        <Route path="alerts" element={<AlertsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

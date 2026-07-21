@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
+  AlertEventOut,
+  AlertOperator,
+  AlertRuleOut,
   CorrelationResponse,
   DashboardChartType,
   DashboardOut,
@@ -243,6 +246,112 @@ export function useCorrelation(params: CorrelationParams | null) {
         { params }
       );
       return data;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Alert rules & events
+// ---------------------------------------------------------------------------
+
+export function useAlertRules() {
+  return useQuery<AlertRuleOut[]>({
+    queryKey: ["alert-rules"],
+    queryFn: async () => {
+      const { data } = await api.get<AlertRuleOut[]>("/alerts/rules");
+      return data;
+    },
+  });
+}
+
+export function useAlertEvents(limit = 100) {
+  return useQuery<AlertEventOut[]>({
+    queryKey: ["alert-events", limit],
+    queryFn: async () => {
+      const { data } = await api.get<AlertEventOut[]>("/alerts/events", {
+        params: { limit },
+      });
+      return data;
+    },
+  });
+}
+
+export function useCreateAlertRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      name: string;
+      indicator_code: string;
+      operator: AlertOperator;
+      threshold: number;
+      enabled?: boolean;
+      description?: string | null;
+    }) => {
+      const { data } = await api.post<AlertRuleOut>("/alerts/rules", body);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-rules"] });
+    },
+  });
+}
+
+export function useUpdateAlertRule(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      name?: string;
+      operator?: AlertOperator;
+      threshold?: number;
+      enabled?: boolean;
+      description?: string | null;
+    }) => {
+      const { data } = await api.put<AlertRuleOut>(`/alerts/rules/${id}`, body);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-rules"] });
+    },
+  });
+}
+
+export function useDeleteAlertRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.delete(`/alerts/rules/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-rules"] });
+    },
+  });
+}
+
+export function useAckAlertEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (eventId: number) => {
+      const { data } = await api.post<AlertEventOut>(
+        `/alerts/events/${eventId}/ack`
+      );
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-events"] });
+    },
+  });
+}
+
+export function useScanAlerts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await api.post<{ events_fired: number }>("/alerts/scan");
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["alert-events"] });
+      qc.invalidateQueries({ queryKey: ["alert-rules"] });
     },
   });
 }

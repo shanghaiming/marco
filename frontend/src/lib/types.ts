@@ -129,3 +129,36 @@ export interface CorrelationResponse {
   rolling: CorrelationPoint[];
   scatter: CorrelationPoint[];
 }
+
+export type AlertOperator =
+  | "gt"
+  | "lt"
+  | "gte"
+  | "lte"
+  | "crosses_above"
+  | "crosses_below";
+
+export interface AlertRuleOut {
+  id: number;
+  name: string;
+  indicator_code: string;
+  operator: AlertOperator;
+  threshold: number;
+  enabled: boolean;
+  description: string | null;
+  last_fired_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AlertEventOut {
+  id: number;
+  rule_id: number;
+  fired_at: string;
+  observation_ts: string;
+  value: number;
+  message: string;
+  acknowledged: boolean;
+  rule_name: string | null;
+  indicator_code: string | null;
+}
