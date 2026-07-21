@@ -54,6 +54,32 @@ class Settings(BaseSettings):
     # Ingestion
     default_history_years: int = Field(default=10, ge=1, le=100)
 
+    # Email reports (SMTP). All fields optional — reports disabled when smtp_host
+    # or report_recipients are unset.
+    smtp_host: str = Field(default="", description="SMTP server hostname")
+    smtp_port: int = Field(default=587, description="SMTP server port (587 for STARTTLS, 465 for SSL)")
+    smtp_user: str = Field(default="", description="SMTP username")
+    smtp_password: str = Field(default="", description="SMTP password")
+    smtp_from: str = Field(default="", description="From: address for outgoing reports")
+    smtp_use_tls: bool = Field(default=True, description="Use STARTTLS")
+    report_recipients: str = Field(
+        default="",
+        description="Comma-separated recipient email addresses for daily/weekly reports",
+    )
+    report_base_url: str = Field(
+        default="",
+        description="Base URL of the frontend for links inside reports (e.g. http://localhost:5180)",
+    )
+
+    @property
+    def report_recipients_list(self) -> list[str]:
+        return [r.strip() for r in self.report_recipients.split(",") if r.strip()]
+
+    @property
+    def reports_enabled(self) -> bool:
+        """Reports can be sent only when SMTP host and recipients are both configured."""
+        return bool(self.smtp_host and self.report_recipients_list)
+
     # CORS (comma-separated)
     cors_origins: str = Field(
         default="http://localhost:5180,http://localhost:3000",

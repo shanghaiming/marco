@@ -94,6 +94,16 @@ celery_app.conf.update(
             "task": "app.tasks.alerts.scan_alerts",
             "schedule": crontab(minute=30),
         },
+        # Daily email digest lands at 14:00 UTC — after the morning sync waves
+        # and the midday alert scan. Weekly digest Monday mornings.
+        "send-daily-report": {
+            "task": "app.tasks.reports.send_daily_report",
+            "schedule": crontab(hour=14, minute=0),
+        },
+        "send-weekly-report": {
+            "task": "app.tasks.reports.send_weekly_report",
+            "schedule": crontab(hour=14, minute=0, day_of_week="mon"),
+        },
     },
 )
 

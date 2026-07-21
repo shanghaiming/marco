@@ -12,6 +12,7 @@ from app.api import analytics as analytics_router
 from app.api import auth as auth_router
 from app.api import dashboards as dashboards_router
 from app.api import indicators as indicators_router
+from app.api import reports as reports_router
 from app.api import sources as sources_router
 from app.config import get_settings
 from app.db import get_engine, get_session_factory
@@ -180,6 +181,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboards_router.router)
     app.include_router(analytics_router.router)
     app.include_router(alerts_router.router)
+    app.include_router(reports_router.router)
 
     @app.get("/health", tags=["health"])
     def health() -> dict:
