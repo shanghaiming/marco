@@ -33,6 +33,16 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("IR3TBB01JPM156N", "JP_3M", "Japan 3-Month Treasury Bill", "M", "%", "rates", "JP"),
     IndicatorDef("IR3TBB01DEM156N", "DE_3M", "Germany 3-Month Treasury Bill", "M", "%", "rates", "DE"),
     IndicatorDef("T10YIE", "T10YIE", "10-Year Breakeven Inflation", "D", "%", "inflation", "US"),
+    # Inflation swaps / breakeven term structure (TIPS-derived, daily)
+    IndicatorDef("T5YIE", "T5YIE", "5-Year Breakeven Inflation", "D", "%", "inflation", "US"),
+    IndicatorDef("T5YIFR", "T5YIFR", "5-Year Forward Inflation Expectation", "D", "%", "inflation", "US"),
+    IndicatorDef("T5YIFRM", "T5YIFRM", "5Y5Y Forward Inflation Expectation Rate", "D", "%", "inflation", "US",
+                  description="Forward 5-year inflation rate starting 5 years ahead. Key Fed/ECB policy anchor."),
+    IndicatorDef("T10YIEM", "T10YIEM", "10-Year Breakeven Inflation (Median CPI)", "D", "%", "inflation", "US"),
+    # Real yields (TIPS) — direct from Treasury, complement the breakeven view
+    IndicatorDef("DFII10", "DFII10", "10-Year TIPS Real Yield", "D", "%", "real_rates", "US"),
+    IndicatorDef("DFII5", "DFII5", "5-Year TIPS Real Yield", "D", "%", "real_rates", "US"),
+    IndicatorDef("DFII30", "DFII30", "30-Year TIPS Real Yield", "D", "%", "real_rates", "US"),
     IndicatorDef("CPIAUCSL", "CPIAUCSL", "CPI All Urban Consumers", "M", "index", "inflation", "US"),
     IndicatorDef("CPILFESL", "CPILFESL", "Core CPI (less food & energy)", "M", "index", "inflation", "US"),
     IndicatorDef("PCEPI", "PCEPI", "PCE Price Index", "M", "index", "inflation", "US"),
