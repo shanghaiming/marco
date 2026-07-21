@@ -13,11 +13,25 @@ FRED_BASE = "https://api.stlouisfed.org/fred"
 _CATALOG: list[IndicatorDef] = [
     IndicatorDef("FEDFUNDS", "FEDFUNDS", "Fed Funds Effective Rate", "M", "%", "rates", "US"),
     IndicatorDef("DFF", "DFF", "Fed Funds Rate (Daily)", "D", "%", "rates", "US"),
+    # US Treasury full curve (daily Constant Maturity - Treasury CMT)
+    IndicatorDef("DGS1MO", "DGS1MO", "1-Month Treasury", "D", "%", "yields", "US"),
+    IndicatorDef("DGS3MO", "DGS3MO", "3-Month Treasury", "D", "%", "yields", "US"),
+    IndicatorDef("DGS6MO", "DGS6MO", "6-Month Treasury", "D", "%", "yields", "US"),
     IndicatorDef("DGS1", "DGS1", "1-Year Treasury", "D", "%", "yields", "US"),
     IndicatorDef("DGS2", "DGS2", "2-Year Treasury", "D", "%", "yields", "US"),
     IndicatorDef("DGS5", "DGS5", "5-Year Treasury", "D", "%", "yields", "US"),
+    IndicatorDef("DGS7", "DGS7", "7-Year Treasury", "D", "%", "yields", "US"),
     IndicatorDef("DGS10", "DGS10", "10-Year Treasury", "D", "%", "yields", "US"),
+    IndicatorDef("DGS20", "DGS20", "20-Year Treasury", "D", "%", "yields", "US"),
     IndicatorDef("DGS30", "DGS30", "30-Year Treasury", "D", "%", "yields", "US"),
+    # International government bond benchmarks (OECD-sourced, monthly via FRED)
+    IndicatorDef("IRLTLT01JPM156N", "JP_10Y", "Japan 10-Year Government Bond Yield", "M", "%", "yields", "JP"),
+    IndicatorDef("IRLTLT01DEM156N", "DE_10Y", "Germany 10-Year Bund Yield", "M", "%", "yields", "DE"),
+    IndicatorDef("IRLTLT01GBM156N", "GB_10Y", "United Kingdom 10-Year Gilt Yield", "M", "%", "yields", "GB"),
+    IndicatorDef("IRLTLT01CAM156N", "CA_10Y", "Canada 10-Year Government Bond Yield", "M", "%", "yields", "CA"),
+    # International short-term rates (3-month T-bill / money market)
+    IndicatorDef("IR3TBB01JPM156N", "JP_3M", "Japan 3-Month Treasury Bill", "M", "%", "rates", "JP"),
+    IndicatorDef("IR3TBB01DEM156N", "DE_3M", "Germany 3-Month Treasury Bill", "M", "%", "rates", "DE"),
     IndicatorDef("T10YIE", "T10YIE", "10-Year Breakeven Inflation", "D", "%", "inflation", "US"),
     IndicatorDef("CPIAUCSL", "CPIAUCSL", "CPI All Urban Consumers", "M", "index", "inflation", "US"),
     IndicatorDef("CPILFESL", "CPILFESL", "Core CPI (less food & energy)", "M", "index", "inflation", "US"),

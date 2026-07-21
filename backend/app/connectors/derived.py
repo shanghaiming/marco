@@ -156,6 +156,36 @@ _CATALOG = [
         "US",
         description="FEDFUNDS - BOJ_CALL_RATE. Monthly; drives USD/JPY carry.",
     ),
+    IndicatorDef(
+        "US_10Y_3M_SPREAD",
+        "US_10Y_3M_SPREAD",
+        "US 10Y-3M Treasury Spread",
+        "D",
+        "%",
+        "yield_curve",
+        "US",
+        description="DGS10 - DGS3MO. Classic NBER recession signal; negative ~12-18mo before recessions.",
+    ),
+    IndicatorDef(
+        "US_30Y_5Y_SPREAD",
+        "US_30Y_5Y_SPREAD",
+        "US 30Y-5Y Treasury Spread",
+        "D",
+        "%",
+        "yield_curve",
+        "US",
+        description="DGS30 - DGS5. Long-end curve steepness.",
+    ),
+    IndicatorDef(
+        "US_DE_10Y_SPREAD",
+        "US_DE_10Y_SPREAD",
+        "US-Germany 10Y Spread",
+        "M",
+        "%",
+        "yield_curve",
+        "US",
+        description="DGS10 (monthly avg proxy via DE_10Y) - DE_10Y. Drives EUR/USD long-end carry.",
+    ),
 ]
 
 
@@ -183,6 +213,21 @@ _SPECS: dict[str, dict] = {
     },
     "FED_BOJ_DIFF": {
         "inputs": ("FEDFUNDS", "BOJ_CALL_RATE"),
+        "join": "month",
+        "fn": _diff,
+    },
+    "US_10Y_3M_SPREAD": {
+        "inputs": ("DGS10", "DGS3MO"),
+        "join": "date",
+        "fn": _diff,
+    },
+    "US_30Y_5Y_SPREAD": {
+        "inputs": ("DGS30", "DGS5"),
+        "join": "date",
+        "fn": _diff,
+    },
+    "US_DE_10Y_SPREAD": {
+        "inputs": ("DGS10", "DE_10Y"),
         "join": "month",
         "fn": _diff,
     },
