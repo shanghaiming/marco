@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api import analytics as analytics_router
 from app.api import auth as auth_router
 from app.api import dashboards as dashboards_router
 from app.api import indicators as indicators_router
@@ -176,6 +177,7 @@ def create_app() -> FastAPI:
     app.include_router(indicators_router.router)
     app.include_router(sources_router.router)
     app.include_router(dashboards_router.router)
+    app.include_router(analytics_router.router)
 
     @app.get("/health", tags=["health"])
     def health() -> dict:
