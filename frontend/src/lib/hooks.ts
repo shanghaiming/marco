@@ -1,6 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
+  DashboardChartType,
+  DashboardOut,
+  DashboardPanelOut,
+  DashboardSummary,
   DataSourceOut,
   IndicatorDetail,
   IndicatorSeries,
@@ -81,6 +85,132 @@ export function useSourceLogs(code: string | undefined, limit = 50) {
         params: { limit },
       });
       return data;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Custom dashboards
+// ---------------------------------------------------------------------------
+
+export function useDashboards() {
+  return useQuery<DashboardSummary[]>({
+    queryKey: ["dashboards"],
+    queryFn: async () => {
+      const { data } = await api.get<DashboardSummary[]>("/dashboards");
+      return data;
+    },
+  });
+}
+
+export function useDashboard(id: number | undefined) {
+  return useQuery<DashboardOut>({
+    queryKey: ["dashboard", id],
+    enabled: id !== undefined,
+    queryFn: async () => {
+      const { data } = await api.get<DashboardOut>(`/dashboards/${id}`);
+      return data;
+    },
+  });
+}
+
+export function useCreateDashboard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { name: string; description?: string | null }) => {
+      const { data } = await api.post<DashboardOut>("/dashboards", body);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
+    },
+  });
+}
+
+export function useUpdateDashboard(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      name?: string;
+      description?: string | null;
+    }) => {
+      const { data } = await api.put<DashboardOut>(`/dashboards/${id}`, body);
+      return data;
+    },
+    onSuccess: (d) => {
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", d.id] });
+    },
+  });
+}
+
+export function useDeleteDashboard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.delete(`/dashboards/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
+    },
+  });
+}
+
+export interface PanelCreateBody {
+  indicator_code: string;
+  title?: string | null;
+  chart_type?: DashboardChartType;
+  position?: number;
+  config?: Record<string, unknown> | null;
+}
+
+export function useAddPanel(dashboardId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: PanelCreateBody) => {
+      const { data } = await api.post<DashboardPanelOut>(
+        `/dashboards/${dashboardId}/panels`,
+        body
+      );
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboard", dashboardId] });
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
+    },
+  });
+}
+
+export function useUpdatePanel(dashboardId: number, panelId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      title?: string | null;
+      chart_type?: DashboardChartType;
+      position?: number;
+      config?: Record<string, unknown> | null;
+    }) => {
+      const { data } = await api.put<DashboardPanelOut>(
+        `/dashboards/${dashboardId}/panels/${panelId}`,
+        body
+      );
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboard", dashboardId] });
+    },
+  });
+}
+
+export function useDeletePanel(dashboardId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (panelId: number) => {
+      await api.delete(`/dashboards/${dashboardId}/panels/${panelId}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboard", dashboardId] });
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
     },
   });
 }

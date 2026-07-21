@@ -79,3 +79,35 @@ export interface SyncTriggerResponse {
   failures: number | null;
   task_id?: string | null;
 }
+
+export type DashboardChartType = "line" | "area" | "bar" | "stat";
+
+export interface DashboardPanelOut {
+  id: number;
+  dashboard_id: number;
+  indicator_code: string;
+  title: string | null;
+  chart_type: DashboardChartType;
+  position: number;
+  config: Record<string, unknown> | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DashboardOut {
+  id: number;
+  name: string;
+  description: string | null;
+  panels: DashboardPanelOut[];
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DashboardSummary {
+  id: number;
+  name: string;
+  description: string | null;
+  panel_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
