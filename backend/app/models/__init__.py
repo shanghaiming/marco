@@ -1,4 +1,5 @@
 """ORM models. Importing this package registers all tables on Base.metadata."""
+from app.models.alert import AlertEvent, AlertRule
 from app.models.base import Base, TimestampMixin, utcnow
 from app.models.dashboard import Dashboard, DashboardPanel
 from app.models.indicator import Indicator
@@ -15,6 +16,8 @@ __all__ = [
     "IngestionLog",
     "Dashboard",
     "DashboardPanel",
+    "AlertRule",
+    "AlertEvent",
     "TimestampMixin",
     "utcnow",
 ]

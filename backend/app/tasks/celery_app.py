@@ -88,6 +88,12 @@ celery_app.conf.update(
         },
         # Yahoo disabled — geo-blocked from CN. Re-enable in `SEED_SOURCES`
         # and add a beat entry when running from a non-blocked region.
+        # Alert scanner runs hourly on the half-hour — late enough that the
+        # morning sync waves have populated fresh observations.
+        "scan-alerts-hourly": {
+            "task": "app.tasks.alerts.scan_alerts",
+            "schedule": crontab(minute=30),
+        },
     },
 )
 
