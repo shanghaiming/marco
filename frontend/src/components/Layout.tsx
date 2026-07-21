@@ -7,6 +7,7 @@ const navItems = [
   { to: "/markets", label: "Markets", end: false },
   { to: "/indicators", label: "Indicators", end: false },
   { to: "/dashboards", label: "Dashboards", end: false },
+  { to: "/correlation", label: "Correlation", end: false },
   { to: "/sources", label: "Sources", end: false },
 ];
 

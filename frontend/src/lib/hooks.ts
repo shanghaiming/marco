@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
+  CorrelationResponse,
   DashboardChartType,
   DashboardOut,
   DashboardPanelOut,
@@ -211,6 +212,37 @@ export function useDeletePanel(dashboardId: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["dashboard", dashboardId] });
       qc.invalidateQueries({ queryKey: ["dashboards"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Correlation analytics
+// ---------------------------------------------------------------------------
+
+export interface CorrelationParams {
+  a: string;
+  b: string;
+  start?: string;
+  end?: string;
+  rolling?: number;
+  limit?: number;
+}
+
+export function useCorrelation(params: CorrelationParams | null) {
+  return useQuery<CorrelationResponse>({
+    queryKey: ["correlation", params],
+    enabled:
+      params !== null &&
+      !!params.a &&
+      !!params.b &&
+      params.a !== params.b,
+    queryFn: async () => {
+      const { data } = await api.get<CorrelationResponse>(
+        "/analytics/correlation",
+        { params }
+      );
+      return data;
     },
   });
 }

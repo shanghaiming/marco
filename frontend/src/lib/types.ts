@@ -111,3 +111,21 @@ export interface DashboardSummary {
   created_at: string | null;
   updated_at: string | null;
 }
+
+export interface CorrelationPoint {
+  timestamp: string;
+  x: number | null;
+  y: number | null;
+}
+
+export interface CorrelationResponse {
+  indicator_a: string;
+  indicator_b: string;
+  n: number;
+  pearson_r: number | null;
+  window_start: string | null;
+  window_end: string | null;
+  rolling_window: number | null;
+  rolling: CorrelationPoint[];
+  scatter: CorrelationPoint[];
+}

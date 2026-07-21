@@ -10,6 +10,7 @@ import DashboardsPage from "./pages/DashboardsPage";
 import MarketsDashboardPage from "./pages/MarketsDashboardPage";
 import IndicatorsPage from "./pages/IndicatorsPage";
 import IndicatorDetailPage from "./pages/IndicatorDetailPage";
+import CorrelationPage from "./pages/CorrelationPage";
 import SourcesPage from "./pages/SourcesPage";
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="sources" element={<SourcesPage />} />
         <Route path="dashboards" element={<DashboardsPage />} />
         <Route path="dashboards/:id" element={<DashboardDetailPage />} />
+        <Route path="correlation" element={<CorrelationPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
