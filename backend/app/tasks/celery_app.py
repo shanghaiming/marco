@@ -107,4 +107,13 @@ celery_app.conf.update(
     },
 )
 
-celery_app.autodiscover_tasks(["app.tasks"])
+# Explicit include — autodiscover_tasks(["app.tasks"]) silently finds nothing
+# (it searches for an app.tasks.tasks module that doesn't exist), leaving the
+# worker "ready" but rejecting every task as unregistered.
+celery_app.conf.update(
+    include=[
+        "app.tasks.ingestion",
+        "app.tasks.alerts",
+        "app.tasks.reports",
+    ]
+)
