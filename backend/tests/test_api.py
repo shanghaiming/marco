@@ -237,6 +237,44 @@ def test_indicators_series_returns_data(client):
     assert float(obs[1]["value"]) == 101.2
 
 
+def test_indicators_series_limit_returns_most_recent(client):
+    """limit caps the window from the NEWEST side: charts ask for the tail,
+    not the first N points ever recorded."""
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="LIMIT_TEST",
+            name="Limit Semantics",
+            source_id=src.id,
+            frequency="M",
+            category="test",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+        sm = SeriesMetadata(
+            indicator_id=ind.id, source_series_id="LIMIT", frequency="M", units="x"
+        )
+        s.add(sm)
+        s.commit()
+        for i, ts in enumerate(
+            datetime(2024, m, 1, tzinfo=UTC) for m in range(1, 6)  # Jan..May 2024
+        ):
+            s.add(TimeSeries(series_id=sm.id, timestamp=ts, value=Decimal(str(i))))
+        s.commit()
+
+    resp = client.get("/api/indicators/LIMIT_TEST/series?limit=2", headers=h)
+    assert resp.status_code == 200
+    obs = resp.json()["observations"]
+    assert len(obs) == 2
+    # newest two (Apr, May), still ascending for charting
+    assert obs[0]["timestamp"].startswith("2024-04")
+    assert obs[1]["timestamp"].startswith("2024-05")
+
+
 def test_trigger_sync_requires_admin(client):
     # Non-admin: wrong login — we just call without auth, expect 401
     resp = client.post("/api/sources/fred/sync")

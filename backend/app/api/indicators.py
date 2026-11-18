@@ -114,8 +114,11 @@ def get_indicator_series(
         stmt = stmt.where(TimeSeries.timestamp >= start)
     if end:
         stmt = stmt.where(TimeSeries.timestamp <= end)
-    stmt = stmt.order_by(TimeSeries.timestamp.asc()).limit(limit)
-    rows = db.scalars(stmt).all()
+    # limit caps from the NEWEST side (charts want the tail, not 2016's first
+    # N points) — fetch desc, then flip back to ascending for charting.
+    stmt = stmt.order_by(TimeSeries.timestamp.desc()).limit(limit)
+    rows = list(db.scalars(stmt).all())
+    rows.reverse()
 
     response.headers["ETag"] = etag
     response.headers["Cache-Control"] = _CACHE_PRIVATE_60
