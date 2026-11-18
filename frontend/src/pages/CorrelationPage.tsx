@@ -17,7 +17,7 @@ function ScatterChart({
     .filter((p) => p.x !== null && p.y !== null)
     .map((p) => [p.x as number, p.y as number]);
   if (points.length === 0) {
-    return <div className="text-muted text-sm py-12 text-center">No overlap.</div>;
+    return <div className="text-muted text-sm py-12 text-center">无重叠数据。</div>;
   }
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
@@ -66,7 +66,7 @@ function RollingChart({
     .filter((p) => p.y !== null)
     .map((p) => [new Date(p.timestamp).getTime(), p.y as number]);
   if (points.length === 0) {
-    return <div className="text-muted text-sm py-12 text-center">No rolling window.</div>;
+    return <div className="text-muted text-sm py-12 text-center">无滚动窗口数据。</div>;
   }
   const option = {
     grid: { left: 50, right: 24, top: 20, bottom: 40 },
@@ -141,19 +141,19 @@ export default function CorrelationPage() {
   return (
     <>
       <PageHeader
-        title="Correlation"
-        subtitle="Pearson r between any two indicators + rolling stability."
+        title="相关性"
+        subtitle="任意两个指标间的 Pearson 相关系数 + 滚动稳定性。"
       />
       <div className="px-8 py-6 space-y-6">
         <form onSubmit={run} className="card p-5 flex flex-wrap gap-3 items-end">
           <div className="flex-1 min-w-[240px]">
-            <label className="text-xs text-muted">Indicator A</label>
+            <label className="text-xs text-muted">指标 A</label>
             <select
               className="input mt-1 w-full"
               value={codeA}
               onChange={(e) => setCodeA(e.target.value)}
             >
-              <option value="">Select…</option>
+              <option value="">请选择…</option>
               {indicators.map((i) => (
                 <option key={i.code} value={i.code}>
                   {i.code} — {i.name}
@@ -162,13 +162,13 @@ export default function CorrelationPage() {
             </select>
           </div>
           <div className="flex-1 min-w-[240px]">
-            <label className="text-xs text-muted">Indicator B</label>
+            <label className="text-xs text-muted">指标 B</label>
             <select
               className="input mt-1 w-full"
               value={codeB}
               onChange={(e) => setCodeB(e.target.value)}
             >
-              <option value="">Select…</option>
+              <option value="">请选择…</option>
               {indicators.map((i) => (
                 <option key={i.code} value={i.code}>
                   {i.code} — {i.name}
@@ -177,7 +177,7 @@ export default function CorrelationPage() {
             </select>
           </div>
           <div>
-            <label className="text-xs text-muted">Rolling window</label>
+            <label className="text-xs text-muted">滚动窗口</label>
             <input
               type="number"
               className="input mt-1 w-24"
@@ -192,18 +192,18 @@ export default function CorrelationPage() {
             className="btn-primary"
             disabled={!codeA || !codeB || codeA === codeB}
           >
-            Compute
+            计算
           </button>
         </form>
 
         {submitted && (
           <>
             {corrQ.isLoading && (
-              <div className="card p-12 text-center text-muted">Computing…</div>
+              <div className="card p-12 text-center text-muted">计算中…</div>
             )}
             {corrQ.isError && (
               <div className="card p-8 text-center text-danger">
-                Failed to compute correlation.
+                相关性计算失败。
               </div>
             )}
             {corrQ.data && (
@@ -220,30 +220,30 @@ export default function CorrelationPage() {
                     </div>
                     <div className="text-xs text-muted mt-1">
                       {r === null || r === undefined
-                        ? "insufficient data"
+                        ? "数据不足"
                         : r > 0.7
-                        ? "strong positive"
+                        ? "强正相关"
                         : r > 0.3
-                        ? "positive"
+                        ? "正相关"
                         : r > -0.3
-                        ? "near zero"
+                        ? "近似无关"
                         : r > -0.7
-                        ? "negative"
-                        : "strong negative"}
+                        ? "负相关"
+                        : "强负相关"}
                     </div>
                   </div>
                   <div>
                     <div className="text-xs uppercase tracking-wider text-muted">
-                      Observations
+                      观测数
                     </div>
                     <div className="text-3xl font-mono mt-1 text-text">
                       {corrQ.data.n}
                     </div>
-                    <div className="text-xs text-muted mt-1">aligned pairs</div>
+                    <div className="text-xs text-muted mt-1">对齐样本对</div>
                   </div>
                   <div>
                     <div className="text-xs uppercase tracking-wider text-muted">
-                      Window
+                      窗口
                     </div>
                     <div className="text-sm font-mono mt-1 text-text">
                       {fmtDate(corrQ.data.window_start)} →{" "}
@@ -251,7 +251,7 @@ export default function CorrelationPage() {
                     </div>
                     {corrQ.data.rolling_window && (
                       <div className="text-xs text-muted mt-1">
-                        rolling: {corrQ.data.rolling_window} obs
+                        滚动窗口：{corrQ.data.rolling_window} 期
                       </div>
                     )}
                   </div>
@@ -260,7 +260,7 @@ export default function CorrelationPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <section className="card p-5">
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-                      Scatter — {submitted.a} vs {submitted.b}
+                      散点 —— {submitted.a} vs {submitted.b}
                     </h2>
                     <div className="mt-3">
                       <ScatterChart
@@ -272,7 +272,7 @@ export default function CorrelationPage() {
                   </section>
                   <section className="card p-5">
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-                      Rolling r ({corrQ.data.rolling_window ?? 0}-obs window)
+                      滚动 r（{corrQ.data.rolling_window ?? 0} 期窗口）
                     </h2>
                     <div className="mt-3">
                       <RollingChart rolling={corrQ.data.rolling} />

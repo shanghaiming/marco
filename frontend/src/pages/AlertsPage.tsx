@@ -19,8 +19,8 @@ const OPERATORS: { value: AlertOperator; label: string }[] = [
   { value: "lt", label: "<" },
   { value: "gte", label: ">=" },
   { value: "lte", label: "<=" },
-  { value: "crosses_above", label: "crosses ↑" },
-  { value: "crosses_below", label: "crosses ↓" },
+  { value: "crosses_above", label: "上穿 ↑" },
+  { value: "crosses_below", label: "下穿 ↓" },
 ];
 
 function RuleForm({ onCreated }: { onCreated?: () => void }) {
@@ -56,18 +56,18 @@ function RuleForm({ onCreated }: { onCreated?: () => void }) {
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response
         ?.data?.detail;
-      setErr(detail ?? "Failed to create rule");
+      setErr(detail ?? "创建规则失败");
     }
   }
 
   return (
     <form onSubmit={submit} className="card p-5 space-y-3 h-fit">
       <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-        New alert rule
+        新建预警规则
       </h2>
       <input
         className="input"
-        placeholder="Rule name (e.g. 10Y yield > 5%)"
+        placeholder="规则名称（如：10Y 收益率 > 5%）"
         value={name}
         onChange={(e) => setName(e.target.value)}
         maxLength={128}
@@ -78,7 +78,7 @@ function RuleForm({ onCreated }: { onCreated?: () => void }) {
         value={code}
         onChange={(e) => setCode(e.target.value)}
       >
-        <option value="">Select indicator…</option>
+        <option value="">选择指标…</option>
         {sortedIndicators.map((i) => (
           <option key={i.code} value={i.code}>
             {i.code} — {i.name}
@@ -108,7 +108,7 @@ function RuleForm({ onCreated }: { onCreated?: () => void }) {
       </div>
       <input
         className="input"
-        placeholder="Description (optional)"
+        placeholder="描述（可选）"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
       />
@@ -118,7 +118,7 @@ function RuleForm({ onCreated }: { onCreated?: () => void }) {
         className="btn-primary w-full"
         disabled={create.isPending || !name.trim() || !code}
       >
-        {create.isPending ? "Creating…" : "Create rule"}
+        {create.isPending ? "创建中…" : "创建规则"}
       </button>
     </form>
   );
@@ -139,7 +139,7 @@ function RuleRow({ rule }: { rule: AlertRuleOut }) {
             : "bg-bg/60 text-muted"
         )}
       >
-        {rule.enabled ? "ON" : "OFF"}
+        {rule.enabled ? "开" : "关"}
       </button>
       <div className="flex-1 min-w-0">
         <div className="font-semibold text-text">{rule.name}</div>
@@ -148,17 +148,17 @@ function RuleRow({ rule }: { rule: AlertRuleOut }) {
         </div>
         {rule.last_fired_at && (
           <div className="text-xs text-muted mt-0.5">
-            Last fired: {fmtDate(rule.last_fired_at)}
+            上次触发：{fmtDate(rule.last_fired_at)}
           </div>
         )}
       </div>
       <button
         onClick={() => {
-          if (confirm(`Delete rule "${rule.name}"?`)) remove.mutate(rule.id);
+          if (confirm(`确定删除规则「${rule.name}」？`)) remove.mutate(rule.id);
         }}
         className="text-xs text-danger hover:underline"
       >
-        Delete
+        删除
       </button>
     </div>
   );
@@ -174,38 +174,38 @@ function EventsTable() {
     <section className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-          Recent events
+          最近事件
         </h2>
         <button
           onClick={() => scan.mutate()}
           disabled={scan.isPending}
           className="btn-ghost text-xs"
         >
-          {scan.isPending ? "Scanning…" : "Scan now"}
+          {scan.isPending ? "扫描中…" : "立即扫描"}
         </button>
       </div>
       <div className="card overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-bg/60 text-xs uppercase tracking-wider text-muted">
             <tr>
-              <th className="text-left px-4 py-3 font-medium">Fired</th>
-              <th className="text-left px-4 py-3 font-medium">Rule</th>
-              <th className="text-left px-4 py-3 font-medium">Message</th>
-              <th className="text-left px-4 py-3 font-medium">Status</th>
+              <th className="text-left px-4 py-3 font-medium">触发时间</th>
+              <th className="text-left px-4 py-3 font-medium">规则</th>
+              <th className="text-left px-4 py-3 font-medium">消息</th>
+              <th className="text-left px-4 py-3 font-medium">状态</th>
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-muted">
-                  Loading…
+                  加载中…
                 </td>
               </tr>
             )}
             {!isLoading && events.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-muted">
-                  No events. Define rules above or click "Scan now".
+                  暂无事件。在上方定义规则或点击「立即扫描」。
                 </td>
               </tr>
             )}
@@ -218,7 +218,7 @@ function EventsTable() {
                   {fmtDate(ev.fired_at)}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="text-text">{ev.rule_name ?? `Rule #${ev.rule_id}`}</div>
+                  <div className="text-text">{ev.rule_name ?? `规则 #${ev.rule_id}`}</div>
                   <div className="text-xs text-muted font-mono">
                     {ev.indicator_code ?? "—"}
                   </div>
@@ -226,13 +226,13 @@ function EventsTable() {
                 <td className="px-4 py-3 text-text">{ev.message}</td>
                 <td className="px-4 py-3">
                   {ev.acknowledged ? (
-                    <span className="text-xs text-emerald-300 font-mono">ACK</span>
+                    <span className="text-xs text-emerald-300 font-mono">已确认</span>
                   ) : (
                     <button
                       onClick={() => ack.mutate(ev.id)}
                       className="text-xs text-accent hover:underline"
                     >
-                      Acknowledge
+                      确认
                     </button>
                   )}
                 </td>
@@ -252,15 +252,15 @@ export default function AlertsPage() {
   return (
     <>
       <PageHeader
-        title="Alerts"
-        subtitle="Threshold rules fire events when indicators cross your triggers."
+        title="预警"
+        subtitle="当指标越过你设置的阈值时自动触发事件。"
       />
       <div className="px-8 py-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <RuleForm />
         <div className="lg:col-span-2 space-y-3">
           {rules.length === 0 ? (
             <div className="card p-8 text-center text-muted">
-              No rules yet. Create one on the left.
+              还没有规则，在左侧创建一条。
             </div>
           ) : (
             rules.map((r) => <RuleRow key={r.id} rule={r} />)

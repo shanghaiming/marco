@@ -54,14 +54,14 @@ export default function IndicatorsPage() {
   return (
     <>
       <PageHeader
-        title="Indicators"
-        subtitle="Browse the full catalog of ingested macro series."
+        title="指标"
+        subtitle="浏览已入库的宏观指标目录。"
       />
       <div className="px-8 py-6 space-y-4">
         <div className="card p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
           <input
             className="input md:col-span-2"
-            placeholder="Search name or code…"
+            placeholder="搜索名称或代码…"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -76,7 +76,7 @@ export default function IndicatorsPage() {
               resetPaging();
             }}
           >
-            <option value="">All categories</option>
+            <option value="">全部类别</option>
             {categories.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -91,7 +91,7 @@ export default function IndicatorsPage() {
               resetPaging();
             }}
           >
-            <option value="">All countries</option>
+            <option value="">全部国家/地区</option>
             {countries.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -106,7 +106,7 @@ export default function IndicatorsPage() {
               resetPaging();
             }}
           >
-            <option value="">All sources</option>
+            <option value="">全部数据源</option>
             {(sources ?? []).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.code}
@@ -117,9 +117,8 @@ export default function IndicatorsPage() {
 
         <div className="flex items-center justify-between text-xs text-muted px-1">
           <div>
-            Showing <span className="text-text font-mono">{indicators.length}</span> of{" "}
-            <span className="text-text font-mono">{total}</span> indicator
-            {total === 1 ? "" : "s"}
+            显示 <span className="text-text font-mono">{indicators.length}</span> /{" "}
+            <span className="text-text font-mono">{total}</span> 个指标
           </div>
           {(q || category || country || sourceId) && (
             <button
@@ -132,7 +131,7 @@ export default function IndicatorsPage() {
                 resetPaging();
               }}
             >
-              Clear filters
+              清除筛选
             </button>
           )}
         </div>
@@ -141,31 +140,31 @@ export default function IndicatorsPage() {
           <table className="w-full text-sm">
             <thead className="bg-bg/60 text-xs uppercase tracking-wider text-muted">
               <tr>
-                <th className="text-left px-4 py-3 font-medium">Code</th>
-                <th className="text-left px-4 py-3 font-medium">Name</th>
-                <th className="text-left px-4 py-3 font-medium">Country</th>
-                <th className="text-left px-4 py-3 font-medium">Category</th>
-                <th className="text-left px-4 py-3 font-medium">Source</th>
-                <th className="text-left px-4 py-3 font-medium">Freq</th>
-                <th className="text-left px-4 py-3 font-medium">Last observed</th>
+                <th className="text-left px-4 py-3 font-medium">代码</th>
+                <th className="text-left px-4 py-3 font-medium">名称</th>
+                <th className="text-left px-4 py-3 font-medium">国家/地区</th>
+                <th className="text-left px-4 py-3 font-medium">类别</th>
+                <th className="text-left px-4 py-3 font-medium">来源</th>
+                <th className="text-left px-4 py-3 font-medium">频率</th>
+                <th className="text-left px-4 py-3 font-medium">最新观测</th>
               </tr>
             </thead>
             <tbody>
               {isLoading && (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-muted">
-                    Loading…
+                    加载中…
                   </td>
                 </tr>
               )}
               {!isLoading && indicators.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-muted">
-                    No indicators match. Trigger a sync from{" "}
+                    没有匹配的指标。可前往{" "}
                     <Link to="/sources" className="text-accent hover:underline">
-                      Sources
+                      数据源
                     </Link>
-                    .
+                    页面触发同步。
                   </td>
                 </tr>
               )}
@@ -212,7 +211,7 @@ export default function IndicatorsPage() {
                 className="btn-ghost text-xs"
                 onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
               >
-                Load more ({total - indicators.length} remaining)
+                加载更多（还剩 {total - indicators.length} 个）
               </button>
             </div>
           )}

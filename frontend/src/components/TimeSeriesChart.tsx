@@ -30,7 +30,7 @@ export default function TimeSeriesChart({
 }: Props) {
   const valid = series.filter((s) => s.observations.length > 0);
   if (valid.length === 0) {
-    return <div className="text-muted text-sm py-12 text-center">No data yet.</div>;
+    return <div className="text-muted text-sm py-12 text-center">暂无数据。</div>;
   }
 
   const yAxes: any[] = [

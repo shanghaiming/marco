@@ -17,12 +17,12 @@ export default function ReportsPage() {
     send.mutate(kind, {
       onSuccess: (r) =>
         setSendMsg(
-          `Sent ${r.kind} digest to ${r.recipients.join(", ")} — ${r.alerts_fired} alerts, ${r.movers} movers.`
+          `${r.kind === "daily" ? "日报" : "周报"}已发送至 ${r.recipients.join(", ")} —— ${r.alerts_fired} 个预警、${r.movers} 个变动指标。`
         ),
       onError: (e: unknown) => {
         const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail;
-        setSendMsg(detail ?? "Failed to send report");
+        setSendMsg(detail ?? "发送报告失败");
       },
     });
   }
@@ -30,18 +30,18 @@ export default function ReportsPage() {
   return (
     <>
       <PageHeader
-        title="Reports"
-        subtitle="Daily and weekly macro digests delivered to your inbox."
+        title="报告"
+        subtitle="每日/每周宏观摘要，送达你的邮箱。"
       />
       <div className="px-8 py-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="card p-5 space-y-3 h-fit">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-            Configuration
+            配置
           </h2>
-          {statusLoading && <div className="text-xs text-muted">Loading…</div>}
+          {statusLoading && <div className="text-xs text-muted">加载中…</div>}
           {status && (
             <>
-              <Row label="Status">
+              <Row label="状态">
                 <span
                   className={cn(
                     "text-xs font-mono px-2 py-0.5 rounded",
@@ -50,7 +50,7 @@ export default function ReportsPage() {
                       : "bg-bg/60 text-muted"
                   )}
                 >
-                  {status.enabled ? "ENABLED" : "DISABLED"}
+                  {status.enabled ? "已启用" : "未启用"}
                 </span>
               </Row>
               <Row label="SMTP">
@@ -58,10 +58,10 @@ export default function ReportsPage() {
                   {status.smtp_host ? `${status.smtp_host}:${status.smtp_port}` : "—"}
                 </span>
               </Row>
-              <Row label="From">
+              <Row label="发件人">
                 <span className="font-mono text-xs">{status.smtp_from || "—"}</span>
               </Row>
-              <Row label="Recipients">
+              <Row label="收件人">
                 {status.recipients.length ? (
                   <ul className="space-y-0.5">
                     {status.recipients.map((r) => (
@@ -71,7 +71,7 @@ export default function ReportsPage() {
                     ))}
                   </ul>
                 ) : (
-                  <span className="text-xs text-muted">None configured</span>
+                  <span className="text-xs text-muted">未配置</span>
                 )}
               </Row>
               <div className="pt-3 border-t border-border space-y-2">
@@ -80,14 +80,14 @@ export default function ReportsPage() {
                   disabled={send.isPending || !status.enabled}
                   className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {send.isPending ? "Sending…" : "Send daily digest now"}
+                  {send.isPending ? "发送中…" : "立即发送日报"}
                 </button>
                 <button
                   onClick={() => handleSend("weekly")}
                   disabled={send.isPending || !status.enabled}
                   className="btn-ghost w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Send weekly digest
+                  发送周报
                 </button>
                 {sendMsg && (
                   <div
@@ -101,10 +101,9 @@ export default function ReportsPage() {
                 )}
                 {!status.enabled && (
                   <div className="text-xs text-muted">
-                    Set <code className="font-mono">SMTP_HOST</code>,{" "}
-                    <code className="font-mono">SMTP_FROM</code>, and{" "}
-                    <code className="font-mono">REPORT_RECIPIENTS</code> in the
-                    backend env to enable.
+                    在后端环境变量中设置 <code className="font-mono">SMTP_HOST</code>、
+                    <code className="font-mono">SMTP_FROM</code> 和{" "}
+                    <code className="font-mono">REPORT_RECIPIENTS</code> 以启用。
                   </div>
                 )}
               </div>
@@ -115,7 +114,7 @@ export default function ReportsPage() {
         <section className="card p-0 overflow-hidden lg:col-span-2 flex flex-col">
           <div className="flex items-center justify-between px-5 py-3 border-b border-border">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-              Preview
+              预览
             </h2>
             <div className="flex gap-1">
               {(["daily", "weekly"] as const).map((k) => (
@@ -129,18 +128,18 @@ export default function ReportsPage() {
                       : "bg-bg/60 text-muted hover:text-text"
                   )}
                 >
-                  {k === "daily" ? "Past 24h" : "Past 7 days"}
+                  {k === "daily" ? "近 24 小时" : "近 7 天"}
                 </button>
               ))}
             </div>
           </div>
           <div className="flex-1 overflow-auto bg-bg/40">
             {preview.isLoading && (
-              <div className="p-8 text-center text-muted text-sm">Rendering preview…</div>
+              <div className="p-8 text-center text-muted text-sm">正在生成预览…</div>
             )}
             {preview.isError && (
               <div className="p-8 text-center text-danger text-sm">
-                Failed to load preview.
+                预览加载失败。
               </div>
             )}
             {preview.data && (

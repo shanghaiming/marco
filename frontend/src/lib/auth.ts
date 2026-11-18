@@ -30,7 +30,7 @@ export const useAuth = create<AuthState>((set) => ({
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        "Login failed";
+        "登录失败";
       set({ isLoading: false, error: msg });
       return false;
     }

@@ -140,39 +140,39 @@ export default function MarketsDashboardPage() {
   return (
     <>
       <PageHeader
-        title="Markets Dashboard"
-        subtitle="Cross-source macro: central bank rates, yield curve, commodities, FX, inflation, and carry-trade differentials."
+        title="市场看板"
+        subtitle="跨源宏观全景：央行利率、收益率曲线、大宗商品、汇率、通胀与套息交易利差。"
       />
       <div className="px-8 py-6 space-y-6">
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <SeriesPanel
-            title="Policy Rates"
-            subtitle="Major central bank policy rates (%)"
+            title="政策利率"
+            subtitle="主要央行政策利率（%）"
             series={policySeries}
           />
           <SeriesPanel
-            title="US Yield Curve"
-            subtitle="Daily Treasury yields (%) — 2Y, 10Y, 30Y"
+            title="美债收益率曲线"
+            subtitle="美国国债日频收益率（%）—— 2年、10年、30年"
             series={yieldSeries}
           />
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <Panel
-            title="2Y-10Y Spread"
-            subtitle="Recession signal — inverted yield curve"
+            title="2Y-10Y 利差"
+            subtitle="衰退信号 —— 收益率曲线倒挂"
           >
             <TimeSeriesChart series={spreadSeries} height={220} />
           </Panel>
           <Panel
-            title="Policy Rate Differentials"
-            subtitle="Carry-trade drivers (monthly)"
+            title="政策利率差"
+            subtitle="套息交易驱动（月度）"
           >
             <TimeSeriesChart series={diffSeries} height={220} />
           </Panel>
           <Panel
-            title="Inflation Comparison"
-            subtitle="CPI / HICP YoY across regions"
+            title="通胀对比"
+            subtitle="各地区 CPI / HICP 同比"
           >
             <TimeSeriesChart series={inflationSeries} height={220} />
           </Panel>
@@ -180,14 +180,14 @@ export default function MarketsDashboardPage() {
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <SeriesPanel
-            title="Commodities"
-            subtitle="IMF Primary Commodity Price System (USD, monthly)"
+            title="大宗商品"
+            subtitle="IMF 初级商品价格体系（美元，月度）"
             series={commoditySeries}
             height={300}
           />
           <SeriesPanel
-            title="FX Rates"
-            subtitle="Major pairs — ECB / AKShare reference rates"
+            title="汇率"
+            subtitle="主要货币对 —— ECB / AKShare 参考汇率"
             series={fxSeries}
             height={300}
           />

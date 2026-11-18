@@ -27,6 +27,13 @@ const PALETTE = [
 
 const CHART_TYPES: DashboardChartType[] = ["line", "area", "bar", "stat"];
 
+const CHART_TYPE_LABELS: Record<DashboardChartType, string> = {
+  line: "折线",
+  area: "面积",
+  bar: "柱状",
+  stat: "数值",
+};
+
 /** Fetches series for one panel and renders it according to type. */
 function PanelView({ panel, index }: { panel: DashboardPanelOut; index: number }) {
   const { data } = useIndicatorSeries(panel.indicator_code, { limit: 500 });
@@ -76,7 +83,7 @@ function StatView({
   color: string;
 }) {
   if (observations.length === 0) {
-    return <div className="text-muted text-sm py-12 text-center">No data yet.</div>;
+    return <div className="text-muted text-sm py-12 text-center">暂无数据。</div>;
   }
   const last = observations[observations.length - 1];
   const first = observations.find((o) => o.value !== null);
@@ -98,12 +105,12 @@ function StatView({
           }`}
         >
           {delta >= 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(3)}
-          <span className="text-muted ml-2">vs prev</span>
+          <span className="text-muted ml-2">较上一期</span>
         </div>
       )}
       {first && (
         <div className="mt-3 text-xs text-muted">
-          First: {fmtDate(first.timestamp)} · Last: {fmtDate(last.timestamp)}
+          起：{fmtDate(first.timestamp)} · 止：{fmtDate(last.timestamp)}
         </div>
       )}
     </div>
@@ -148,7 +155,7 @@ function PanelControls({ panel }: { panel: DashboardPanelOut }) {
           }}
           className="text-muted hover:text-text"
         >
-          Rename
+          重命名
         </button>
       )}
       <select
@@ -158,7 +165,7 @@ function PanelControls({ panel }: { panel: DashboardPanelOut }) {
       >
         {CHART_TYPES.map((t) => (
           <option key={t} value={t}>
-            {t}
+            {CHART_TYPE_LABELS[t]}
           </option>
         ))}
       </select>
@@ -166,7 +173,7 @@ function PanelControls({ panel }: { panel: DashboardPanelOut }) {
         onClick={() => remove.mutate(panel.id)}
         className="text-danger hover:underline"
       >
-        Remove
+        移除
       </button>
     </div>
   );
@@ -195,14 +202,14 @@ function AddPanelForm({ dashboardId }: { dashboardId: number }) {
       setCode("");
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setErr(detail ?? "Failed to add panel");
+      setErr(detail ?? "添加面板失败");
     }
   }
 
   return (
     <div className="card p-5 space-y-3">
       <h2 className="text-sm font-semibold uppercase tracking-wider text-text">
-        Add panel
+        添加面板
       </h2>
       <div className="flex flex-wrap gap-2">
         <select
@@ -210,7 +217,7 @@ function AddPanelForm({ dashboardId }: { dashboardId: number }) {
           value={code}
           onChange={(e) => setCode(e.target.value)}
         >
-          <option value="">Select indicator…</option>
+          <option value="">选择指标…</option>
           {indicatorOptions.map((i) => (
             <option key={i.code} value={i.code}>
               {i.code} — {i.name}
@@ -224,7 +231,7 @@ function AddPanelForm({ dashboardId }: { dashboardId: number }) {
         >
           {CHART_TYPES.map((t) => (
             <option key={t} value={t}>
-              {t}
+              {CHART_TYPE_LABELS[t]}
             </option>
           ))}
         </select>
@@ -233,12 +240,12 @@ function AddPanelForm({ dashboardId }: { dashboardId: number }) {
           disabled={!code || addPanel.isPending}
           className="btn-primary"
         >
-          {addPanel.isPending ? "Adding…" : "Add"}
+          {addPanel.isPending ? "添加中…" : "添加"}
         </button>
       </div>
       {err && <div className="text-xs text-danger">{err}</div>}
       {indicators.isLoading && (
-        <div className="text-xs text-muted">Loading indicator list…</div>
+        <div className="text-xs text-muted">正在加载指标列表…</div>
       )}
     </div>
   );
@@ -255,8 +262,8 @@ export default function DashboardDetailPage() {
   if (isLoading) {
     return (
       <>
-        <PageHeader title="Dashboard" />
-        <div className="px-8 py-12 text-center text-muted">Loading…</div>
+        <PageHeader title="看板" />
+        <div className="px-8 py-12 text-center text-muted">加载中…</div>
       </>
     );
   }
@@ -264,10 +271,10 @@ export default function DashboardDetailPage() {
   if (!data) {
     return (
       <>
-        <PageHeader title="Dashboard not found" />
+        <PageHeader title="未找到看板" />
         <div className="px-8 py-12 text-center text-muted">
           <Link to="/dashboards" className="text-accent hover:underline">
-            ← Back to dashboards
+            ← 返回看板列表
           </Link>
         </div>
       </>
@@ -314,7 +321,7 @@ export default function DashboardDetailPage() {
                 setEditingName(true);
               }}
               className="text-left hover:text-accent"
-              title="Click to rename"
+              title="点击重命名"
             >
               {data.name}
             </button>
@@ -322,7 +329,7 @@ export default function DashboardDetailPage() {
         }
         subtitle={
           <Link to="/dashboards" className="hover:underline">
-            ← All dashboards
+            ← 全部看板
           </Link>
         }
       />
@@ -335,7 +342,7 @@ export default function DashboardDetailPage() {
 
         {sortedPanels.length === 0 ? (
           <div className="card p-12 text-center text-muted">
-            No panels yet. Add one above.
+            还没有面板，在上方添加。
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

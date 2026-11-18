@@ -42,23 +42,23 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Overview"
-        subtitle="Macro coverage at a glance — across sources, countries, and categories."
+        title="总览"
+        subtitle="一览宏观覆盖 —— 数据源、国家/地区与类别。"
       />
       <div className="px-8 py-6 space-y-8">
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Indicators" value={fmtNumber(totalIndicators, 0)} accent="text-accent" />
-          <StatCard label="Sources" value={fmtNumber(sources?.length ?? 0, 0)} accent="text-accent" />
-          <StatCard label="Countries" value={fmtNumber(byCountry.size, 0)} />
-          <StatCard label="Categories" value={fmtNumber(byCategory.size, 0)} />
+          <StatCard label="指标数" value={fmtNumber(totalIndicators, 0)} accent="text-accent" />
+          <StatCard label="数据源" value={fmtNumber(sources?.length ?? 0, 0)} accent="text-accent" />
+          <StatCard label="国家/地区" value={fmtNumber(byCountry.size, 0)} />
+          <StatCard label="类别" value={fmtNumber(byCategory.size, 0)} />
         </section>
 
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="card p-6">
-            <h2 className="text-sm uppercase tracking-wider text-muted">By country</h2>
+            <h2 className="text-sm uppercase tracking-wider text-muted">按国家/地区</h2>
             <ul className="mt-4 space-y-2">
               {topCountries.length === 0 && (
-                <li className="text-sm text-muted">No indicators ingested yet.</li>
+                <li className="text-sm text-muted">尚无指标数据。</li>
               )}
               {topCountries.map(([code, n]) => (
                 <li key={code} className="flex items-center justify-between text-sm">
@@ -76,10 +76,10 @@ export default function DashboardPage() {
           </div>
 
           <div className="card p-6">
-            <h2 className="text-sm uppercase tracking-wider text-muted">By category</h2>
+            <h2 className="text-sm uppercase tracking-wider text-muted">按类别</h2>
             <ul className="mt-4 space-y-2">
               {topCategories.length === 0 && (
-                <li className="text-sm text-muted">No indicators ingested yet.</li>
+                <li className="text-sm text-muted">尚无指标数据。</li>
               )}
               {topCategories.map(([cat, n]) => (
                 <li key={cat} className="flex items-center justify-between text-sm">
@@ -99,12 +99,12 @@ export default function DashboardPage() {
 
         <section className="card p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm uppercase tracking-wider text-muted">Data sources</h2>
+            <h2 className="text-sm uppercase tracking-wider text-muted">数据源</h2>
             <Link
               to="/sources"
               className="text-xs text-accent hover:underline font-mono uppercase tracking-wider"
             >
-              View all →
+              查看全部 →
             </Link>
           </div>
           <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -122,7 +122,7 @@ export default function DashboardPage() {
                         : "bg-bg text-muted"
                     }`}
                   >
-                    {s.enabled ? "Active" : "Off"}
+                    {s.enabled ? "启用" : "停用"}
                   </span>
                 </div>
                 <div className="mt-2 text-sm text-muted truncate">{s.name}</div>

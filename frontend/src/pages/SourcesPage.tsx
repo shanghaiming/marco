@@ -20,29 +20,29 @@ function statusBadge(status: string) {
 
 function healthBadge(failureCount: number, lastSuccessAt: string | null) {
   if (failureCount === 0 && lastSuccessAt) {
-    return { label: "Healthy", cls: "bg-accent/15 text-accent" };
+    return { label: "健康", cls: "bg-accent/15 text-accent" };
   }
   if (failureCount > 0 && !lastSuccessAt) {
-    return { label: "Failing", cls: "bg-danger/15 text-danger" };
+    return { label: "失败", cls: "bg-danger/15 text-danger" };
   }
   if (failureCount > 0) {
-    return { label: "Degraded", cls: "bg-accent2/15 text-accent2" };
+    return { label: "降级", cls: "bg-accent2/15 text-accent2" };
   }
-  return { label: "Idle", cls: "bg-bg text-muted" };
+  return { label: "空闲", cls: "bg-bg text-muted" };
 }
 
 function fmtRelative(iso: string | null | undefined): string {
-  if (!iso) return "never";
+  if (!iso) return "从未";
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return "never";
+  if (isNaN(d.getTime())) return "从未";
   const diff = Date.now() - d.getTime();
   const min = Math.floor(diff / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min}m ago`;
+  if (min < 1) return "刚刚";
+  if (min < 60) return `${min} 分钟前`;
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
+  if (hr < 24) return `${hr} 小时前`;
   const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
+  if (day < 30) return `${day} 天前`;
   return d.toISOString().slice(0, 10);
 }
 
@@ -91,12 +91,12 @@ export default function SourcesPage() {
   return (
     <>
       <PageHeader
-        title="Sources"
-        subtitle="Connectors, status, and recent ingestion logs."
+        title="数据源"
+        subtitle="连接器、健康状态与最近采集日志。"
       />
       <div className="px-8 py-6 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
         <div className="space-y-3">
-          {isLoading && <div className="text-muted">Loading…</div>}
+          {isLoading && <div className="text-muted">加载中…</div>}
           {(sources ?? []).map((s) => {
             const isActive = s.code === active;
             const health = healthBadge(s.failure_count, s.last_success_at);
@@ -116,7 +116,7 @@ export default function SourcesPage() {
                       <span className={`badge ${health.cls}`}>{health.label}</span>
                     )}
                     <span className={`badge ${s.enabled ? statusBadge("success") : statusBadge("skipped")}`}>
-                      {s.enabled ? "Active" : "Off"}
+                      {s.enabled ? "启用" : "停用"}
                     </span>
                   </div>
                 </div>
@@ -127,13 +127,13 @@ export default function SourcesPage() {
                 {s.enabled && (
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <div className="text-muted">Last success</div>
+                      <div className="text-muted">最近成功</div>
                       <div className="text-text font-mono" title={s.last_success_at ?? ""}>
                         {fmtRelative(s.last_success_at)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-muted">Records</div>
+                      <div className="text-muted">记录数</div>
                       <div className="text-text font-mono tabular-nums">
                         {fmtNumber(s.last_records_fetched, 0)}
                       </div>
@@ -145,7 +145,7 @@ export default function SourcesPage() {
                     className="mt-3 text-xs text-danger font-mono truncate"
                     title={s.last_error_message}
                   >
-                    {s.failure_count} failure(s) · {s.last_error_message}
+                    {s.failure_count} 次失败 · {s.last_error_message}
                   </div>
                 )}
                 {isActive && (
@@ -159,8 +159,8 @@ export default function SourcesPage() {
                       }}
                     >
                       {syncMutation.isPending && syncMutation.variables === s.code
-                        ? "Syncing…"
-                        : "Trigger sync"}
+                        ? "同步中…"
+                        : "触发同步"}
                     </button>
                     {isAdmin && (
                       <div className="mt-2" onClick={(e) => e.stopPropagation()}>
@@ -179,14 +179,14 @@ export default function SourcesPage() {
                               setBackfillEnd("");
                             }}
                           >
-                            Backfill custom range…
+                            回填自定义区间…
                           </button>
                         ) : (
                           <div className="mt-2 p-3 rounded border border-border bg-surface/60 space-y-2">
-                            <div className="text-xs text-muted">Custom date range</div>
+                            <div className="text-xs text-muted">自定义日期区间</div>
                             <div className="grid grid-cols-2 gap-2">
                               <label className="text-xs text-muted">
-                                Start
+                                开始
                                 <input
                                   type="date"
                                   className="block w-full mt-1 bg-bg border border-border rounded px-2 py-1 text-text font-mono text-xs"
@@ -195,7 +195,7 @@ export default function SourcesPage() {
                                 />
                               </label>
                               <label className="text-xs text-muted">
-                                End (optional)
+                                结束（可选）
                                 <input
                                   type="date"
                                   className="block w-full mt-1 bg-bg border border-border rounded px-2 py-1 text-text font-mono text-xs"
@@ -222,14 +222,14 @@ export default function SourcesPage() {
                               >
                                 {backfillMutation.isPending &&
                                 backfillMutation.variables?.code === s.code
-                                  ? "Backfilling…"
-                                  : "Run backfill"}
+                                  ? "回填中…"
+                                  : "执行回填"}
                               </button>
                               <button
                                 className="text-xs text-muted hover:text-text"
                                 onClick={() => setBackfillOpen(null)}
                               >
-                                Cancel
+                                取消
                               </button>
                             </div>
                             {backfillMutation.isError &&
@@ -237,7 +237,7 @@ export default function SourcesPage() {
                                 <div className="text-xs text-danger">
                                   {backfillMutation.error instanceof Error
                                     ? backfillMutation.error.message
-                                    : "Backfill failed"}
+                                    : "回填失败"}
                                 </div>
                               )}
                           </div>
@@ -255,7 +255,7 @@ export default function SourcesPage() {
           <div className="px-5 py-4 border-b border-border flex items-center justify-between">
             <div>
               <div className="text-xs uppercase tracking-wider text-muted">
-                Recent ingestion logs
+                最近采集日志
               </div>
               <div className="mt-0.5 text-text font-mono">{active ?? "—"}</div>
             </div>
@@ -265,11 +265,11 @@ export default function SourcesPage() {
                   {syncMutation.data.status}
                 </span>
                 <span className="text-muted">
-                  {syncMutation.data.records ?? 0} records
+                  {syncMutation.data.records ?? 0} 条记录
                 </span>
                 {syncMutation.data.failures && syncMutation.data.failures > 0 && (
                   <span className="badge bg-danger/15 text-danger">
-                    {syncMutation.data.failures} failures
+                    {syncMutation.data.failures} 个失败
                   </span>
                 )}
               </div>
@@ -278,18 +278,18 @@ export default function SourcesPage() {
           <table className="w-full text-sm">
             <thead className="bg-bg/60 text-xs uppercase tracking-wider text-muted">
               <tr>
-                <th className="text-left px-4 py-3 font-medium">Started</th>
-                <th className="text-left px-4 py-3 font-medium">Status</th>
-                <th className="text-right px-4 py-3 font-medium">Records</th>
-                <th className="text-left px-4 py-3 font-medium">Series</th>
-                <th className="text-left px-4 py-3 font-medium">Error</th>
+                <th className="text-left px-4 py-3 font-medium">开始时间</th>
+                <th className="text-left px-4 py-3 font-medium">状态</th>
+                <th className="text-right px-4 py-3 font-medium">记录数</th>
+                <th className="text-left px-4 py-3 font-medium">序列</th>
+                <th className="text-left px-4 py-3 font-medium">错误</th>
               </tr>
             </thead>
             <tbody>
               {(logs ?? []).length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-muted">
-                    No logs yet.
+                    暂无日志。
                   </td>
                 </tr>
               )}

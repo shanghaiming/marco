@@ -27,16 +27,16 @@ export default function LoginPage() {
             Marco
           </div>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight">
-            Macro Intelligence
+            宏观情报平台
           </h1>
           <p className="mt-2 text-sm text-muted">
-            Aggregate, query, and visualize the world's macroeconomic data.
+            汇聚、查询、可视化全球宏观经济数据。
           </p>
         </div>
         <form onSubmit={onSubmit} className="card p-6 space-y-4">
           <div>
             <label className="block text-xs uppercase tracking-wider text-muted mb-1">
-              Username
+              用户名
             </label>
             <input
               className="input w-full"
@@ -51,7 +51,7 @@ export default function LoginPage() {
           </div>
           <div>
             <label className="block text-xs uppercase tracking-wider text-muted mb-1">
-              Password
+              密码
             </label>
             <input
               type="password"
@@ -74,13 +74,14 @@ export default function LoginPage() {
             disabled={isLoading}
             className="btn-primary w-full justify-center disabled:opacity-50"
           >
-            {isLoading ? "Signing in…" : "Sign in →"}
+            {isLoading ? "登录中…" : "登录 →"}
           </button>
         </form>
         <p className="mt-6 text-center text-xs text-muted">
-          Configure admin via{" "}
+          管理员账号由{" "}
           <code className="font-mono text-text">ADMIN_USERNAME</code> /{" "}
-          <code className="font-mono text-text">ADMIN_PASSWORD</code> env vars.
+          <code className="font-mono text-text">ADMIN_PASSWORD</code>{" "}
+          环境变量配置。
         </p>
       </div>
     </div>

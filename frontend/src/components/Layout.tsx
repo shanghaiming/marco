@@ -3,14 +3,14 @@ import { useAuth } from "../lib/auth";
 import { cn } from "../lib/cn";
 
 const navItems = [
-  { to: "/", label: "Overview", end: true },
-  { to: "/markets", label: "Markets", end: false },
-  { to: "/indicators", label: "Indicators", end: false },
-  { to: "/dashboards", label: "Dashboards", end: false },
-  { to: "/correlation", label: "Correlation", end: false },
-  { to: "/alerts", label: "Alerts", end: false },
-  { to: "/reports", label: "Reports", end: false },
-  { to: "/sources", label: "Sources", end: false },
+  { to: "/", label: "总览", end: true },
+  { to: "/markets", label: "市场", end: false },
+  { to: "/indicators", label: "指标", end: false },
+  { to: "/dashboards", label: "看板", end: false },
+  { to: "/correlation", label: "相关性", end: false },
+  { to: "/alerts", label: "预警", end: false },
+  { to: "/reports", label: "报告", end: false },
+  { to: "/sources", label: "数据源", end: false },
 ];
 
 export default function Layout() {
@@ -30,7 +30,7 @@ export default function Layout() {
             Marco
           </div>
           <div className="mt-1 text-lg font-semibold text-text">
-            Macro Intelligence
+            宏观情报平台
           </div>
         </div>
         <nav className="flex-1 py-4 px-3 flex flex-col gap-1">
@@ -53,13 +53,13 @@ export default function Layout() {
           ))}
         </nav>
         <div className="border-t border-border p-4 text-xs">
-          <div className="text-muted">Signed in as</div>
+          <div className="text-muted">当前用户</div>
           <div className="font-mono text-text">{username ?? "—"}</div>
           <button
             onClick={handleLogout}
             className="mt-3 w-full text-left text-danger hover:underline"
           >
-            Sign out →
+            退出登录 →
           </button>
         </div>
       </aside>

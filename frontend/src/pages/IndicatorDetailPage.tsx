@@ -54,7 +54,7 @@ export default function IndicatorDetailPage() {
         }
         actions={
           <Link to="/indicators" className="btn-ghost">
-            ← Back
+            ← 返回
           </Link>
         }
       />
@@ -62,7 +62,7 @@ export default function IndicatorDetailPage() {
         {detail && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="card p-4">
-              <div className="text-xs uppercase tracking-wider text-muted">Latest</div>
+              <div className="text-xs uppercase tracking-wider text-muted">最新值</div>
               <div className="mt-1 text-2xl font-semibold text-accent">
                 {latest ? fmtNumber(latest.value) : "—"}
                 {latest && <span className="text-xs text-muted ml-1">{unitSuffix}</span>}
@@ -73,7 +73,7 @@ export default function IndicatorDetailPage() {
                   className={`mt-2 text-xs font-mono ${
                     delta > 0 ? "text-accent" : delta < 0 ? "text-danger" : "text-muted"
                   }`}
-                  title="Change vs previous observation"
+                  title="较上一观测的变化"
                 >
                   {delta > 0 ? "▲" : delta < 0 ? "▼" : "■"} {fmtNumber(Math.abs(delta))} (
                   {deltaPct > 0 ? "+" : ""}
@@ -82,26 +82,26 @@ export default function IndicatorDetailPage() {
               )}
             </div>
             <div className="card p-4">
-              <div className="text-xs uppercase tracking-wider text-muted">First</div>
+              <div className="text-xs uppercase tracking-wider text-muted">首值</div>
               <div className="mt-1 text-2xl font-semibold text-text">
                 {first ? fmtNumber(first.value) : "—"}
               </div>
               <div className="text-xs text-muted">{fmtDate(first?.timestamp)}</div>
             </div>
             <div className="card p-4">
-              <div className="text-xs uppercase tracking-wider text-muted">Min</div>
+              <div className="text-xs uppercase tracking-wider text-muted">最小值</div>
               <div className="mt-1 text-2xl font-semibold text-muted">
                 {obs.length ? fmtNumber(minV) : "—"}
               </div>
             </div>
             <div className="card p-4">
-              <div className="text-xs uppercase tracking-wider text-muted">Max</div>
+              <div className="text-xs uppercase tracking-wider text-muted">最大值</div>
               <div className="mt-1 text-2xl font-semibold text-muted">
                 {obs.length ? fmtNumber(maxV) : "—"}
               </div>
             </div>
             <div className="card p-4">
-              <div className="text-xs uppercase tracking-wider text-muted">Last sync</div>
+              <div className="text-xs uppercase tracking-wider text-muted">最近同步</div>
               <div className="mt-1 text-sm font-mono text-text">
                 {fmtDateTime(detail.last_synced_at)}
               </div>
@@ -111,7 +111,7 @@ export default function IndicatorDetailPage() {
 
         <div className="card p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm uppercase tracking-wider text-muted">Time series</h2>
+            <h2 className="text-sm uppercase tracking-wider text-muted">时间序列</h2>
             <div className="flex gap-1">
               {(["1y", "5y", "10y", "all"] as const).map((r) => (
                 <button
@@ -123,16 +123,16 @@ export default function IndicatorDetailPage() {
                       : "bg-bg text-muted hover:text-text"
                   }`}
                 >
-                  {r}
+                  {r === "all" ? "全部" : r}
                 </button>
               ))}
             </div>
           </div>
           {(detailLoading || seriesLoading) && (
-            <div className="text-muted text-sm">Loading…</div>
+            <div className="text-muted text-sm">加载中…</div>
           )}
           {obs.length === 0 && !seriesLoading && (
-            <div className="text-muted text-sm">No observations in range.</div>
+            <div className="text-muted text-sm">该区间暂无观测数据。</div>
           )}
           {obs.length >= 2 && (
             <ReactECharts
@@ -169,7 +169,7 @@ export default function IndicatorDetailPage() {
 
         {detail?.description && (
           <div className="card p-6">
-            <h2 className="text-sm uppercase tracking-wider text-muted">About</h2>
+            <h2 className="text-sm uppercase tracking-wider text-muted">说明</h2>
             <p className="mt-3 text-sm text-text leading-relaxed">{detail.description}</p>
           </div>
         )}
