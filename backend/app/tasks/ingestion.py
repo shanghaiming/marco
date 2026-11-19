@@ -310,3 +310,17 @@ def sync_source_task(self, source_code: str, start: str | None = None, end: str 
 def sync_all_sources_task() -> dict:
     """Celery wrapper around sync_all_sources."""
     return sync_all_sources()
+
+
+@celery_app.task(name="app.tasks.ingestion.sync_source_recent")
+def sync_source_recent_task(source_code: str, days: int = 45) -> dict:
+    """Incremental sync for the recurring beat schedule.
+
+    Beat crontabs carry static args, so a rolling window must be computed at
+    runtime: fetch only the trailing `days` (upsert dedupes overlap). Manual
+    backfills keep the full-history default via sync_source_task.
+    """
+    return sync_source(source_code, start=date.today() - timedelta(days=days))
+
+
+

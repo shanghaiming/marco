@@ -23,66 +23,67 @@ celery_app.conf.update(
     worker_max_tasks_per_child=200,
     task_default_retry_delay=60,
     task_time_limit=60 * 30,
+    broker_connection_retry_on_startup=True,
     beat_schedule={
         # Stagger per-source daily syncs across morning hours UTC.
         # Yahoo is intentionally separate (4h cadence) because it rate-limits
         # by IP and would dominate a bulk run.
         "sync-fred-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=6, minute=0),
             "args": ("fred",),
         },
         "sync-ecb-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=6, minute=20),
             "args": ("ecb",),
         },
         "sync-boj-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=7, minute=0),
             "args": ("boj",),
         },
         "sync-pboc-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=7, minute=30),
             "args": ("pboc",),
         },
         "sync-statsgov-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=8, minute=0),
             "args": ("statsgov",),
         },
         "sync-akshare-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=8, minute=30),
             "args": ("akshare",),
         },
         # Derived analytics run after all source syncs complete.
         "sync-derived-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=9, minute=0),
             "args": ("derived",),
         },
         "sync-imf-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=8, minute=45),
             "args": ("imf",),
         },
         # WB and BIS run weekly (annual data + monthly/quarterly data with low churn).
         "sync-worldbank-weekly": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=9, minute=15, day_of_week="mon"),
             "args": ("worldbank",),
         },
         "sync-bis-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=9, minute=30),
             "args": ("bis",),
         },
         # OECD rate-limits aggressively (~30 req/min). Daily at 09:45 UTC,
         # after BIS finishes. Catalog stays small (~11 series) to fit one window.
         "sync-oecd-daily": {
-            "task": "app.tasks.ingestion.sync_source",
+            "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=9, minute=45),
             "args": ("oecd",),
         },
