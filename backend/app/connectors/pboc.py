@@ -136,17 +136,17 @@ def _shibor_adapter(series_id: str, column: str) -> Callable[[pd.DataFrame], lis
 # ---------------------------------------------------------------------------
 _CATALOG = [
     # CN government bond yield curve (daily)
-    IndicatorDef("CN_GOV_YIELD_3M", "CN_GOV_YIELD_3M", "China Gov Bond Yield 3M", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_GOV_YIELD_1Y", "CN_GOV_YIELD_1Y", "China Gov Bond Yield 1Y", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_GOV_YIELD_10Y", "CN_GOV_YIELD_10Y", "China Gov Bond Yield 10Y", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_GOV_YIELD_30Y", "CN_GOV_YIELD_30Y", "China Gov Bond Yield 30Y", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_GOV_YIELD_3M", "CN_GOV_YIELD_3M", "中债国债收益率 3M", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_GOV_YIELD_1Y", "CN_GOV_YIELD_1Y", "中债国债收益率 1Y", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_GOV_YIELD_10Y", "CN_GOV_YIELD_10Y", "中债国债收益率 10Y", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_GOV_YIELD_30Y", "CN_GOV_YIELD_30Y", "中债国债收益率 30Y", "D", "%", "rates", "CN"),
     # RRR (event-based — announcement dates)
-    IndicatorDef("CN_RRR_LARGE_BANKS", "CN_RRR_LARGE_BANKS", "China RRR Large Banks (after adj.)", "I", "%", "policy", "CN"),
+    IndicatorDef("CN_RRR_LARGE_BANKS", "CN_RRR_LARGE_BANKS", "存款准备金率（大型机构，调整后）", "I", "%", "policy", "CN"),
     # SHIBOR (daily fixings)
-    IndicatorDef("CN_SHIBOR_ON", "CN_SHIBOR_ON", "SHIBOR Overnight", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_SHIBOR_1W", "CN_SHIBOR_1W", "SHIBOR 1 Week", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_SHIBOR_1M", "CN_SHIBOR_1M", "SHIBOR 1 Month", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_SHIBOR_1Y", "CN_SHIBOR_1Y", "SHIBOR 1 Year", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_SHIBOR_ON", "CN_SHIBOR_ON", "SHIBOR 隔夜", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_SHIBOR_1W", "CN_SHIBOR_1W", "SHIBOR 1周", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_SHIBOR_1M", "CN_SHIBOR_1M", "SHIBOR 1个月", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_SHIBOR_1Y", "CN_SHIBOR_1Y", "SHIBOR 1年", "D", "%", "rates", "CN"),
 ]
 
 

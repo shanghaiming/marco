@@ -53,34 +53,34 @@ _CATALOG = [
     # China
     IndicatorDef(
         "WB:CN:NY.GDP.MKTP.CD", "CN_GDP_USD",
-        "China GDP (current USD)", "A", "usd",
+        "中国GDP（现价美元）", "A", "usd",
         "gdp", "CN",
         description="World Bank, annual GDP in current US$.",
     ),
     IndicatorDef(
         "WB:CN:NY.GDP.PCAP.CD", "CN_GDP_PER_CAPITA",
-        "China GDP per capita (current USD)", "A", "usd",
+        "中国人均GDP（现价美元）", "A", "usd",
         "gdp", "CN",
     ),
     IndicatorDef(
         "WB:CN:SP.POP.TOTL", "CN_POPULATION",
-        "China Population total", "A", "persons",
+        "中国总人口", "A", "persons",
         "demographics", "CN",
     ),
     IndicatorDef(
         "WB:CN:FP.CPI.TOTL.ZG", "CN_CPI_WB_YOY",
-        "China CPI inflation (annual %, WB)", "A", "%",
+        "中国CPI通胀（年均%，世行）", "A", "%",
         "inflation", "CN",
         description="Annual % change in consumer price index.",
     ),
     IndicatorDef(
         "WB:CN:SL.UEM.TOTL.ZS", "CN_UNEMPLOYMENT",
-        "China Unemployment (% of labor force)", "A", "%",
+        "中国失业率（占劳动力）", "A", "%",
         "labor", "CN",
     ),
     IndicatorDef(
         "WB:CN:BN.CAB.XOKA.GD.ZS", "CN_CURRENT_ACCOUNT_PCT_GDP",
-        "China Current account (% of GDP)", "A", "%",
+        "中国经常账户（占GDP）", "A", "%",
         "balance_of_payments", "CN",
     ),
     # United States

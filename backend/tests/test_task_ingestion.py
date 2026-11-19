@@ -170,3 +170,14 @@ def test_sync_source_logs_failure(memory_db, monkeypatch):
         log = s.query(IngestionLog).filter_by(status="failed").first()
         assert log is not None
         assert "network down" in (log.error_message or "")
+
+
+def test_register_indicators_normalizes_iso3_country():
+    """OECD sends USA/DEU/JPN in its SDMX codes; the DB must store US/DE/JP
+    so the UI groups indicators under one country key."""
+    from app.tasks.ingestion import _normalize_country
+
+    assert _normalize_country("USA") == "US"
+    assert _normalize_country("DEU") == "DE"
+    assert _normalize_country("CN") == "CN"  # already ISO-2 → unchanged
+    assert _normalize_country(None) is None

@@ -171,47 +171,47 @@ def _lpr_adapter(df: pd.DataFrame) -> list[Observation]:
 # ---------------------------------------------------------------------------
 _CATALOG = [
     # China macro
-    IndicatorDef("CN_CPI_YOY", "CN_CPI_YOY", "China CPI YoY", "M", "%", "inflation", "CN"),
-    IndicatorDef("CN_PPI_YOY", "CN_PPI_YOY", "China PPI YoY", "M", "%", "inflation", "CN"),
+    IndicatorDef("CN_CPI_YOY", "CN_CPI_YOY", "中国CPI同比", "M", "%", "inflation", "CN"),
+    IndicatorDef("CN_PPI_YOY", "CN_PPI_YOY", "中国PPI同比", "M", "%", "inflation", "CN"),
     IndicatorDef(
         "CN_PMI_MANUFACTURING",
         "CN_PMI_MANUFACTURING",
-        "China Manufacturing PMI",
+        "制造业PMI",
         "M",
         "index",
         "survey",
         "CN",
     ),
-    IndicatorDef("CN_GDP_YOY", "CN_GDP_YOY", "China GDP YoY", "Q", "%", "gdp", "CN"),
+    IndicatorDef("CN_GDP_YOY", "CN_GDP_YOY", "中国GDP同比", "Q", "%", "gdp", "CN"),
     # China macro — extended (via jin10/eastmoney scrapes of official releases)
-    IndicatorDef("CN_IP_YOY", "CN_IP_YOY", "China Industrial Production YoY", "M", "%", "activity", "CN"),
-    IndicatorDef("CN_EXPORTS_YOY_USD", "CN_EXPORTS_YOY_USD", "China Exports YoY (USD)", "M", "%", "trade", "CN"),
-    IndicatorDef("CN_IMPORTS_YOY_USD", "CN_IMPORTS_YOY_USD", "China Imports YoY (USD)", "M", "%", "trade", "CN"),
-    IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "China Trade Balance (USD)", "M", "bn_usd", "trade", "CN"),
-    IndicatorDef("CN_M2_YOY", "CN_M2_YOY", "China M2 Money Supply YoY", "M", "%", "monetary", "CN"),
+    IndicatorDef("CN_IP_YOY", "CN_IP_YOY", "工业增加值同比", "M", "%", "activity", "CN"),
+    IndicatorDef("CN_EXPORTS_YOY_USD", "CN_EXPORTS_YOY_USD", "出口同比（美元计价）", "M", "%", "trade", "CN"),
+    IndicatorDef("CN_IMPORTS_YOY_USD", "CN_IMPORTS_YOY_USD", "进口同比（美元计价）", "M", "%", "trade", "CN"),
+    IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "贸易差额（美元）", "M", "bn_usd", "trade", "CN"),
+    IndicatorDef("CN_M2_YOY", "CN_M2_YOY", "M2货币供应同比", "M", "%", "monetary", "CN"),
     IndicatorDef(
         "CN_PMI_NON_MANUFACTURING",
         "CN_PMI_NON_MANUFACTURING",
-        "China Non-Manufacturing PMI",
+        "非制造业PMI",
         "M",
         "index",
         "survey",
         "CN",
     ),
-    IndicatorDef("CN_FX_RESERVES", "CN_FX_RESERVES", "China FX Reserves", "M", "bn_usd", "fx", "CN"),
-    IndicatorDef("CN_LPR_1Y", "CN_LPR_1Y", "China Loan Prime Rate 1Y", "D", "%", "rates", "CN"),
+    IndicatorDef("CN_FX_RESERVES", "CN_FX_RESERVES", "外汇储备", "M", "bn_usd", "fx", "CN"),
+    IndicatorDef("CN_LPR_1Y", "CN_LPR_1Y", "贷款市场报价利率 LPR 1Y", "D", "%", "rates", "CN"),
     # US equity indices (Sina-sourced — works in CN without VPN)
-    IndicatorDef("US_SPX", "US_SPX", "S&P 500", "D", "index", "equity_index", "US"),
-    IndicatorDef("US_IXIC", "US_IXIC", "NASDAQ Composite", "D", "index", "equity_index", "US"),
-    IndicatorDef("US_DJI", "US_DJI", "Dow Jones Industrial Average", "D", "index", "equity_index", "US"),
-    IndicatorDef("US_NDX", "US_NDX", "Nasdaq 100", "D", "index", "equity_index", "US"),
+    IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
+    IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
+    IndicatorDef("US_DJI", "US_DJI", "道琼斯工业指数", "D", "index", "equity_index", "US"),
+    IndicatorDef("US_NDX", "US_NDX", "纳斯达克100指数", "D", "index", "equity_index", "US"),
     # Treasury yields (Sina-sourced)
-    IndicatorDef("US_YIELD_2Y", "US_YIELD_2Y", "US Treasury 2Y Yield", "D", "%", "yields", "US"),
-    IndicatorDef("US_YIELD_10Y", "US_YIELD_10Y", "US Treasury 10Y Yield", "D", "%", "yields", "US"),
-    IndicatorDef("US_YIELD_30Y", "US_YIELD_30Y", "US Treasury 30Y Yield", "D", "%", "yields", "US"),
-    IndicatorDef("CN_YIELD_10Y", "CN_YIELD_10Y", "China Government Bond 10Y Yield", "D", "%", "yields", "CN"),
+    IndicatorDef("US_YIELD_2Y", "US_YIELD_2Y", "美国国债收益率 2Y（新浪）", "D", "%", "yields", "US"),
+    IndicatorDef("US_YIELD_10Y", "US_YIELD_10Y", "美国国债收益率 10Y（新浪）", "D", "%", "yields", "US"),
+    IndicatorDef("US_YIELD_30Y", "US_YIELD_30Y", "美国国债收益率 30Y（新浪）", "D", "%", "yields", "US"),
+    IndicatorDef("CN_YIELD_10Y", "CN_YIELD_10Y", "中债国债到期收益率 10Y（新浪）", "D", "%", "yields", "CN"),
     # FX
-    IndicatorDef("USDCNY", "USDCNY", "USD/CNY (BOC mid rate)", "D", "CNY", "fx", "CN"),
+    IndicatorDef("USDCNY", "USDCNY", "美元/人民币 中间价", "D", "CNY", "fx", "CN"),
 ]
 
 

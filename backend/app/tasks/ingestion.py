@@ -43,16 +43,29 @@ def _instantiate(connector_cls: type[BaseConnector], source: DataSource) -> Base
     return connector_cls()  # AKShare, Yahoo
 
 
+def _normalize_country(country: str | None) -> str | None:
+    """Fold ISO-3 connector codes (OECD SDMX uses USA/DEU/JPN...) into ISO-2
+    so the UI groups indicators under one country key."""
+    if country is None:
+        return None
+    return {
+        "USA": "US", "DEU": "DE", "FRA": "FR", "GBR": "GB", "JPN": "JP",
+        "CHN": "CN", "EUR": "EU", "EMU": "EU", "ZAF": "ZA", "IDN": "ID",
+        "IND": "IN", "BRA": "BR", "RUS": "RU", "KOR": "KR",
+    }.get(country, country)
+
+
 def register_indicators(session: Session, source: DataSource, defs: list[IndicatorDef]) -> None:
     """Upsert indicators into DB."""
     for d in defs:
         existing = session.scalar(select(Indicator).where(Indicator.code == d.code))
+        country = _normalize_country(d.country)
         if existing:
             existing.name = d.name
             existing.frequency = d.frequency
             existing.unit = d.unit
             existing.category = d.category
-            existing.country = d.country
+            existing.country = country
             existing.description = d.description
             existing.source_id = source.id
         else:
@@ -64,7 +77,7 @@ def register_indicators(session: Session, source: DataSource, defs: list[Indicat
                     frequency=d.frequency,
                     unit=d.unit,
                     category=d.category,
-                    country=d.country,
+                    country=country,
                     description=d.description,
                     tags=d.tags,
                 )

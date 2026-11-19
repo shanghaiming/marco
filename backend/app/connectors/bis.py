@@ -89,7 +89,7 @@ _CATALOG = [
     ),
     IndicatorDef(
         "BIS:WS_CBPOL:M/CN", "BIS_PBOC_POLICY",
-        "BIS PBoC Policy Rate", "M", "%",
+        "中国央行政策利率（BIS）", "M", "%",
         "rates", "CN",
     ),
     IndicatorDef(
@@ -106,7 +106,7 @@ _CATALOG = [
     ),
     IndicatorDef(
         "BIS:WS_DSR:Q/CN/H", "BIS_CN_DSR_HH",
-        "China Household Debt Service Ratio", "Q", "%",
+        "中国居民偿债率", "Q", "%",
         "credit", "CN",
     ),
     IndicatorDef(
@@ -123,7 +123,7 @@ _CATALOG = [
     ),
     IndicatorDef(
         "BIS:WS_EER:M/N/B/CN", "BIS_CN_NEER",
-        "China Nominal Effective Exchange Rate (Broad)", "M", "index",
+        "人民币名义有效汇率（宽口径）", "M", "index",
         "fx", "CN",
     ),
     IndicatorDef(
@@ -134,7 +134,7 @@ _CATALOG = [
     ),
     IndicatorDef(
         "BIS:WS_EER:M/R/B/CN", "BIS_CN_REER",
-        "China Real Effective Exchange Rate (Broad)", "M", "index",
+        "人民币实际有效汇率（宽口径）", "M", "index",
         "fx", "CN",
     ),
 ]

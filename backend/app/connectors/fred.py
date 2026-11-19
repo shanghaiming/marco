@@ -52,7 +52,7 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("UNRATE", "UNRATE", "Civilian Unemployment Rate", "M", "%", "employment", "US"),
     IndicatorDef("PAYEMS", "PAYEMS", "Total Nonfarm Payrolls", "M", "k", "employment", "US"),
     IndicatorDef("DEXUSEU", "DEXUSEU", "USD/EUR Exchange Rate", "D", "rate", "fx", "EU"),
-    IndicatorDef("DEXCHUS", "DEXCHUS", "CNY/USD Exchange Rate", "D", "rate", "fx", "CN"),
+    IndicatorDef("DEXCHUS", "DEXCHUS", "美元/人民币汇率（美联储）", "D", "rate", "fx", "CN"),
     IndicatorDef("DEXJPUS", "DEXJPUS", "JPY/USD Exchange Rate", "D", "rate", "fx", "JP"),
     IndicatorDef("WALCL", "WALCL", "Fed Total Assets", "W", "M$", "balance_sheet", "US"),
     # Volatility, credit, funding — derivatives & stress proxies (daily)
