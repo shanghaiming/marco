@@ -62,36 +62,36 @@ _CATALOG = [
     IndicatorDef(
         "PCPS:PGOLD", "IMF_GOLD",
         "IMF Gold Price (USD/oz)", "M", "usd/oz",
-        "commodity", "US",
+        "commodities", "US",
         description="IMF Primary Commodity Price System. Monthly average London PM fix.",
     ),
     IndicatorDef(
         "PCPS:PSILVER", "IMF_SILVER",
         "IMF Silver Price (USD/oz)", "M", "usd/oz",
-        "commodity", "US",
+        "commodities", "US",
     ),
     IndicatorDef(
         "PCPS:PCOPP", "IMF_COPPER",
         "IMF Copper Price (USD/ton)", "M", "usd/ton",
-        "commodity", "US",
+        "commodities", "US",
         description="LME copper cash price, monthly average.",
     ),
     IndicatorDef(
         "PCPS:POILBRE", "IMF_BRENT",
         "IMF Brent Crude (USD/bbl)", "M", "usd/bbl",
-        "commodity", "US",
+        "commodities", "US",
         description="Brent crude oil, monthly average.",
     ),
     IndicatorDef(
         "PCPS:POILWTI", "IMF_WTI",
         "IMF WTI Crude (USD/bbl)", "M", "usd/bbl",
-        "commodity", "US",
+        "commodities", "US",
         description="WTI crude oil, monthly average.",
     ),
     IndicatorDef(
         "PCPS:PALUM", "IMF_ALUMINUM",
         "IMF Aluminum Price (USD/ton)", "M", "usd/ton",
-        "commodity", "US",
+        "commodities", "US",
     ),
 ]
 

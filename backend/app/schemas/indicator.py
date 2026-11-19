@@ -52,3 +52,15 @@ class IndicatorCard(BaseModel):
     chg_1d: float | None = None
     chg_20d: float | None = None
     spark: list[float] = Field(default_factory=list)
+
+
+class FacetValue(BaseModel):
+    value: str
+    count: int
+
+
+class IndicatorFacets(BaseModel):
+    """Dimension counts for the browse page's chip bar / group headers."""
+
+    countries: list[FacetValue] = Field(default_factory=list)
+    categories: list[FacetValue] = Field(default_factory=list)

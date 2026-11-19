@@ -249,3 +249,13 @@ export interface IndicatorCard {
   chg_20d: number | null;
   spark: number[];
 }
+
+export interface FacetValue {
+  value: string;
+  count: number;
+}
+
+export interface IndicatorFacets {
+  countries: FacetValue[];
+  categories: FacetValue[];
+}

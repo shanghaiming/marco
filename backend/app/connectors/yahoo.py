@@ -41,11 +41,11 @@ _CATALOG = [
     IndicatorDef("EURUSD=X", "EURUSD=X", "EUR/USD", "D", "rate", "fx", "EU"),
     IndicatorDef("GBPUSD=X", "GBPUSD=X", "GBP/USD", "D", "rate", "fx", "GB"),
     # Commodities
-    IndicatorDef("GC=F", "GC=F", "Gold Futures", "D", "USD/oz", "commodity", "US"),
-    IndicatorDef("SI=F", "SI=F", "Silver Futures", "D", "USD/oz", "commodity", "US"),
-    IndicatorDef("CL=F", "CL=F", "WTI Crude Oil Futures", "D", "USD/bbl", "commodity", "US"),
-    IndicatorDef("BZ=F", "BZ=F", "Brent Crude Oil Futures", "D", "USD/bbl", "commodity", "US"),
-    IndicatorDef("HG=F", "HG=F", "Copper Futures", "D", "USD/lb", "commodity", "US"),
+    IndicatorDef("GC=F", "GC=F", "Gold Futures", "D", "USD/oz", "commodities", "US"),
+    IndicatorDef("SI=F", "SI=F", "Silver Futures", "D", "USD/oz", "commodities", "US"),
+    IndicatorDef("CL=F", "CL=F", "WTI Crude Oil Futures", "D", "USD/bbl", "commodities", "US"),
+    IndicatorDef("BZ=F", "BZ=F", "Brent Crude Oil Futures", "D", "USD/bbl", "commodities", "US"),
+    IndicatorDef("HG=F", "HG=F", "Copper Futures", "D", "USD/lb", "commodities", "US"),
     # Treasury yields
     IndicatorDef("^TNX", "^TNX", "US 10Y Treasury Yield", "D", "%", "yields", "US"),
     IndicatorDef("^IRX", "^IRX", "US 13-week Treasury Yield", "D", "%", "yields", "US"),

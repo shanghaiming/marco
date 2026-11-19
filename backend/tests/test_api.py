@@ -544,3 +544,52 @@ def test_indicator_cards_spark_is_time_ordered(client):
     card = resp.json()[0]
     assert card["spark"] == [90.0, 10.0, 80.0, 20.0, 70.0, 30.0, 60.0]
     assert card["latest_value"] == 60.0
+
+
+def test_indicator_facets_counts(client):
+    """Facets endpoint returns per-country / per-category counts for the nav."""
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        s.add_all(
+            [
+                Indicator(
+                    code="FACET_A1",
+                    name="Facet A1",
+                    source_id=src.id,
+                    frequency="D",
+                    category="facet_cat",
+                    country="US",
+                ),
+                Indicator(
+                    code="FACET_A2",
+                    name="Facet A2",
+                    source_id=src.id,
+                    frequency="D",
+                    category="facet_cat",
+                    country="US",
+                ),
+                Indicator(
+                    code="FACET_B",
+                    name="Facet B",
+                    source_id=src.id,
+                    frequency="D",
+                    category="other_cat",
+                    country="CN",
+                ),
+            ]
+        )
+        s.commit()
+
+    resp = client.get("/api/indicators/facets", headers=h)
+    assert resp.status_code == 200
+    countries = {c["value"]: c["count"] for c in resp.json()["countries"]}
+    categories = {c["value"]: c["count"] for c in resp.json()["categories"]}
+    assert countries.get("US", 0) >= 2
+    assert countries.get("CN", 0) >= 1
+    assert categories.get("facet_cat") == 2
+    # descending by count within each facet
+    counts = [c["count"] for c in resp.json()["countries"]]
+    assert counts == sorted(counts, reverse=True)

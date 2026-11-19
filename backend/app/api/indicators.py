@@ -10,8 +10,10 @@ from app.analysis.stats import change as stats_change
 from app.db import get_db
 from app.models import Indicator, SeriesMetadata, TimeSeries
 from app.schemas.indicator import (
+    FacetValue,
     IndicatorCard,
     IndicatorDetail,
+    IndicatorFacets,
     IndicatorSeries,
     IndicatorSummary,
     ObservationPoint,
@@ -154,6 +156,39 @@ def get_indicator_cards(
     existing_vary = response.headers.get("Vary", "")
     response.headers["Vary"] = ", ".join([v for v in [existing_vary, "Authorization"] if v])
     return cards
+
+
+@router.get("/facets", response_model=IndicatorFacets)
+def get_indicator_facets(
+    response: Response,
+    _: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IndicatorFacets:
+    """Country/category counts for the browse page navigation.
+
+    Two cheap GROUP BYs over the indicator table (no series joins) — the page
+    shows the chip bar before any card payload arrives.
+    """
+    countries = [
+        FacetValue(value=c, count=n)
+        for c, n in db.execute(
+            select(Indicator.country, func.count())
+            .where(Indicator.country.is_not(None))
+            .group_by(Indicator.country)
+            .order_by(func.count().desc())
+        ).all()
+    ]
+    categories = [
+        FacetValue(value=c, count=n)
+        for c, n in db.execute(
+            select(Indicator.category, func.count())
+            .where(Indicator.category.is_not(None))
+            .group_by(Indicator.category)
+            .order_by(func.count().desc())
+        ).all()
+    ]
+    response.headers["Cache-Control"] = _CACHE_PRIVATE_60
+    return IndicatorFacets(countries=countries, categories=categories)
 
 
 @router.get("/{indicator_code}", response_model=IndicatorDetail)

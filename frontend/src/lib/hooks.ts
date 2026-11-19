@@ -3,6 +3,7 @@ import { api } from "./api";
 import type {
   AlertEventOut,
   IndicatorCard,
+  IndicatorFacets,
   InsightsPayload,
   AlertOperator,
   AlertRuleOut,
@@ -435,6 +436,17 @@ export function useIndicatorCards(
       const resp = await api.get<IndicatorCard[]>("/indicators/cards", { params });
       const total = Number(resp.headers["x-total-count"] ?? resp.data.length);
       return { items: resp.data, total };
+    },
+  });
+}
+
+export function useIndicatorFacets() {
+  return useQuery<IndicatorFacets>({
+    queryKey: ["indicator-facets"],
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data } = await api.get<IndicatorFacets>("/indicators/facets");
+      return data;
     },
   });
 }
