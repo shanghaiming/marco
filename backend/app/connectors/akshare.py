@@ -124,7 +124,13 @@ def _usdcny_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation
         obs: list[Observation] = []
         for _, row in df.iterrows():
             ts = _parse_date(row.get("日期") or row.iloc[0])
-            value = _safe_decimal(row.get("中行折算价") or row.get("最新价"))
+            # BOC sina quotes are per 100 USD (e.g. 671.18 = 6.7118 CNY/USD);
+            # prefer the PBOC central parity, fall back to the BOC conversion price.
+            value = _safe_decimal(row.get("央行中间价")) or _safe_decimal(
+                row.get("中行折算价") or row.get("最新价")
+            )
+            if value is not None:
+                value = value / 100
             if ts is None or value is None:
                 continue
             obs.append(Observation(series_id, ts, value))
