@@ -30,6 +30,8 @@ class ThermometerRow(BaseModel):
     lo: float | None = None
     hi: float | None = None
     stale_days: int | None = None
+    spark: list[float] = []
+    trend: int | None = None  # +1 rising / -1 falling / 0 flat over recent window
 
 
 class Signal(BaseModel):
@@ -41,6 +43,61 @@ class Signal(BaseModel):
     refs: list[str] = []
 
 
+class ChartSeries(BaseModel):
+    """One line on a chart, aligned to the chart's shared date axis."""
+    code: str
+    label: str
+    values: list[float | None] = []
+
+
+class ChartSpec(BaseModel):
+    """An ECharts-ready line chart (absorbs the old dashboards page)."""
+    id: str
+    title: str
+    unit: str = ""
+    ref_line: float | None = None
+    note: str | None = None
+    dates: list[str] = []
+    series: list[ChartSeries] = []
+
+
+class CorrMatrix(BaseModel):
+    """Pairwise Pearson correlation of daily % changes (old correlation page)."""
+    codes: list[str]
+    labels: list[str]
+    window: str
+    matrix: list[list[float | None]] = []
+
+
+class ScorecardRule(BaseModel):
+    """One recession/risk rule: current reading vs its threshold."""
+    id: str
+    label: str
+    current: str
+    detail: str
+    triggered: bool
+    severity: str  # "critical" | "warn" — severity when triggered
+
+
+class Scorecard(BaseModel):
+    """衰退/风险仪表盘：how many classic recession rules are flashing."""
+    red: int
+    total: int
+    level: str  # "低" | "中" | "高"
+    headline: str
+    rules: list[ScorecardRule] = []
+
+
+class RatioRow(BaseModel):
+    """A cross-asset macro ratio with its own 5-year percentile."""
+    id: str
+    label: str
+    latest: float | None = None
+    unit: str = ""
+    percentile_5y: float | None = None
+    note: str | None = None
+
+
 class InsightsPayload(BaseModel):
     as_of: datetime
     narrative: list[str]
@@ -48,4 +105,8 @@ class InsightsPayload(BaseModel):
     movers_down: list[Mover]
     thermometer: list[ThermometerRow]
     signals: list[Signal]
+    charts: list[ChartSpec] = []
+    correlation: CorrMatrix | None = None
+    scorecard: Scorecard | None = None
+    ratios: list[RatioRow] = []
     data_notes: list[str] = []

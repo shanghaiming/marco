@@ -216,6 +216,8 @@ export interface ThermometerRow {
   lo: number | null;
   hi: number | null;
   stale_days: number | null;
+  spark: number[];
+  trend: number | null;
 }
 
 export interface Signal {
@@ -226,6 +228,55 @@ export interface Signal {
   refs: string[];
 }
 
+export interface ChartSeries {
+  code: string;
+  label: string;
+  values: (number | null)[];
+}
+
+export interface ChartSpec {
+  id: string;
+  title: string;
+  unit: string;
+  ref_line: number | null;
+  note: string | null;
+  dates: string[];
+  series: ChartSeries[];
+}
+
+export interface CorrMatrix {
+  codes: string[];
+  labels: string[];
+  window: string;
+  matrix: (number | null)[][];
+}
+
+export interface ScorecardRule {
+  id: string;
+  label: string;
+  current: string;
+  detail: string;
+  triggered: boolean;
+  severity: "critical" | "warn" | "info";
+}
+
+export interface Scorecard {
+  red: number;
+  total: number;
+  level: string;
+  headline: string;
+  rules: ScorecardRule[];
+}
+
+export interface RatioRow {
+  id: string;
+  label: string;
+  latest: number | null;
+  unit: string;
+  percentile_5y: number | null;
+  note: string | null;
+}
+
 export interface InsightsPayload {
   as_of: string;
   narrative: string[];
@@ -233,6 +284,10 @@ export interface InsightsPayload {
   movers_down: Mover[];
   thermometer: ThermometerRow[];
   signals: Signal[];
+  charts: ChartSpec[];
+  correlation: CorrMatrix | null;
+  scorecard: Scorecard | null;
+  ratios: RatioRow[];
   data_notes: string[];
 }
 

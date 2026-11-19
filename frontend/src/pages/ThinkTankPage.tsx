@@ -1,7 +1,16 @@
 import { Link } from "react-router-dom";
+import ReactECharts from "echarts-for-react";
 import PageHeader from "../components/PageHeader";
 import MiniSpark from "../components/MiniSpark";
-import { useInsights } from "../lib/hooks";
+import { useAlertEvents, useInsights, useScanAlerts } from "../lib/hooks";
+import type {
+  ChartSpec,
+  CorrMatrix,
+  Mover,
+  RatioRow,
+  Scorecard,
+  ThermometerRow as ThermoRow,
+} from "../lib/types";
 import { cn } from "../lib/cn";
 
 const SEVERITY_STYLE: Record<string, { dot: string; box: string; label: string }> = {
@@ -13,6 +22,8 @@ const SEVERITY_STYLE: Record<string, { dot: string; box: string; label: string }
   warn: { dot: "bg-warning", box: "border-warning/40 bg-warning/5", label: "预警" },
   info: { dot: "bg-accent", box: "border-border bg-bg/40", label: "关注" },
 };
+
+const LINE_COLORS = ["#5eead4", "#f87171", "#fbbf24", "#60a5fa"];
 
 function fmtNum(v: number | null, digits = 2): string {
   if (v === null || v === undefined || !isFinite(v)) return "—";
@@ -37,7 +48,272 @@ function pctColor(p: number | null): string {
   return "#3b82f6";
 }
 
-function MoverRow({ m, up }: { m: import("../lib/types").Mover; up: boolean }) {
+// ---------------------------------------------------------------------------
+// ECharts pieces (absorb the old dashboards / correlation pages)
+// ---------------------------------------------------------------------------
+
+function InsightChart({ spec }: { spec: ChartSpec }) {
+  const option = {
+    grid: { top: 30, right: 14, bottom: 26, left: 46 },
+    xAxis: {
+      type: "category",
+      data: spec.dates,
+      axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+      axisLabel: {
+        color: "#94a3b8",
+        fontSize: 10,
+        formatter: (v: string) => v.slice(2, 7),
+      },
+      boundaryGap: false,
+    },
+    yAxis: {
+      type: "value",
+      scale: true,
+      axisLine: { show: false },
+      splitLine: { lineStyle: { color: "rgba(255,255,255,0.05)" } },
+      axisLabel: { color: "#94a3b8", fontSize: 10 },
+    },
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "rgba(15,23,42,0.95)",
+      borderColor: "rgba(255,255,255,0.1)",
+      textStyle: { color: "#e2e8f0", fontSize: 11 },
+    },
+    legend: {
+      top: 0,
+      textStyle: { color: "#cbd5e1", fontSize: 11 },
+      itemWidth: 12,
+      itemHeight: 8,
+    },
+    series: spec.series.map((s, i) => ({
+      name: s.label,
+      type: "line",
+      data: s.values,
+      showSymbol: false,
+      connectNulls: false,
+      lineStyle: { color: LINE_COLORS[i % LINE_COLORS.length], width: 1.8 },
+      itemStyle: { color: LINE_COLORS[i % LINE_COLORS.length] },
+      markLine:
+        spec.ref_line === null || i > 0
+          ? undefined
+          : {
+              silent: true,
+              symbol: "none",
+              lineStyle: { color: "rgba(255,255,255,0.35)", type: "dashed" },
+              label: { show: false },
+              data: [{ yAxis: spec.ref_line }],
+            },
+    })),
+  };
+  return <ReactECharts style={{ height: 260, width: "100%" }} option={option} opts={{ renderer: "svg" }} />;
+}
+
+function ChartCard({ spec }: { spec: ChartSpec }) {
+  return (
+    <div className="card p-4">
+      <div className="flex items-baseline justify-between gap-2 mb-1">
+        <h3 className="text-sm font-medium text-text">{spec.title}</h3>
+        <span className="font-mono text-[10px] text-muted shrink-0">{spec.unit}</span>
+      </div>
+      {spec.note && <p className="text-[10px] text-muted mb-1">{spec.note}</p>}
+      <InsightChart spec={spec} />
+    </div>
+  );
+}
+
+function CorrHeatmap({ m }: { m: CorrMatrix }) {
+  const data: [number, number, number][] = [];
+  m.matrix.forEach((row, i) =>
+    row.forEach((v, j) => {
+      if (v !== null && v !== undefined) data.push([j, i, v]);
+    })
+  );
+  const option = {
+    grid: { top: 8, right: 60, bottom: 56, left: 90 },
+    xAxis: {
+      type: "category",
+      data: m.labels,
+      axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+      axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 40 },
+    },
+    yAxis: {
+      type: "category",
+      data: m.labels,
+      axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+      axisLabel: { color: "#94a3b8", fontSize: 9 },
+    },
+    visualMap: {
+      min: -1,
+      max: 1,
+      calculable: false,
+      orient: "vertical",
+      right: 0,
+      top: "center",
+      itemHeight: 90,
+      textStyle: { color: "#94a3b8", fontSize: 9 },
+      inRange: { color: ["#5eead4", "#16202e", "#f87171"] },
+    },
+    tooltip: {
+      backgroundColor: "rgba(15,23,42,0.95)",
+      borderColor: "rgba(255,255,255,0.1)",
+      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      formatter: (p: { data: [number, number, number] }) =>
+        `${m.labels[p.data[1]]} × ${m.labels[p.data[0]]}：${p.data[2].toFixed(2)}`,
+    },
+    series: [
+      {
+        type: "heatmap",
+        data,
+        label: { show: true, color: "#e2e8f0", fontSize: 8, formatter: (p: { data: [number, number, number] }) => p.data[2].toFixed(2).replace(/^0\./, ".").replace(/^-0\./, "-.") },
+        itemStyle: { borderColor: "#0b1220", borderWidth: 1 },
+        emphasis: { itemStyle: { shadowBlur: 4 } },
+      },
+    ],
+  };
+  return (
+    <div className="card p-4">
+      <h3 className="text-sm font-medium text-text mb-0.5">跨资产相关性矩阵</h3>
+      <p className="text-[10px] text-muted mb-1">{m.window}；空白为数据重叠不足</p>
+      <ReactECharts style={{ height: 420, width: "100%" }} option={option} opts={{ renderer: "svg" }} />
+    </div>
+  );
+}
+
+function ScorecardPanel({ sc }: { sc: Scorecard }) {
+  const levelStyle =
+    sc.level === "高"
+      ? "bg-danger/15 text-danger"
+      : sc.level === "中"
+        ? "bg-warning/15 text-warning"
+        : "bg-accent/15 text-accent";
+  return (
+    <div className="card p-4 flex flex-col">
+      <div className="flex items-center justify-between mb-1">
+        <h3 className="text-sm font-medium text-text">衰退 / 风险记分卡</h3>
+        <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", levelStyle)}>
+          风险 {sc.level} · {sc.red}/{sc.total}
+        </span>
+      </div>
+      <p className="text-xs text-muted leading-relaxed mb-2">{sc.headline}</p>
+      <div className="flex-1">
+        {sc.rules.map((r) => (
+          <div
+            key={r.id}
+            className="flex items-center gap-2 py-1.5 border-t border-border text-xs"
+            title={r.detail}
+          >
+            <span
+              className={cn(
+                "w-1.5 h-1.5 rounded-full shrink-0",
+                r.triggered ? (r.severity === "critical" ? "bg-danger" : "bg-warning") : "bg-line"
+              )}
+            />
+            <span className={cn("flex-1 truncate", r.triggered ? "text-text" : "text-muted")}>
+              {r.label}
+            </span>
+            <span className={cn("font-mono shrink-0", r.triggered ? "text-text" : "text-muted")}>
+              {r.current}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RatioCard({ r }: { r: RatioRow }) {
+  return (
+    <div className="card p-4">
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-sm font-medium text-text">{r.label}</h3>
+        <div className="font-mono text-sm text-text">
+          {fmtNum(r.latest, 2)}
+          <span className="text-muted text-xs ml-0.5">{r.unit}</span>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <div className="relative flex-1 h-1.5 rounded-full bg-bg overflow-hidden">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full"
+            style={{
+              width: `${Math.max(2, Math.min(100, r.percentile_5y ?? 0))}%`,
+              background: pctColor(r.percentile_5y),
+            }}
+          />
+        </div>
+        <span className="font-mono text-[10px] text-muted w-16 text-right">
+          {r.percentile_5y === null ? "—" : `${r.percentile_5y.toFixed(0)}%分位`}
+        </span>
+      </div>
+      {r.note && <p className="mt-2 text-[11px] text-muted leading-relaxed">{r.note}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Alert events (absorb the old alerts page summary)
+// ---------------------------------------------------------------------------
+
+function AlertsPanel() {
+  const { data: events, isLoading } = useAlertEvents(10);
+  const scan = useScanAlerts();
+
+  return (
+    <div className="card overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <h2 className="text-xs uppercase tracking-[0.2em] text-muted">预警中心</h2>
+        <div className="flex items-center gap-3">
+          <button
+            className="text-xs text-accent hover:text-accent/80 disabled:opacity-50"
+            onClick={() => scan.mutate()}
+            disabled={scan.isPending}
+          >
+            {scan.isPending ? "扫描中…" : "立即扫描"}
+          </button>
+          <Link to="/alerts" className="text-xs text-muted hover:text-accent">
+            全部规则 →
+          </Link>
+        </div>
+      </div>
+      {isLoading && <div className="px-4 py-8 text-center text-muted text-sm">加载中…</div>}
+      {!isLoading && (!events || events.length === 0) && (
+        <div className="px-4 py-8 text-center text-muted text-sm">
+          暂无预警事件 —— 可先在{" "}
+          <Link to="/alerts" className="text-accent hover:underline">
+            预警
+          </Link>{" "}
+          页配置规则。
+        </div>
+      )}
+      {(events ?? []).map((e) => (
+        <div key={e.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-border">
+          <span
+            className={cn(
+              "w-1.5 h-1.5 rounded-full shrink-0",
+              e.acknowledged ? "bg-line" : "bg-warning animate-pulse"
+            )}
+          />
+          <div className="flex-1 min-w-0">
+            <div className="text-sm text-text truncate">{e.rule_name ?? e.indicator_code}</div>
+            <div className="text-[11px] text-muted truncate">{e.message}</div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="font-mono text-xs text-text">{fmtNum(e.value)}</div>
+            <div className="font-mono text-[10px] text-muted">
+              {e.fired_at.slice(0, 16).replace("T", " ")}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Existing panels (movers / thermometer), thermometer upgraded with spark+trend
+// ---------------------------------------------------------------------------
+
+function MoverRow({ m, up }: { m: Mover; up: boolean }) {
   const color = up ? "#f87171" : "#5eead4"; // 红涨绿跌 per CN convention
   return (
     <Link
@@ -74,22 +350,34 @@ function MoverRow({ m, up }: { m: import("../lib/types").Mover; up: boolean }) {
   );
 }
 
-function ThermometerRow({ row }: { row: import("../lib/types").ThermometerRow }) {
+function ThermoRowView({ row }: { row: ThermoRow }) {
   const pct = row.percentile;
   return (
     <Link
       to={`/indicators/${row.code}`}
-      className="block px-4 py-2.5 border-t border-border hover:bg-bg/40 transition-colors"
+      className="flex items-center gap-3 px-4 py-2.5 border-t border-border hover:bg-bg/40 transition-colors"
     >
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="w-28 shrink-0">
         <div className="text-sm text-text truncate">{row.label}</div>
-        <div className="font-mono text-sm text-text shrink-0">
-          {fmtNum(row.latest)}
-          <span className="text-muted text-xs ml-0.5">{row.unit}</span>
+        <div className="font-mono text-[10px]">
+          <span className="text-text">{fmtNum(row.latest)}</span>
+          <span className="text-muted ml-0.5">{row.unit}</span>
+          {row.trend !== null && row.trend !== 0 && (
+            <span
+              className="ml-1"
+              style={{ color: row.trend > 0 ? "#f87171" : "#5eead4" }}
+              title="近3个月趋势"
+            >
+              {row.trend > 0 ? "▲" : "▼"}
+            </span>
+          )}
         </div>
       </div>
-      <div className="mt-1.5 flex items-center gap-2">
-        <div className="relative flex-1 h-1.5 rounded-full bg-bg overflow-hidden">
+      <div className="flex-1 min-w-0">
+        <MiniSpark values={row.spark} color={pctColor(pct)} height={26} />
+      </div>
+      <div className="w-32 shrink-0">
+        <div className="relative h-1.5 rounded-full bg-bg overflow-hidden">
           <div
             className="absolute inset-y-0 left-0 rounded-full transition-all"
             style={{
@@ -98,7 +386,7 @@ function ThermometerRow({ row }: { row: import("../lib/types").ThermometerRow })
             }}
           />
         </div>
-        <div className="font-mono text-[10px] text-muted w-20 text-right">
+        <div className="font-mono text-[10px] text-muted mt-1 text-right">
           {pct === null ? "—" : `${pct.toFixed(0)}%分位`}
           {row.stale_days && row.stale_days > 7 ? (
             <span className="text-warning"> ·{row.stale_days}天</span>
@@ -108,6 +396,10 @@ function ThermometerRow({ row }: { row: import("../lib/types").ThermometerRow })
     </Link>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
 export default function ThinkTankPage() {
   const { data, isLoading, error } = useInsights();
@@ -134,20 +426,29 @@ export default function ThinkTankPage() {
   const groups = [...new Set(data.thermometer.map((r) => r.group))];
   const nCritical = data.signals.filter((s) => s.severity === "critical").length;
   const nWarn = data.signals.filter((s) => s.severity === "warn").length;
+  const sc = data.scorecard;
+  const levelChip = sc
+    ? sc.level === "高"
+      ? "bg-danger/10 text-danger"
+      : sc.level === "中"
+        ? "bg-warning/10 text-warning"
+        : "bg-accent/10 text-accent"
+    : "";
 
   return (
     <>
       <PageHeader
         title="智库"
-        subtitle={`基于 ${data.as_of.slice(0, 10)} 收盘数据的自动研判 · 数据经标准差标准化跨资产可比`}
+        subtitle={`基于 ${data.as_of.slice(0, 10)} 收盘数据的自动研判 · 曲线/相关性/记分卡/预警 一站式工作台`}
         actions={
           <div className="flex gap-2 text-xs">
-            <span className="badge bg-danger/10 text-danger">
-              危险 {nCritical}
-            </span>
-            <span className="badge bg-warning/10 text-warning">
-              预警 {nWarn}
-            </span>
+            {sc && (
+              <span className={cn("badge", levelChip)}>
+                衰退风险 {sc.level}（{sc.red}/{sc.total}）
+              </span>
+            )}
+            <span className="badge bg-danger/10 text-danger">危险 {nCritical}</span>
+            <span className="badge bg-warning/10 text-warning">预警 {nWarn}</span>
             <span className="badge bg-bg text-muted">
               关注 {data.signals.length - nCritical - nWarn}
             </span>
@@ -155,24 +456,79 @@ export default function ThinkTankPage() {
         }
       />
       <div className="px-8 py-6 space-y-6">
-        {/* 宏观简报 */}
-        <section className="card p-5">
-          <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3">
-            宏观简报
-          </h2>
-          <div className="space-y-2.5">
-            {data.narrative.map((p, i) => (
-              <p key={i} className={cn("text-sm leading-relaxed", i === 0 ? "text-text" : "text-muted")}>
-                {p}
-              </p>
-            ))}
+        {/* 宏观简报 + 记分卡 */}
+        <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div className="card p-5 xl:col-span-2">
+            <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3">
+              宏观简报
+            </h2>
+            <div className="space-y-2.5">
+              {data.narrative.map((p, i) => (
+                <p
+                  key={i}
+                  className={cn(
+                    "text-sm leading-relaxed",
+                    i === 0 ? "text-text" : "text-muted"
+                  )}
+                >
+                  {p}
+                </p>
+              ))}
+            </div>
+            {data.data_notes.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-border text-xs text-warning">
+                数据备注：{data.data_notes.join("；")}
+              </div>
+            )}
           </div>
-          {data.data_notes.length > 0 && (
-            <div className="mt-3 pt-3 border-t border-border text-xs text-warning">
-              数据备注：{data.data_notes.join("；")}
+          {sc ? (
+            <ScorecardPanel sc={sc} />
+          ) : (
+            <div className="card px-4 py-10 text-center text-muted text-sm">
+              记分卡数据不足
             </div>
           )}
         </section>
+
+        {/* 关键图表（原看板） */}
+        {data.charts.length > 0 && (
+          <section>
+            <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
+              关键图表
+            </h2>
+            <div
+              className="grid gap-4"
+              style={{ gridTemplateColumns: "repeat(auto-fit, minmax(430px, 1fr))" }}
+            >
+              {data.charts.map((c) => (
+                <ChartCard key={c.id} spec={c} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 相关性矩阵 + 宏观比率（原相关性页） */}
+        {(data.correlation || data.ratios.length > 0) && (
+          <section className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+            {data.correlation && (
+              <div className="xl:col-span-3">
+                <CorrHeatmap m={data.correlation} />
+              </div>
+            )}
+            {data.ratios.length > 0 && (
+              <div className="xl:col-span-2 grid gap-3 content-start"
+                style={{ gridTemplateColumns: data.correlation ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))" }}
+              >
+                <h2 className="text-xs uppercase tracking-[0.2em] text-muted px-1">
+                  宏观比率（近5年分位）
+                </h2>
+                {data.ratios.map((r) => (
+                  <RatioCard key={r.id} r={r} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* 信号面板 */}
         <section>
@@ -244,7 +600,7 @@ export default function ThinkTankPage() {
           </h2>
           <div
             className="grid gap-3"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))" }}
           >
             {groups.map((g) => (
               <div key={g} className="card overflow-hidden">
@@ -254,11 +610,16 @@ export default function ThinkTankPage() {
                 {data.thermometer
                   .filter((r) => r.group === g)
                   .map((r) => (
-                    <ThermometerRow key={r.code} row={r} />
+                    <ThermoRowView key={r.code} row={r} />
                   ))}
               </div>
             ))}
           </div>
+        </section>
+
+        {/* 预警中心（原预警页摘要） */}
+        <section>
+          <AlertsPanel />
         </section>
       </div>
     </>

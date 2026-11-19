@@ -10,17 +10,33 @@ row; the page always renders.
 The 中文 labels and the rule thresholds encode standard macro-desk heuristics:
 curve inversion as recession lead, PMI 50 line, CPI/PPI scissors, policy-rate
 divergence as FX pressure, VIX/OAS as risk appetite, real-rate restrictiveness.
+
+v2 absorbs the standalone dashboard / correlation / alert pages into one
+analyst workbench: key charts (ChartSpec), a daily-change correlation matrix,
+a recession scorecard, cross-asset ratios, and a per-domain narrative.
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import math
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis import stats
 from app.models import Indicator, SeriesMetadata, TimeSeries
-from app.schemas.insights import InsightsPayload, Mover, Signal, ThermometerRow
+from app.schemas.insights import (
+    ChartSpec,
+    ChartSeries,
+    CorrMatrix,
+    InsightsPayload,
+    Mover,
+    RatioRow,
+    Scorecard,
+    ScorecardRule,
+    Signal,
+    ThermometerRow,
+)
 
 # How much history the engine loads per series (daily series → ~8 years).
 _HISTORY = 2200
@@ -71,11 +87,13 @@ class _SeriesCache:
     def __init__(self, session: Session, limit: int = _HISTORY):
         self._session = session
         self._limit = limit
-        self._data: dict[str, tuple[list[datetime], list[float]]] = {}
+        # None entries cache "series absent / all-NULL" so repeat lookups of a
+        # missing code don't re-query (and never hand back a truthy ([], [])).
+        self._data: dict[str, tuple[list[datetime], list[float]] | None] = {}
 
     def get(self, code: str) -> tuple[list[datetime], list[float]] | None:
         if code in self._data:
-            return self._data[code] or None
+            return self._data[code]
         row = self._session.execute(
             select(TimeSeries.timestamp, TimeSeries.value)
             .join(SeriesMetadata, SeriesMetadata.id == TimeSeries.series_id)
@@ -89,8 +107,9 @@ class _SeriesCache:
         values = [float(r[1]) for r in row if r[1] is not None]
         if len(values) != len(row):  # defensive: drop rows with NULL values
             dates = [r[0] for r in row if r[1] is not None]
-        self._data[code] = (dates, values)
-        return (dates, values) if values else None
+        got = (dates, values) if values else None
+        self._data[code] = got
+        return got
 
     def values(self, code: str) -> list[float]:
         got = self.get(code)
@@ -182,6 +201,9 @@ def _thermometer(cache: _SeriesCache) -> list[ThermometerRow]:
             continue
         window = values[-2600:]  # percentile over ~10y of dailies / full monthly hist
         pct = stats.percentile_rank(window)
+        # trend over ~3 months: 63 obs for daily series, 6 for monthly
+        trend_window = 63 if len(values) > 300 else 6
+        drift = stats.slope(values, trend_window)
         rows.append(
             ThermometerRow(
                 code=code,
@@ -193,6 +215,8 @@ def _thermometer(cache: _SeriesCache) -> list[ThermometerRow]:
                 lo=min(window),
                 hi=max(window),
                 stale_days=cache.stale_days(code),
+                spark=values[-90:],
+                trend=0 if drift is None else (1 if drift > 0 else -1),
             )
         )
     return rows
@@ -417,10 +441,358 @@ def _signals(cache: _SeriesCache) -> list[Signal]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Cross-series alignment helpers (v2: charts / correlation / ratios)
+# ---------------------------------------------------------------------------
+
+def _as_date(d) -> date:
+    return d.date() if isinstance(d, datetime) else d
+
+
+def _level_map(cache: _SeriesCache, code: str) -> dict[date, float]:
+    """{date: level} for a series — duplicate dates keep the last value."""
+    got = cache.get(code)
+    if not got:
+        return {}
+    dates, values = got
+    return {_as_date(d): v for d, v in zip(dates, values)}
+
+
+def _aligned(cache: _SeriesCache, *codes: str) -> tuple[list[date], dict[str, list[float]]]:
+    """Inner-join several series on exact date. Missing series → empty result."""
+    maps = {c: _level_map(cache, c) for c in codes}
+    if not maps or any(not m for m in maps.values()):
+        return [], {}
+    common = set.intersection(*(set(m) for m in maps.values()))
+    dates = sorted(common)
+    return dates, {c: [maps[c][d] for d in dates] for c in codes}
+
+
+def _month_map(cache: _SeriesCache, code: str) -> dict[tuple[int, int], float]:
+    """{(year, month): level-of-month-end} — joins daily and monthly series."""
+    got = cache.get(code)
+    if not got:
+        return {}
+    dates, values = got
+    out: dict[tuple[int, int], float] = {}
+    for d, v in zip(dates, values):
+        dd = _as_date(d)
+        out[(dd.year, dd.month)] = v  # ascending input → last value in month wins
+    return out
+
+
+def _pearson(xs: list[float], ys: list[float]) -> float | None:
+    n = len(xs)
+    if n < 3:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    vx = sum((x - mx) ** 2 for x in xs)
+    vy = sum((y - my) ** 2 for y in ys)
+    if vx <= 0 or vy <= 0:
+        return None
+    return cov / math.sqrt(vx * vy)
+
+
+# ---------------------------------------------------------------------------
+# Key charts (absorbs the old dashboards page)
+# ---------------------------------------------------------------------------
+
+def _line_chart(
+    cache: _SeriesCache, chart_id: str, title: str, unit: str,
+    specs: list[tuple[str, str]], points: int,
+    ref_line: float | None = None, note: str | None = None,
+) -> ChartSpec | None:
+    available = [(c, l) for c, l in specs if cache.get(c)]
+    if len(available) < 2:  # a single line needs no shared axis logic — skip
+        return None
+    codes = [c for c, _ in available]
+    dates, cols = _aligned(cache, *codes)
+    if len(dates) < 10:
+        return None
+    dates = dates[-points:]
+    return ChartSpec(
+        id=chart_id, title=title, unit=unit, ref_line=ref_line, note=note,
+        dates=[d.isoformat() for d in dates],
+        series=[ChartSeries(code=c, label=l, values=cols[c][-points:]) for c, l in available],
+    )
+
+
+def _charts(cache: _SeriesCache) -> list[ChartSpec]:
+    out: list[ChartSpec] = []
+
+    c = _line_chart(
+        cache, "curve", "美债收益率曲线（期限利差）", "pp",
+        [("US_2Y10Y_SPREAD", "2Y-10Y"), ("US_10Y_3M_SPREAD", "3M-10Y")],
+        500, ref_line=0.0,
+        note="零轴以下为倒挂；倒挂后重新转正（牛市变陡）历史上常出现在衰退前夕",
+    )
+    if c:
+        out.append(c)
+
+    c = _line_chart(
+        cache, "us10y", "美债 10Y 拆解：名义 = 实际 + 盈亏平衡通胀", "%",
+        [("DGS10", "名义利率"), ("DFII10", "实际利率"), ("T10YIE", "盈亏平衡通胀")],
+        500,
+    )
+    if c:
+        out.append(c)
+
+    # single-series PMI chart (no alignment partner needed)
+    pmi = cache.get("CN_PMI_MANUFACTURING")
+    if pmi:
+        dates, values = pmi
+        take = min(36, len(values))
+        out.append(ChartSpec(
+            id="cn_pmi", title="中国制造业 PMI（荣枯线 50）", unit="",
+            ref_line=50.0, note="50 以上扩张、以下收缩",
+            dates=[_as_date(d).isoformat() for d in dates[-take:]],
+            series=[ChartSeries(code="CN_PMI_MANUFACTURING", label="制造业PMI",
+                                values=values[-take:])],
+        ))
+
+    # 中美 10Y 利差 — derived from date-aligned dailies
+    dates, cols = _aligned(cache, "CN_GOV_YIELD_10Y", "DGS10")
+    if len(dates) >= 60:
+        take = min(500, len(dates))
+        spread = [round(a - b, 3)
+                  for a, b in zip(cols["CN_GOV_YIELD_10Y"][-take:], cols["DGS10"][-take:])]
+        out.append(ChartSpec(
+            id="cn_us_10y", title="中美 10Y 国债利差（中国 − 美国）", unit="pp",
+            ref_line=0.0, note="倒挂越深，人民币贬值与资本流出压力越大",
+            dates=[d.isoformat() for d in dates[-take:]],
+            series=[ChartSeries(code="CN_US_10Y_SPREAD", label="中国10Y − 美国10Y",
+                                values=spread)],
+        ))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Correlation matrix (absorbs the old correlation page)
+# ---------------------------------------------------------------------------
+
+_CORR_CODES: list[tuple[str, str]] = [
+    ("US_SPX", "标普500"), ("DGS2", "美债2Y"), ("DGS10", "美债10Y"),
+    ("US_2Y10Y_SPREAD", "2Y10Y利差"), ("DFII10", "实际利率"), ("T10YIE", "盈亏平衡"),
+    ("VIX", "VIX"), ("HY_OAS", "高收益利差"), ("WTI", "WTI原油"),
+    ("USDCNY", "美元/人民币"), ("CN_GOV_YIELD_10Y", "中债10Y"),
+]
+_CORR_LOOKBACK = 504    # ~2y of trading days
+_CORR_MIN_OVERLAP = 60  # below this the pair reads as "insufficient data"
+
+
+def _correlation(cache: _SeriesCache) -> CorrMatrix | None:
+    changes: dict[str, dict[date, float]] = {}
+    labels: dict[str, str] = {}
+    for code, label in _CORR_CODES:
+        m = _level_map(cache, code)
+        if len(m) < _CORR_MIN_OVERLAP + 1:
+            continue
+        keys = sorted(m)[-(_CORR_LOOKBACK + 1):]
+        chg: dict[date, float] = {}
+        for prev, cur in zip(keys, keys[1:]):
+            if m[prev]:
+                chg[cur] = m[cur] / m[prev] - 1.0
+        changes[code] = chg
+        labels[code] = label
+
+    codes = [c for c, _ in _CORR_CODES if c in changes]
+    if len(codes) < 4:
+        return None
+
+    matrix: list[list[float | None]] = []
+    for a in codes:
+        row: list[float | None] = []
+        for b in codes:
+            if a == b:
+                row.append(1.0)
+                continue
+            common = sorted(changes[a].keys() & changes[b].keys())
+            if len(common) < _CORR_MIN_OVERLAP:
+                row.append(None)
+                continue
+            r = _pearson([changes[a][k] for k in common],
+                         [changes[b][k] for k in common])
+            row.append(round(r, 2) if r is not None else None)
+        matrix.append(row)
+
+    return CorrMatrix(
+        codes=codes,
+        labels=[labels[c] for c in codes],
+        window=f"近 2 年日变动百分比的 Pearson 相关（重叠 ≥{_CORR_MIN_OVERLAP} 日）",
+        matrix=matrix,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Recession / risk scorecard
+# ---------------------------------------------------------------------------
+
+def _scorecard(cache: _SeriesCache) -> Scorecard | None:
+    rules: list[ScorecardRule] = []
+
+    def v(code: str) -> list[float]:
+        return cache.values(code)
+
+    s2 = v("US_2Y10Y_SPREAD")
+    if s2:
+        rules.append(ScorecardRule(
+            id="curve_2s10s", label="2Y-10Y 曲线倒挂", current=f"{s2[-1]:+.2f}pp",
+            detail="倒挂领先美国衰退 6–18 个月",
+            triggered=s2[-1] < 0, severity="critical",
+        ))
+
+    s3 = v("US_10Y_3M_SPREAD")
+    if s3:
+        rules.append(ScorecardRule(
+            id="curve_3m10y", label="3M-10Y 曲线倒挂", current=f"{s3[-1]:+.2f}pp",
+            detail="美联储更关注的口径；与 2Y10Y 共振时信号更强",
+            triggered=s3[-1] < 0, severity="warn",
+        ))
+
+    hy = v("HY_OAS")
+    if len(hy) > 120:
+        p = stats.percentile_rank(hy[-1300:])
+        rules.append(ScorecardRule(
+            id="credit_oas", label="高收益债利差高位",
+            current=f"{hy[-1]:.0f}pp（{p * 100:.0f}%分位）" if p is not None else f"{hy[-1]:.0f}pp",
+            detail="信用利差走阔领先股票定价衰退风险",
+            triggered=(p or 0) > 0.8, severity="warn",
+        ))
+
+    spx = v("US_SPX")
+    gap = stats.sma_gap_pct(spx, 200) if len(spx) > 210 else None
+    if gap is not None:
+        rules.append(ScorecardRule(
+            id="spx_200dma", label="标普500 跌破 200 日均线", current=f"{gap:+.1f}%",
+            detail="中长期趋势转弱的经典确认",
+            triggered=gap < 0, severity="warn",
+        ))
+
+    pmi = v("CN_PMI_MANUFACTURING")
+    if pmi:
+        rules.append(ScorecardRule(
+            id="cn_pmi", label="中国制造业 PMI 收缩", current=f"{pmi[-1]:.1f}",
+            detail="50 以下为收缩区间，映射全球需求",
+            triggered=pmi[-1] < 50, severity="warn",
+        ))
+
+    vix = v("VIX")
+    if len(vix) > 120:
+        p = stats.percentile_rank(vix[-1300:])
+        rules.append(ScorecardRule(
+            id="vix_high", label="VIX 处于历史高位",
+            current=f"{vix[-1]:.1f}（{p * 100:.0f}%分位）" if p is not None else f"{vix[-1]:.1f}",
+            detail="恐慌情绪主导，警惕跨资产去杠杆",
+            triggered=(p or 0) > 0.8, severity="warn",
+        ))
+
+    yoy = stats.yoy_from_index(v("CPILFESL"))
+    if yoy is not None:
+        rules.append(ScorecardRule(
+            id="core_cpi", label="美国核心 CPI > 3%", current=f"{yoy:.1f}%",
+            detail="通胀粘性迫使政策保持限制性",
+            triggered=yoy > 3.0, severity="warn",
+        ))
+
+    dates, cols = _aligned(cache, "CN_GOV_YIELD_10Y", "DGS10")
+    if dates:
+        sp = cols["CN_GOV_YIELD_10Y"][-1] - cols["DGS10"][-1]
+        rules.append(ScorecardRule(
+            id="cn_us_spread", label="中美 10Y 利差深度倒挂", current=f"{sp:+.2f}pp",
+            detail="倒挂加深人民币贬值与资本流出压力",
+            triggered=sp < -1.5, severity="warn",
+        ))
+
+    if not rules:
+        return None
+    red = sum(1 for r in rules if r.triggered)
+    level = "高" if red >= 4 else ("中" if red >= 2 else "低")
+    headline = {
+        "高": "多重衰退信号共振，宏观环境明显承压，宜防御为主。",
+        "中": "部分预警触发，宏观面处于再定价阶段，控制组合对单一情景的暴露。",
+        "低": "经典衰退规则大多安静，宏观环境对风险资产中性。",
+    }[level]
+    return Scorecard(red=red, total=len(rules), level=level, headline=headline, rules=rules)
+
+
+# ---------------------------------------------------------------------------
+# Cross-asset ratios
+# ---------------------------------------------------------------------------
+
+def _ratio_note(hi: str, lo: str, pct: float | None) -> str | None:
+    if pct is None:
+        return None
+    if pct >= 0.8:
+        return hi
+    if pct <= 0.2:
+        return lo
+    return "处于近 5 年中位区间"
+
+
+def _ratios(cache: _SeriesCache) -> list[RatioRow]:
+    out: list[RatioRow] = []
+
+    def month_ratio(a: str, b: str, rid: str, label: str, unit: str, hi: str, lo: str,
+                    diff: bool = False) -> None:
+        ma, mb = _month_map(cache, a), _month_map(cache, b)
+        keys = sorted(set(ma) & set(mb))[-60:]  # ~5y of months
+        if len(keys) < 12:
+            return
+        try:
+            series = [(ma[k] - mb[k]) if diff else (ma[k] / mb[k]) for k in keys]
+        except ZeroDivisionError:
+            return
+        if not series or series[-1] in (float("inf"), float("-inf")):
+            return
+        pct = stats.percentile_rank(series)
+        out.append(RatioRow(
+            id=rid, label=label, latest=round(series[-1], 4), unit=unit,
+            percentile_5y=round(pct * 100, 1) if pct is not None else None,
+            note=_ratio_note(hi, lo, pct),
+        ))
+
+    month_ratio(
+        "IMF_COPPER", "IMF_GOLD", "copper_gold", "铜金比", "",
+        "铜相对黄金走强：工业需求预期改善、风险偏好回升",
+        "铜相对黄金偏弱：避险情绪或工业需求疲软主导",
+    )
+    month_ratio(
+        "WTI", "IMF_GOLD", "oil_gold", "油金比", "",
+        "能源相对黄金走强：增长与通胀预期上行",
+        "能源相对黄金偏弱：需求疲软或避险主导",
+    )
+    month_ratio(
+        "DGS10", "DE_10Y", "us_de_10y", "美德 10Y 利差", "pp",
+        "利差走阔利多美元、利空欧元区风险资产",
+        "利差收敛支撑欧元",
+        diff=True,
+    )
+
+    # 中美 10Y 利差 uses the richer daily alignment
+    dates, cols = _aligned(cache, "CN_GOV_YIELD_10Y", "DGS10")
+    if len(dates) >= 120:
+        series = [a - b for a, b in zip(cols["CN_GOV_YIELD_10Y"], cols["DGS10"])][-1300:]
+        pct = stats.percentile_rank(series)
+        out.append(RatioRow(
+            id="cn_us_10y", label="中美 10Y 利差", latest=round(series[-1], 2), unit="pp",
+            percentile_5y=round(pct * 100, 1) if pct is not None else None,
+            note=_ratio_note(
+                "利差处于高位：资本流入压力小、货币宽松空间大",
+                "利差处于低位（倒挂深）：人民币承压、制约国内宽松",
+                pct,
+            ),
+        ))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Narrative (v2: per-domain analyst paragraphs)
+# ---------------------------------------------------------------------------
+
 def _narrative(cache: _SeriesCache, movers_up: list[Mover], movers_down: list[Mover],
-               signals: list[Signal]) -> list[str]:
-    """Template-based 中文简报 — analyst-style prose assembled from the numbers."""
-    paras: list[str] = []
+               signals: list[Signal], scorecard: Scorecard | None) -> list[str]:
+    """Template-based 中文简报 — per-domain analyst prose from the numbers."""
 
     def _moved(m: Mover) -> str:
         pct = f"{m.pct_5d:+.1f}%" if m.pct_5d is not None else (
@@ -428,6 +800,10 @@ def _narrative(cache: _SeriesCache, movers_up: list[Mover], movers_down: list[Mo
         )
         return f"{m.label}（5日 {pct}）"
 
+    def v(code: str) -> list[float]:
+        return cache.values(code)
+
+    paras: list[str] = []
     up = "、".join(_moved(m) for m in movers_up[:3])
     down = "、".join(_moved(m) for m in movers_down[:3])
     focus = []
@@ -436,24 +812,105 @@ def _narrative(cache: _SeriesCache, movers_up: list[Mover], movers_down: list[Mo
     if down:
         focus.append(f"领跌：{down}")
     paras.append(
-        f"市场焦点：{'；'.join(focus)}。变动幅度均以标准差标准化，可直接跨资产比较。"
-        if focus else "市场焦点：近期各关键序列变动有限，处于均衡状态。"
+        f"【市场焦点】{'；'.join(focus)}。变动幅度以标准差标准化，可跨资产比较。"
+        if focus else "【市场焦点】近期各关键序列变动有限，市场处于均衡状态。"
     )
 
-    heads = [s.title for s in signals if s.severity in ("critical", "warn")]
-    if heads:
-        paras.append("需要留意的信号：" + "；".join(heads[:5]) + "。")
+    # 【利率与曲线】
+    bits: list[str] = []
+    s2 = v("US_2Y10Y_SPREAD")
+    if len(s2) > 60:
+        inv_days = sum(1 for x in s2[-252:] if x < 0)
+        tail = f"，近一年 {inv_days} 个交易日倒挂" if inv_days else ""
+        bits.append(f"2Y-10Y 利差 {s2[-1]:+.2f}pp{tail}")
+    dfii = v("DFII10") or v("US_10Y_REAL")
+    if dfii:
+        stance = "，处于限制性水平" if dfii[-1] > 2 else ("，实际融资成本为负" if dfii[-1] < 0 else "")
+        bits.append(f"10Y 实际利率 {dfii[-1]:.2f}%{stance}")
+    if bits:
+        paras.append("【利率与曲线】" + "；".join(bits) + "。")
 
+    # 【通胀】
+    bits = []
+    yoy = stats.yoy_from_index(v("CPILFESL"))
+    if yoy is not None:
+        bits.append(f"美国核心CPI同比 {yoy:.1f}%{'，高于目标' if yoy > 2.5 else '，向目标回落'}")
+    be = v("T10YIE")
+    if be:
+        bits.append(f"10年盈亏平衡通胀 {be[-1]:.1f}%")
+    cn_cpi, cn_ppi = v("CN_CPI_YOY"), v("CN_PPI_YOY")
+    if cn_cpi:
+        bits.append(f"中国CPI {cn_cpi[-1]:.1f}%")
+    if cn_ppi:
+        bits.append(f"PPI {cn_ppi[-1]:.1f}%")
+    if bits:
+        paras.append("【通胀】" + "；".join(bits) + "。")
+
+    # 【中国】
+    bits = []
+    pmi = v("CN_PMI_MANUFACTURING")
+    if pmi:
+        drift = stats.slope(pmi, 6)
+        arrow = "回升" if (drift or 0) > 0 else "回落"
+        bits.append(f"制造业PMI {pmi[-1]:.1f}（{'扩张' if pmi[-1] >= 50 else '收缩'}，近月{arrow}）")
+    m2 = v("CN_M2_YOY")
+    if m2:
+        bits.append(f"M2同比 {m2[-1]:.1f}%")
+    sh = v("CN_SHIBOR_1M")
+    if len(sh) > 252:
+        med = stats.mean(sh[-252:])
+        if med:
+            bits.append(f"SHIBOR 1M {sh[-1]:.2f}%（较一年均值偏离 {(sh[-1] - med) / med * 100:+.0f}%）")
+    if bits:
+        paras.append("【中国】" + "；".join(bits) + "。")
+
+    # 【风险情绪】
+    bits = []
+    vix = v("VIX")
+    if vix:
+        p = stats.percentile_rank(vix[-2600:])
+        tail = f"（历史 {p * 100:.0f}% 分位）" if p is not None else ""
+        bits.append(f"VIX {vix[-1]:.1f}{tail}")
+    hy = v("HY_OAS")
+    if hy:
+        bits.append(f"高收益利差 {hy[-1]:.0f}pp")
+    spx = v("US_SPX")
+    gap = stats.sma_gap_pct(spx, 200) if len(spx) > 210 else None
+    if gap is not None:
+        bits.append(f"标普500较200日线 {gap:+.1f}%")
+    if bits:
+        paras.append("【风险情绪】" + "；".join(bits) + "。")
+
+    # 【商品与汇率】
+    bits = []
+    wti = v("WTI") or v("BRENT")
+    if wti:
+        bits.append(f"WTI {wti[-1]:.0f}美元/桶")
+    gold = v("IMF_GOLD")
+    if gold:
+        bits.append(f"黄金 {gold[-1]:.0f}美元/盎司")
+    cny = v("USDCNY")
+    if cny:
+        bits.append(f"美元/人民币 {cny[-1]:.2f}")
+    if bits:
+        paras.append("【商品与汇率】" + "；".join(bits) + "。")
+
+    # 【综合判断】
     n_critical = sum(1 for s in signals if s.severity == "critical")
     n_warn = sum(1 for s in signals if s.severity == "warn")
-    if n_critical:
-        paras.append("综合判断：出现危险级信号（见信号面板），风险资产波动可能加剧，宜控制仓位并预留对冲。")
-    elif n_warn >= 3:
-        paras.append("综合判断：多重预警并存，宏观面处于再定价阶段，建议降低组合对单一情景的暴露。")
-    elif n_warn > 0:
-        paras.append("综合判断：个别领域存在扰动，但整体宏观环境对风险资产中性。")
+    if scorecard:
+        paras.append(
+            f"【综合判断】衰退记分卡 {scorecard.red}/{scorecard.total} 项触发"
+            f"（风险等级：{scorecard.level}），另有危险级信号 {n_critical} 个、预警级 {n_warn} 个。"
+            f"{scorecard.headline}"
+        )
+    elif n_critical or n_warn:
+        paras.append(
+            f"【综合判断】记分卡数据不足；当前危险级信号 {n_critical} 个、预警级 {n_warn} 个，"
+            "详见信号面板。"
+        )
     else:
-        paras.append("综合判断：收益率曲线、通胀动能与风险偏好未见明显失衡，宏观环境对风险资产中性偏友好。")
+        paras.append("【综合判断】收益率曲线、通胀动能与风险偏好未见明显失衡，宏观环境对风险资产中性偏友好。")
     return paras
 
 
@@ -471,7 +928,8 @@ def build_insights(session: Session) -> InsightsPayload:
     movers_up, movers_down = _movers(cache)
     thermo = _thermometer(cache)
     signals = _signals(cache)
-    narrative = _narrative(cache, movers_up, movers_down, signals)
+    scorecard = _scorecard(cache)
+    narrative = _narrative(cache, movers_up, movers_down, signals, scorecard)
     return InsightsPayload(
         as_of=datetime.now(UTC),
         narrative=narrative,
@@ -479,5 +937,9 @@ def build_insights(session: Session) -> InsightsPayload:
         movers_down=movers_down,
         thermometer=thermo,
         signals=signals,
+        charts=_charts(cache),
+        correlation=_correlation(cache),
+        scorecard=scorecard,
+        ratios=_ratios(cache),
         data_notes=_data_notes(cache),
     )
