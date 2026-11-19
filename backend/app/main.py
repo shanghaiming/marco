@@ -12,6 +12,7 @@ from app.api import analytics as analytics_router
 from app.api import auth as auth_router
 from app.api import dashboards as dashboards_router
 from app.api import indicators as indicators_router
+from app.api import insights as insights_router
 from app.api import reports as reports_router
 from app.api import sources as sources_router
 from app.config import get_settings
@@ -180,6 +181,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_router.router)
     app.include_router(indicators_router.router)
+    app.include_router(insights_router.router)
     app.include_router(sources_router.router)
     app.include_router(dashboards_router.router)
     app.include_router(analytics_router.router)
