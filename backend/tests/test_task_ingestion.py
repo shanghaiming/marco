@@ -91,6 +91,33 @@ def test_sync_series_upserts_observations(memory_db):
         assert s.query(TimeSeries).count() == 2
 
 
+def test_sync_series_batch_internal_duplicates(memory_db):
+    """A single fetch may contain the same timestamp twice (e.g. akshare's RRR
+    table has two announcements keyed on the same 公布时间). The batch must be
+    deduped against itself too, not just against existing rows — otherwise the
+    whole flush blows up on the UNIQUE constraint and kills the task."""
+    with Session(memory_db) as s:
+        src = DataSource(code="yahoo", name="Yahoo", connector="y")
+        s.add(src)
+        s.commit()
+        ind = Indicator(code="RRR", name="RRR", source_id=src.id, frequency="I")
+        s.add(ind)
+        s.commit()
+        sm = SeriesMetadata(indicator_id=ind.id, source_series_id="RRR", frequency="I")
+        s.add(sm)
+        s.commit()
+
+        obs_list = [
+            Observation("RRR", datetime(2024, 1, 1, tzinfo=UTC), Decimal("9.5")),
+            Observation("RRR", datetime(2024, 1, 1, tzinfo=UTC), Decimal("9.5")),  # dup
+            Observation("RRR", datetime(2024, 6, 1, tzinfo=UTC), Decimal("9.25")),
+        ]
+        n = sync_series(s, sm, obs_list)
+        s.commit()
+        assert n == 2
+        assert s.query(TimeSeries).count() == 2
+
+
 def test_sync_source_logs_success(memory_db, monkeypatch):
     with Session(memory_db) as s:
         src = DataSource(code="akshare", name="AKShare", connector="x")

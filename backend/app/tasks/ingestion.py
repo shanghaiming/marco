@@ -107,10 +107,15 @@ def sync_series(session: Session, series_meta: SeriesMetadata, obs_list: list[Ob
                 )
             ).all()
         )
+        # Track seen keys across the batch too — a single fetch can carry the
+        # same timestamp twice (e.g. akshare's RRR table), and executemany on
+        # the full batch would violate the UNIQUE constraint.
+        seen = set(existing_keys)
         for r in rows:
             key = (r["series_id"], r["timestamp"])
-            if key in existing_keys:
+            if key in seen:
                 continue
+            seen.add(key)
             session.add(TimeSeries(**r))
             inserted += 1
         session.flush()
