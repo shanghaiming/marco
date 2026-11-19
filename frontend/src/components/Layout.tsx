@@ -4,6 +4,7 @@ import { cn } from "../lib/cn";
 
 const navItems = [
   { to: "/", label: "总览", end: true },
+  { to: "/thinktank", label: "智库", end: false },
   { to: "/markets", label: "市场", end: false },
   { to: "/indicators", label: "指标", end: false },
   { to: "/dashboards", label: "看板", end: false },

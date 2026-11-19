@@ -189,3 +189,63 @@ export interface ReportSendResult {
   alerts_unacked: number;
   movers: number;
 }
+
+// ---------------------------------------------------------------------------
+// Think-tank insights
+// ---------------------------------------------------------------------------
+
+export interface Mover {
+  code: string;
+  label: string;
+  latest: number;
+  chg_1d: number | null;
+  chg_5d: number | null;
+  chg_20d: number | null;
+  pct_5d: number | null;
+  sigma_5d: number | null;
+  spark: number[];
+}
+
+export interface ThermometerRow {
+  code: string;
+  label: string;
+  group: string;
+  latest: number;
+  unit: string;
+  percentile: number | null;
+  lo: number | null;
+  hi: number | null;
+  stale_days: number | null;
+}
+
+export interface Signal {
+  id: string;
+  severity: "critical" | "warn" | "info";
+  title: string;
+  detail: string;
+  refs: string[];
+}
+
+export interface InsightsPayload {
+  as_of: string;
+  narrative: string[];
+  movers_up: Mover[];
+  movers_down: Mover[];
+  thermometer: ThermometerRow[];
+  signals: Signal[];
+  data_notes: string[];
+}
+
+export interface IndicatorCard {
+  code: string;
+  name: string;
+  category: string | null;
+  country: string | null;
+  frequency: string;
+  unit: string | null;
+  last_observed: string | null;
+  latest_value: number | null;
+  chg_1d: number | null;
+  chg_20d: number | null;
+  spark: number[];
+}

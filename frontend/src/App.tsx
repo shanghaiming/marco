@@ -8,6 +8,7 @@ import DashboardPage from "./pages/DashboardPage";
 import DashboardDetailPage from "./pages/DashboardDetailPage";
 import DashboardsPage from "./pages/DashboardsPage";
 import MarketsDashboardPage from "./pages/MarketsDashboardPage";
+import ThinkTankPage from "./pages/ThinkTankPage";
 import IndicatorsPage from "./pages/IndicatorsPage";
 import IndicatorDetailPage from "./pages/IndicatorDetailPage";
 import AlertsPage from "./pages/AlertsPage";
@@ -41,6 +42,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="thinktank" element={<ThinkTankPage />} />
         <Route path="markets" element={<MarketsDashboardPage />} />
         <Route path="indicators" element={<IndicatorsPage />} />
         <Route path="indicators/:code" element={<IndicatorDetailPage />} />

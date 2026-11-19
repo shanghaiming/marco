@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
   AlertEventOut,
+  IndicatorCard,
+  InsightsPayload,
   AlertOperator,
   AlertRuleOut,
   CorrelationResponse,
@@ -397,6 +399,42 @@ export function useSendReport() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["report-status"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Think-tank insights & indicator cards
+// ---------------------------------------------------------------------------
+
+export function useInsights() {
+  return useQuery<InsightsPayload>({
+    queryKey: ["insights"],
+    queryFn: async () => {
+      const { data } = await api.get<InsightsPayload>("/insights");
+      return data;
+    },
+  });
+}
+
+export function useIndicatorCards(
+  params: {
+    category?: string;
+    country?: string;
+    source_id?: number;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  },
+  options?: { enabled?: boolean }
+) {
+  return useQuery<{ items: IndicatorCard[]; total: number }>({
+    queryKey: ["indicator-cards", params],
+    enabled: options?.enabled ?? true,
+    queryFn: async () => {
+      const resp = await api.get<IndicatorCard[]>("/indicators/cards", { params });
+      const total = Number(resp.headers["x-total-count"] ?? resp.data.length);
+      return { items: resp.data, total };
     },
   });
 }

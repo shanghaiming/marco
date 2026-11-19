@@ -1,11 +1,25 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
-import { useIndicators, useSources } from "../lib/hooks";
+import MiniSpark from "../components/MiniSpark";
+import { useIndicatorCards, useSources } from "../lib/hooks";
 import { fmtDate } from "../lib/format";
 import { cn } from "../lib/cn";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 48;
+
+function fmtVal(v: number | null): string {
+  if (v === null || v === undefined || !isFinite(v)) return "—";
+  return v.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function fmtDelta(v: number | null): string {
+  if (v === null || v === undefined || !isFinite(v)) return "";
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
+}
 
 export default function IndicatorsPage() {
   const [q, setQ] = useState("");
@@ -23,8 +37,8 @@ export default function IndicatorsPage() {
     offset: 0,
   };
 
-  const { data, isLoading } = useIndicators(params);
-  const indicators = data?.items ?? [];
+  const { data, isLoading } = useIndicatorCards(params);
+  const cards = data?.items ?? [];
   const total = data?.total ?? 0;
   const { data: sources } = useSources();
 
@@ -38,14 +52,14 @@ export default function IndicatorsPage() {
 
   const categories = useMemo(() => {
     const s = new Set<string>();
-    indicators.forEach((i) => i.category && s.add(i.category));
+    cards.forEach((c) => c.category && s.add(c.category));
     return [...s].sort();
-  }, [indicators]);
+  }, [cards]);
   const countries = useMemo(() => {
     const s = new Set<string>();
-    indicators.forEach((i) => i.country && s.add(i.country));
+    cards.forEach((c) => c.country && s.add(c.country));
     return [...s].sort();
-  }, [indicators]);
+  }, [cards]);
 
   function resetPaging() {
     setVisibleCount(PAGE_SIZE);
@@ -53,10 +67,7 @@ export default function IndicatorsPage() {
 
   return (
     <>
-      <PageHeader
-        title="指标"
-        subtitle="浏览已入库的宏观指标目录。"
-      />
+      <PageHeader title="指标" subtitle="全部指标一览，图表直接可见，点击卡片查看完整历史。" />
       <div className="px-8 py-6 space-y-4">
         <div className="card p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
           <input
@@ -117,7 +128,7 @@ export default function IndicatorsPage() {
 
         <div className="flex items-center justify-between text-xs text-muted px-1">
           <div>
-            显示 <span className="text-text font-mono">{indicators.length}</span> /{" "}
+            显示 <span className="text-text font-mono">{cards.length}</span> /{" "}
             <span className="text-text font-mono">{total}</span> 个指标
           </div>
           {(q || category || country || sourceId) && (
@@ -136,86 +147,81 @@ export default function IndicatorsPage() {
           )}
         </div>
 
-        <div className="card overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-bg/60 text-xs uppercase tracking-wider text-muted">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">代码</th>
-                <th className="text-left px-4 py-3 font-medium">名称</th>
-                <th className="text-left px-4 py-3 font-medium">国家/地区</th>
-                <th className="text-left px-4 py-3 font-medium">类别</th>
-                <th className="text-left px-4 py-3 font-medium">来源</th>
-                <th className="text-left px-4 py-3 font-medium">频率</th>
-                <th className="text-left px-4 py-3 font-medium">最新观测</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted">
-                    加载中…
-                  </td>
-                </tr>
-              )}
-              {!isLoading && indicators.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted">
-                    没有匹配的指标。可前往{" "}
-                    <Link to="/sources" className="text-accent hover:underline">
-                      数据源
-                    </Link>
-                    页面触发同步。
-                  </td>
-                </tr>
-              )}
-              {indicators.map((i) => (
-                <tr
-                  key={i.code}
-                  className={cn(
-                    "border-t border-border hover:bg-bg/40 transition-colors"
-                  )}
-                >
-                  <td className="px-4 py-3">
-                    <Link
-                      to={`/indicators/${i.code}`}
-                      className="font-mono text-accent hover:underline"
-                    >
-                      {i.code}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link to={`/indicators/${i.code}`} className="text-text hover:text-accent">
-                      {i.name}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="badge bg-bg text-muted">
-                      {i.country ?? "—"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-muted">{i.category ?? "—"}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">
-                    {i.source_id ? (sourceCodeById[i.source_id] ?? `#${i.source_id}`) : "—"}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">{i.frequency}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">
-                    {fmtDate(i.last_observed)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {indicators.length < total && (
-            <div className="border-t border-border px-4 py-3 text-center">
-              <button
-                className="btn-ghost text-xs"
-                onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+        {isLoading && (
+          <div className="card px-4 py-16 text-center text-muted">加载中…</div>
+        )}
+
+        {!isLoading && cards.length === 0 && (
+          <div className="card px-4 py-16 text-center text-muted">
+            没有匹配的指标。可前往{" "}
+            <Link to="/sources" className="text-accent hover:underline">
+              数据源
+            </Link>
+            页面触发同步。
+          </div>
+        )}
+
+        <div
+          className="grid gap-3"
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}
+        >
+          {cards.map((c) => {
+            const up = (c.chg_20d ?? 0) >= 0;
+            const color = c.chg_20d === null ? "#3f4a5a" : up ? "#f87171" : "#5eead4";
+            return (
+              <Link
+                key={c.code}
+                to={`/indicators/${c.code}`}
+                className="card p-4 flex flex-col gap-2 hover:border-accent/40 transition-colors"
               >
-                加载更多（还剩 {total - indicators.length} 个）
-              </button>
-            </div>
-          )}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-text truncate" title={c.name}>
+                      {c.name}
+                    </div>
+                    <div className="font-mono text-[10px] text-muted mt-0.5 truncate">
+                      {c.code}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono text-sm text-text">
+                      {fmtVal(c.latest_value)}
+                    </div>
+                    {c.chg_20d !== null && (
+                      <div
+                        className="font-mono text-[10px]"
+                        style={{ color }}
+                        title="近20个观测变动"
+                      >
+                        {fmtDelta(c.chg_20d)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <MiniSpark values={c.spark} color={color} height={40} />
+                <div className="flex items-center justify-between text-[10px] text-muted">
+                  <span className="truncate">
+                    {[c.country, c.category, c.unit].filter(Boolean).join(" · ")}
+                  </span>
+                  <span className="font-mono shrink-0">
+                    {fmtDate(c.last_observed)}
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
         </div>
+
+        {cards.length < total && (
+          <div className="card px-4 py-3 text-center">
+            <button
+              className="btn-ghost text-xs"
+              onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+            >
+              加载更多（还剩 {total - cards.length} 个）
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

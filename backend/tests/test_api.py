@@ -1,5 +1,5 @@
 """Integration tests for API endpoints."""
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -428,3 +428,119 @@ def test_sources_list_has_cache_control(client):
     resp = client.get("/api/sources", headers=h)
     assert resp.status_code == 200
     assert resp.headers["Cache-Control"].startswith("private")
+
+
+def test_indicator_cards_enriched_summary(client):
+    """Card grid endpoint returns spark + deltas alongside metadata."""
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="CARD_TEST",
+            name="Card View",
+            source_id=src.id,
+            frequency="D",
+            category="test",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+        sm = SeriesMetadata(
+            indicator_id=ind.id, source_series_id="CARD", frequency="D", units="x"
+        )
+        s.add(sm)
+        s.commit()
+        base = datetime(2026, 10, 1, tzinfo=UTC)
+        # 30 ascending daily values ending at 129 → chg_1d=1, spark capped at 90
+        for i in range(30):
+            s.add(
+                TimeSeries(
+                    series_id=sm.id,
+                    timestamp=base + timedelta(days=i),
+                    value=Decimal(str(100 + i)),
+                )
+            )
+        s.commit()
+
+    resp = client.get("/api/indicators/cards", headers=h)
+    assert resp.status_code == 200
+    assert resp.headers["X-Total-Count"] >= "1"
+    card = next(c for c in resp.json() if c["code"] == "CARD_TEST")
+    assert card["latest_value"] == 129.0
+    assert card["chg_1d"] == 1.0
+    assert card["chg_20d"] == 20.0
+    assert len(card["spark"]) == 30
+    assert card["spark"][0] == 100.0
+
+
+def test_indicator_cards_filter_and_no_series(client):
+    """Filters apply, and an indicator without observations yields an empty card."""
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        s.add(
+            Indicator(
+                code="EMPTY_CARD",
+                name="No Data Card",
+                source_id=src.id,
+                frequency="D",
+                category="empty",
+                country="US",
+            )
+        )
+        s.commit()
+
+    resp = client.get(
+        "/api/indicators/cards", headers=h, params={"category": "empty"}
+    )
+    assert resp.status_code == 200
+    cards = resp.json()
+    assert len(cards) == 1
+    assert cards[0]["code"] == "EMPTY_CARD"
+    assert cards[0]["latest_value"] is None
+    assert cards[0]["spark"] == []
+
+
+def test_indicator_cards_spark_is_time_ordered(client):
+    """Spark values must follow timestamp order even when the series zigzags
+    (a value-ordered fetch would silently scramble the line)."""
+    h = _auth_header(client)
+    from app.models import DataSource
+
+    with _open_session() as s:
+        src = s.query(DataSource).filter_by(code="fred").first()
+        ind = Indicator(
+            code="ZIGZAG",
+            name="Zigzag Card",
+            source_id=src.id,
+            frequency="D",
+            category="test",
+            country="US",
+        )
+        s.add(ind)
+        s.commit()
+        sm = SeriesMetadata(
+            indicator_id=ind.id, source_series_id="ZIG", frequency="D", units="x"
+        )
+        s.add(sm)
+        s.commit()
+        base = datetime(2026, 10, 1, tzinfo=UTC)
+        for i, v in enumerate([90.0, 10.0, 80.0, 20.0, 70.0, 30.0, 60.0]):
+            s.add(
+                TimeSeries(
+                    series_id=sm.id,
+                    timestamp=base + timedelta(days=i),
+                    value=Decimal(str(v)),
+                )
+            )
+        s.commit()
+
+    resp = client.get("/api/indicators/cards", headers=h, params={"q": "ZIGZAG"})
+    assert resp.status_code == 200
+    card = resp.json()[0]
+    assert card["spark"] == [90.0, 10.0, 80.0, 20.0, 70.0, 30.0, 60.0]
+    assert card["latest_value"] == 60.0

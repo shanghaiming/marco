@@ -36,3 +36,19 @@ class ObservationPoint(BaseModel):
 class IndicatorSeries(BaseModel):
     indicator: IndicatorSummary
     observations: list[ObservationPoint] = Field(default_factory=list)
+
+
+class IndicatorCard(BaseModel):
+    """Indicator + inline-chart payload for the card-grid browse view."""
+
+    code: str
+    name: str
+    category: str | None = None
+    country: str | None = None
+    frequency: str
+    unit: str | None = None
+    last_observed: date | None = None
+    latest_value: float | None = None
+    chg_1d: float | None = None
+    chg_20d: float | None = None
+    spark: list[float] = Field(default_factory=list)
