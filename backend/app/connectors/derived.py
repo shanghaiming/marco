@@ -141,6 +141,16 @@ def _earnings_yield(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[dat
     return [(d, a * 1000 / b * 100) for d, a, b in rows if b]
 
 
+def _ratio_pct(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a/b ×100（同单位）→ 占比 %。"""
+    return [(d, a / b * 100) for d, a, b in rows if b]
+
+
+def _fed_deficit(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=联邦支出(B$ SAAR, Q), b=联邦收入(B$ SAAR, Q) → 赤字 b−a = B$ SAAR。"""
+    return [(d, b - a) for d, a, b in rows]
+
+
 # ---------------------------------------------------------------------------
 # Catalog — each entry is a derived indicator with a compute fn
 # ---------------------------------------------------------------------------
@@ -295,6 +305,26 @@ _CATALOG = [
         "US",
         description="CORP_PROFITS/CORP_EQUITY_MV。与 10Y 国债之差即股权风险溢价代理。",
     ),
+    IndicatorDef(
+        "INTEREST_BURDEN",
+        "INTEREST_BURDEN",
+        "联邦利息负担（利息支出/GDP）",
+        "Q",
+        "%",
+        "fiscal",
+        "US",
+        description="FED_INTEREST_PAYMENTS/GDP。财政螺旋：利息增速持续快于经济→挤出与再融资风险。",
+    ),
+    IndicatorDef(
+        "FED_DEFICIT",
+        "FED_DEFICIT",
+        "联邦赤字（支出−收入）",
+        "Q",
+        "B$",
+        "fiscal",
+        "US",
+        description="FGEXPND−FGRECPT（SAAR，十亿美元）。逆周期赤字扩张=自动稳定器启动。",
+    ),
 ]
 
 
@@ -374,6 +404,16 @@ _SPECS: dict[str, dict] = {
         "inputs": ("CORP_PROFITS", "CORP_EQUITY_MV"),
         "join": "month",
         "fn": _earnings_yield,
+    },
+    "INTEREST_BURDEN": {
+        "inputs": ("US_INT_EXPENSE", "GDP"),
+        "join": "month",
+        "fn": _ratio_pct,
+    },
+    "FED_DEFICIT": {
+        "inputs": ("FED_OUTLAYS_M", "FED_RECEIPTS_M"),
+        "join": "date",
+        "fn": _fed_deficit,
     },
 }
 

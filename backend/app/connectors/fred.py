@@ -207,6 +207,15 @@ _CATALOG: list[IndicatorDef] = [
                  description="实际收入决定消费的可持续性。"),
     IndicatorDef("MNFCTRIRSA", "INV_SALES_RATIO", "制造业库存/销售比", "M", "ratio", "activity", "US",
                  description="库存周期相位：比值触底回升=主动去库存→衰退前夜。"),
+    # --- v5：财政脉冲 / 资本品消费（房价/订单/利息支出已由旧目录覆盖） ---
+    IndicatorDef("W006RC1Q027SBEA", "FED_RECEIPTS", "联邦政府总收入", "Q", "B$", "fiscal", "US",
+                 description="税收是经济的最诚实现金流记录——衰退前率先转负。"),
+    IndicatorDef("FGEXPND", "FED_OUTLAYS_M", "联邦政府总支出", "Q", "B$", "fiscal", "US",
+                 description="月频联邦支出（SAAR）。与收入之差=赤字脉冲分子。"),
+    IndicatorDef("FGRECPT", "FED_RECEIPTS_M", "联邦政府总收入", "Q", "B$", "fiscal", "US",
+                 description="月频联邦收入（SAAR）。税基实时映像。"),
+    IndicatorDef("PCEDG", "DURABLES_PCE", "耐用品个人消费", "M", "B$", "consumer", "US",
+                 description="利率敏感型消费的分项——最先对加息熄火。"),
 ]
 
 
