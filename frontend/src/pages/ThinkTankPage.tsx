@@ -1408,6 +1408,9 @@ function CNActivationCard() {
   const baseM = obsToNums(useIndicatorSeries("CN_PBOC_BASE_MONEY", { limit: 30 }).data?.observations);
   const m2Lv = obsToNums(useIndicatorSeries("CN_M2_LEVEL", { limit: 30 }).data?.observations);
   const odcLv = obsToNums(useIndicatorSeries("CN_PBOC_ODC_CLAIMS", { limit: 30 }).data?.observations);
+  // v31：中美 10Y 利差（两日频序列末端对齐作差）
+  const us10 = obsToNums(useIndicatorSeries("US_YIELD_10Y", { limit: 260 }).data?.observations);
+  const cn10 = obsToNums(useIndicatorSeries("CN_YIELD_10Y", { limit: 260 }).data?.observations);
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1437,13 +1440,19 @@ function CNActivationCard() {
   }
   const multLast = multSeries.length ? multSeries[multSeries.length - 1] : null;
   const odc12 = odcLv.length >= 13 ? (odcLv[odcLv.length - 1] - odcLv[odcLv.length - 13]) / 1e4 : null;
+  const spreadSeries: number[] = [];
+  const nPair = Math.min(us10.length, cn10.length);
+  for (let i = 0; i < nPair; i++) {
+    spreadSeries.unshift(us10[us10.length - 1 - i] - cn10[cn10.length - 1 - i]);
+  }
+  const spreadLast = spreadSeries.length ? spreadSeries[spreadSeries.length - 1] : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1666,6 +1675,23 @@ function CNActivationCard() {
           note={`v30：对其他存款性公司债权（MLF/PSL/再贷款）12 月增量 >2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%（2002+，n=36/239）。诚实否定——「央行扩表≠宽松」：总资产同比 >5% 期上证 12 月中位反而 −0.6%（被动外汇流入期常伴紧缩），缩表期 +7.3%（n=21）。投放结构：外汇占款占比 83%（2014 峰）→ 42%，再贷款 6% → 44%，被动→主动体制已完成切换。`}
           color={odc12 !== null && odc12 > 2 ? "#5eead4" : odc12 !== null && odc12 < 0.5 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="中美 10Y 利差（US−CN）"
+          values={spreadSeries}
+          current={spreadLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+          status={
+            spreadLast === null
+              ? { label: "加载中", tone: "warn" }
+              : spreadLast > 2
+                ? { label: "极值正利差·人民币承压体制", tone: "warn" }
+                : spreadLast > 0
+                  ? { label: "正利差", tone: "ok" }
+                  : { label: "倒挂（中债高于美债）", tone: "warn" }
+          }
+          note={`v31：当前 ${spreadLast !== null ? spreadLast.toFixed(2) + "pp" : ""} = 2002 年以来 99% 分位极值。诚实否定——利差动量对人民币几乎无传导（3 月变化 vs USDCNY 3 月变化 Spearman 仅 +0.16，利率平价在中国失效：结汇盘/中间价管理主导）。但极值正利差（&gt;2pp）体制本身值得盯：该体制下人民币 12 月中位 −3.2% vs 中间区间 −0.0%（n=24，高度聚集 2024-25 属体制样本非独立观测）；同期上证 +12.4%（宽松伴生牛市）。`}
+          color={spreadLast !== null && spreadLast > 2 ? "#fbbf24" : spreadLast !== null && spreadLast < 0 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1685,7 +1711,11 @@ function CNActivationCard() {
         +9.2% 重新扩表中）、主动投放（MLF/PSL/再贷款）12 月 +2.9 万亿为强投放确认
         器（&gt;2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%）；诚实否定——「央行扩表
         ≠宽松」：扩表 &gt;5% 期上证 12 月中位反而 −0.6%，缩表期 +7.3%；外汇占款占比
-        83%（2014 峰）→ 42%、再贷款 44%，被动投放体制已完成切换。
+        83%（2014 峰）→ 42%、再贷款 44%，被动投放体制已完成切换。v31 中美利差：
+        US10Y−CN10Y +3.46pp = 2002 年以来 99% 分位极值正利差（美债远高于中债）；
+        诚实否定——利差动量对人民币几乎无传导（Spearman +0.16，利率平价失效，
+        结汇与中间价管理主导）；但极值体制本身值得盯：&gt;2pp 体制下人民币 12 月
+        中位 −3.2% vs 中间区间 −0.0%（n=24 聚集于 2024-25，体制样本定性）。
       </p>
     </div>
   );
@@ -1913,7 +1943,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v30 因子检验成果（30 族 · 29 条记分卡规则）
+        研究仪表盘 · v4–v31 因子检验成果（31 族 · 29 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
