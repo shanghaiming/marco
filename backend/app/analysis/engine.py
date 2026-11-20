@@ -791,6 +791,17 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=rw < 0, severity="warn",
         ))
 
+    # ---- v12 研究规则（检验 12.0 上游成本与预期） ----
+    mich_m = _month_map(cache, "MICH_INFL_1Y")
+    if mich_m:
+        cur_mich = mich_m[max(mich_m)]
+        rules.append(ScorecardRule(
+            id="infl_expectations", label="密歇根 1 年通胀预期 >4.5%",
+            current=f"{cur_mich:.1f}%",
+            detail="预期脱锚最强规则：此后 12 月 CPI 8.1% vs 2.7%、FF +0.6pp、衰退 53% vs 15%（1978+）",
+            triggered=cur_mich > 4.5, severity="critical",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
