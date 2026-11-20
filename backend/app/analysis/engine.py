@@ -706,6 +706,44 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=sp < -1.5, severity="warn",
         ))
 
+    # ---- v7/v8 研究规则（检验 7.0/8.0 长样本结论） ----
+    qs = v("QUALITY_SPREAD")
+    if qs:
+        rules.append(ScorecardRule(
+            id="quality_spread", label="信用质量利差（BAA−AAA）走阔",
+            current=f"{qs[-1]:+.2f}pp",
+            detail=">0.55pp=低评级相对定价崩（12 月衰退 28% vs 7%）；BAA 高但质量利差低时衰退率 0%",
+            triggered=qs[-1] > 0.55, severity="critical",
+        ))
+
+    sloos = v("SLOOS")
+    if sloos:
+        cur = sloos[-1]
+        rules.append(ScorecardRule(
+            id="sloos_tightening", label="SLOOS 银行净紧缩", current=f"{cur:.0f}%",
+            detail="信贷标准骤紧：>30%→4 季内衰退 48%、>50%→73%（2020 外生冲击例外）",
+            triggered=cur > 30, severity="critical" if cur > 50 else "warn",
+        ))
+
+    ism = v("US_ISM_PMI")
+    if ism:
+        rules.append(ScorecardRule(
+            id="us_ism", label="美国 ISM 制造业深度收缩", current=f"{ism[-1]:.1f}",
+            detail="<45→12 月衰退 67%（状态概率器非定时器；东财源 2025-09 停更）",
+            triggered=ism[-1] < 45,
+            severity="critical" if ism[-1] < 45 else "warn",
+        ))
+
+    spx_dd = v("US_SPX")
+    if len(spx_dd) > 252:
+        dd = spx_dd[-1] / max(spx_dd[-252:]) - 1
+        rules.append(ScorecardRule(
+            id="spx_drawdown", label="标普 12 个月回撤 >20%",
+            current=f"{dd * 100:+.1f}%",
+            detail="财富效应确认器：回撤>20%后 12 月衰退 75% vs 13%（与房价信号同族更锐）",
+            triggered=dd < -0.2, severity="critical",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
