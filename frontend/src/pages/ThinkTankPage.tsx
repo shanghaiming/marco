@@ -1249,12 +1249,120 @@ function CreditSurveyCard() {
 }
 
 
+/** v9–v12 成本冲击与家庭压力仪表。 */
+function CostShockCard() {
+  const ppi = obsToNums(useIndicatorSeries("PPI", { limit: 720 }).data?.observations);
+  const cpi = obsToNums(useIndicatorSeries("CPIAUCSL", { limit: 720 }).data?.observations);
+  const mich = obsToNums(useIndicatorSeries("MICH_INFL_1Y", { limit: 360 }).data?.observations);
+  const ahe = obsToNums(useIndicatorSeries("AHE", { limit: 720 }).data?.observations);
+
+  // 月度同比序列（需 ≥13 点）；两序列按尾部对齐做差
+  const yoy = (v: number[]): number[] =>
+    v.length >= 13 ? v.slice(12).map((x, i) => (x / v[i] - 1) * 100) : [];
+  const diffTail = (a: number[], b: number[]): number[] => {
+    const n = Math.min(a.length, b.length);
+    return n ? a.slice(-n).map((x, i) => x - b.slice(-n)[i]) : [];
+  };
+  const ppiYoy = yoy(ppi);
+  const cpiYoy = yoy(cpi);
+  const aheYoy = yoy(ahe);
+  const scissors = diffTail(ppiYoy, cpiYoy);
+  const realWage = diffTail(aheYoy, cpiYoy);
+
+  const ppiLast = ppiYoy.length ? ppiYoy[ppiYoy.length - 1] : null;
+  const scLast = scissors.length ? scissors[scissors.length - 1] : null;
+  const michLast = mich.length ? mich[mich.length - 1] : null;
+  const rwLast = realWage.length ? realWage[realWage.length - 1] : null;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">成本与家庭压力仪表</h3>
+        <span className="text-[11px] text-muted">
+          PPI 同比（1913+）· 剪刀差 PPI−CPI · 密歇根 1 年预期（1978+）· 实际时薪（1964+）
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="PPI 同比"
+          values={ppiYoy}
+          current={ppiLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            ppiLast === null
+              ? { label: "加载中", tone: "warn" }
+              : ppiLast > 5
+                ? { label: "上游冲击", tone: "danger" }
+                : ppiLast < -2
+                  ? { label: "工业通缩", tone: "warn" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note=">5% → 12 个月后核心 CPI 5.6% vs 3.0%（上游传导）；<-2% 工业通缩 → 衰退 48% vs 32%。"
+          color={ppiLast !== null && ppiLast > 5 ? "#f87171" : ppiLast !== null && ppiLast < -2 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="剪刀差 PPI−CPI 同比"
+          values={scissors}
+          current={scLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+          status={
+            scLast === null
+              ? { label: "加载中", tone: "warn" }
+              : scLast > 2
+                ? { label: "挤压中游", tone: "warn" }
+                : { label: "正常", tone: "ok" }
+          }
+          note=">2pp → 此后 4 季企业利润 +6.2% vs +8.3%（上游涨价吃中游毛利）；当前处于历史极端挤压带。"
+          color={scLast !== null && scLast > 2 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="密歇根 1 年通胀预期"
+          values={mich}
+          current={michLast}
+          fmt={(v) => `${v.toFixed(1)}%`}
+          status={
+            michLast === null
+              ? { label: "加载中", tone: "warn" }
+              : michLast > 4.5
+                ? { label: "脱锚预警", tone: "danger" }
+                : michLast > 3.5
+                  ? { label: "偏高", tone: "warn" }
+                  : { label: "锚定", tone: "ok" }
+          }
+          note=">4.5% → 此后 12 月 CPI 8.1% vs 2.7%、联储被迫加息 +0.6pp、衰退 53% vs 15%（最强预期规则）。"
+          color={michLast !== null && michLast > 4.5 ? "#f87171" : michLast !== null && michLast > 3.5 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="实际时薪同比"
+          values={realWage}
+          current={rwLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            rwLast === null
+              ? { label: "加载中", tone: "warn" }
+              : rwLast < 0
+                ? { label: "购买力侵蚀", tone: "warn" }
+                : { label: "改善", tone: "ok" }
+          }
+          note="<0 → 此后 12 月实际零售减半（+1.2% vs +2.4%）；与卡拖欠、房贷冲击同向的家庭端 K 型承压。"
+          color={rwLast !== null && rwLast < 0 ? "#fbbf24" : "#5eead4"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        滞胀 Lite 检查器：上游 PPI 与通胀预期（价格端）和实际时薪（购买力端）同向恶化时，
+        出现"成本推动型衰退"的尾部风险——通胀先恶化、购买力先崩、衰退后至。
+      </p>
+    </div>
+  );
+}
+
+
 /** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v8 因子检验成果
+        研究仪表盘 · v4–v12 因子检验成果
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
@@ -1268,6 +1376,9 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
         </div>
         <div className="card p-5 xl:col-span-3">
           <CreditSurveyCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <CostShockCard />
         </div>
       </div>
     </section>
