@@ -767,6 +767,30 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=rise > 0.5, severity="warn",
         ))
 
+    # ---- v10 研究规则（检验 10.0 劳动深层与收入端） ----
+    hrs_m = _month_map(cache, "MFG_WEEKLY_HOURS")
+    if hrs_m:
+        cur_h = hrs_m[max(hrs_m)]
+        rules.append(ScorecardRule(
+            id="mfg_hours", label="制造业周工时 <40",
+            current=f"{cur_h:.1f}h",
+            detail="就业的一阶导：<40→12 月衰退 46% vs 23%（<39.5→47%）；雇主先砍工时再砍人（1939+ 94 年长史）",
+            triggered=cur_h < 40, severity="critical" if cur_h < 39.5 else "warn",
+        ))
+
+    ahe_m, cpi_m = _month_map(cache, "AHE"), _month_map(cache, "CPIAUCSL")
+    if len(ahe_m) >= 13 and len(cpi_m) >= 13:
+        ak, ck = sorted(ahe_m), sorted(cpi_m)
+        ahe_yoy = ahe_m[ak[-1]] / ahe_m[ak[-13]] - 1
+        cpi_yoy = cpi_m[ck[-1]] / cpi_m[ck[-13]] - 1
+        rw = (ahe_yoy - cpi_yoy) * 100
+        rules.append(ScorecardRule(
+            id="real_wage", label="实际时薪同比 <0",
+            current=f"{rw:+.1f}%",
+            detail="购买力侵蚀：实际时薪<0 后 12 月实际零售减半（+1.2% vs +2.4%）、衰退 33% vs 24%（1964+）",
+            triggered=rw < 0, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

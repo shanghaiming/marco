@@ -218,6 +218,13 @@ _CATALOG: list[IndicatorDef] = [
                  description="月频联邦收入（SAAR）。税基实时映像。"),
     IndicatorDef("PCEDG", "DURABLES_PCE", "耐用品个人消费", "M", "B$", "consumer", "US",
                  description="利率敏感型消费的分项——最先对加息熄火。"),
+    # ---- v10 劳动市场深层（工时/持续期/贝弗里奇分母） ----
+    IndicatorDef("AWHMAN", "MFG_WEEKLY_HOURS", "制造业平均每周工时", "M", "hours", "labor", "US",
+                 description="1932 年起 94 年长史；雇主先砍工时再砍人——40.5/38.5 是经典荣枯带。"),
+    IndicatorDef("UEMPMEAN", "UNEMP_DURATION", "失业平均持续周数", "M", "weeks", "labor", "US",
+                 description="1948 年起；找不到工作的人待业多久——劳动市场微观结构恶化仪。"),
+    IndicatorDef("CLF16OV", "LABOR_FORCE", "民用劳动力总人数", "M", "k persons", "labor", "US",
+                 description="1948 年起；贝弗里奇曲线分母（空缺/失业比）。"),
 ]
 
 
