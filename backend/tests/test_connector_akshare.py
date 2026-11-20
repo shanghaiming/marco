@@ -386,6 +386,60 @@ def test_fetch_cnbs_leverage_quarterly(monkeypatch):
     _fetch_cnbs.cache_clear()
 
 
+def test_fetch_pbo_central_bank_balance(monkeypatch):
+    """v30：央行资产负债表四条共用 cached 调用（统计时间"2026.10"格式，复用 fx_gold 适配器）。"""
+    from app.connectors.akshare import _fetch_pbo_cbs
+
+    _fetch_pbo_cbs.cache_clear()
+    c = AKShareConnector()
+    calls = {"n": 0}
+
+    def _fake():
+        calls["n"] += 1
+        return pd.DataFrame(
+            {
+                "统计时间": ["2026.10", "2026.9", "坏行"],
+                "储备货币": [404438.28, 412998.19, None],
+                "总资产": [513769.19, 505003.29, None],
+                "外汇": [217216.39, 217236.41, None],
+                "对其他存款性公司债权": [224278.93, 218268.10, None],
+            }
+        )
+
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_central_bank_balance", _fake)
+    obs = c.fetch_series("CN_PBOC_BASE_MONEY")
+    assert [(o.timestamp.year, o.timestamp.month, o.value) for o in obs] == [
+        (2026, 10, Decimal("404438.28")),
+        (2026, 9, Decimal("412998.19")),
+    ]
+    claims = c.fetch_series("CN_PBOC_ODC_CLAIMS")
+    assert claims[0].value == Decimal("224278.93")
+    fx = c.fetch_series("CN_PBOC_FX_ASSETS")
+    assert fx[0].value == Decimal("217216.39")
+    total = c.fetch_series("CN_PBOC_TOTAL_ASSETS")
+    assert total[0].value == Decimal("513769.19")
+    assert calls["n"] == 1  # cached
+    _fetch_pbo_cbs.cache_clear()
+
+
+def test_fetch_cn_m2_level(monkeypatch):
+    """v30：M2 存量水平走东财货币供应表"数量(亿元)"列（与 M2 同比同表不同列）。"""
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "月份": ["2026年09月份", "2026年10月份", "坏行"],
+            "货币和准货币(M2)-数量(亿元)": [3596289.70, 3590550.61, None],
+            "货币和准货币(M2)-同比增长": ["7.2", "7.1", None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_money_supply", lambda: fake_df)
+    obs = c.fetch_series("CN_M2_LEVEL")
+    assert [(o.timestamp.month, o.value) for o in obs] == [
+        (9, Decimal("3596289.70")),
+        (10, Decimal("3590550.61")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

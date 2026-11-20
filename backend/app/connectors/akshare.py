@@ -300,6 +300,13 @@ _cnbs_corp_adapter = _cnbs_leverage_adapter("非金融企业部门", "CN_LEVERAG
 _cnbs_gov_adapter = _cnbs_leverage_adapter("政府部门", "CN_LEVERAGE_GOV")
 _cnbs_total_adapter = _cnbs_leverage_adapter("实体经济部门", "CN_LEVERAGE_TOTAL")
 
+# v30 央行资产负债表（货币当局）：统计时间同为"2026.10"格式，复用 _fx_gold_adapter
+_pbo_base_money_adapter = _fx_gold_adapter("储备货币", "CN_PBOC_BASE_MONEY")
+_pbo_total_assets_adapter = _fx_gold_adapter("总资产", "CN_PBOC_TOTAL_ASSETS")
+_pbo_fx_assets_adapter = _fx_gold_adapter("外汇", "CN_PBOC_FX_ASSETS")
+_pbo_odc_claims_adapter = _fx_gold_adapter("对其他存款性公司债权", "CN_PBOC_ODC_CLAIMS")
+_m2_level_adapter = _monthly_table_adapter("货币和准货币(M2)-数量(亿元)", "CN_M2_LEVEL")
+
 
 # ---------------------------------------------------------------------------
 # LPR adapter — eastmoney schema: TRADE_DATE | LPR1Y | LPR5Y
@@ -533,6 +540,17 @@ _CATALOG = [
                  description="CNBS 口径，2005-Q1 起季度（含中央+地方）。"),
     IndicatorDef("CN_LEVERAGE_TOTAL", "CN_LEVERAGE_TOTAL", "实体经济部门总杠杆率", "Q", "%gdp", "credit", "CN",
                  description="CNBS 口径（居民+企业+政府），2005-Q1 起季度。"),
+    # v30 — 央行资产负债表（基础货币/扩表缩表/外汇占款/再贷款投放）
+    IndicatorDef("CN_PBOC_BASE_MONEY", "CN_PBOC_BASE_MONEY", "储备货币（基础货币）", "M", "100m_cny", "monetary", "CN",
+                 description="货币当局资产负债表负债端储备货币，1997 年起月度——货币乘数分母。"),
+    IndicatorDef("CN_PBOC_TOTAL_ASSETS", "CN_PBOC_TOTAL_ASSETS", "央行总资产", "M", "100m_cny", "monetary", "CN",
+                 description="货币当局总资产（亿元）：扩表/缩表周期的总闸门，1997 年起月度。"),
+    IndicatorDef("CN_PBOC_FX_ASSETS", "CN_PBOC_FX_ASSETS", "央行外汇占款", "M", "100m_cny", "monetary", "CN",
+                 description="国外资产中外汇项（亿元）：2014 前基础货币投放主渠道，被动投放时代的遗产。"),
+    IndicatorDef("CN_PBOC_ODC_CLAIMS", "CN_PBOC_ODC_CLAIMS", "央行对其他存款性公司债权", "M", "100m_cny", "monetary", "CN",
+                 description="MLF/PSL/再贷款等主动投放（亿元）：外汇占款退潮后的投放主渠道。"),
+    IndicatorDef("CN_M2_LEVEL", "CN_M2_LEVEL", "M2 货币供应量（亿元）", "M", "100m_cny", "monetary", "CN",
+                 description="广义货币存量水平——货币乘数 = M2/储备货币 的分子，2008 起。"),
     IndicatorDef("CN_REALESTATE_INDEX", "CN_REALESTATE_INDEX", "国房景气指数", "M", "index", "housing", "CN",
                  description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
     IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
@@ -605,6 +623,12 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_LEVERAGE_CORP": ("cnbs", None, _cnbs_corp_adapter),
     "CN_LEVERAGE_GOV": ("cnbs", None, _cnbs_gov_adapter),
     "CN_LEVERAGE_TOTAL": ("cnbs", None, _cnbs_total_adapter),
+    # v30 — 央行资产负债表四条共用 cached 调用；M2 水平与 M2 同比同表
+    "CN_PBOC_BASE_MONEY": ("pbo_cbs", None, _pbo_base_money_adapter),
+    "CN_PBOC_TOTAL_ASSETS": ("pbo_cbs", None, _pbo_total_assets_adapter),
+    "CN_PBOC_FX_ASSETS": ("pbo_cbs", None, _pbo_fx_assets_adapter),
+    "CN_PBOC_ODC_CLAIMS": ("pbo_cbs", None, _pbo_odc_claims_adapter),
+    "CN_M2_LEVEL": ("simple", "macro_china_money_supply", _m2_level_adapter),
     "CN_URBAN_UNEMPLOYMENT": ("simple", "macro_china_urban_unemployment", _urban_unemployment_adapter),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
     "CN_SOCIAL_FINANCING": ("simple", "macro_china_shrzgm", _shrzgm_adapter),
@@ -659,6 +683,12 @@ def _fetch_cnbs() -> pd.DataFrame:
     return ak.macro_cnbs()
 
 
+@lru_cache(maxsize=1)
+def _fetch_pbo_cbs() -> pd.DataFrame:
+    """Cached call — 货币当局资产负债表同时供储备货币/总资产/外汇/对其他存款性公司债权。"""
+    return ak.macro_china_central_bank_balance()
+
+
 class AKShareConnector(BaseConnector):
     """Connector for AKShare — Chinese macro + global market data via Sina/Eastmoney."""
 
@@ -690,6 +720,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_fx_gold()
             elif kind == "cnbs":
                 df = _fetch_cnbs()
+            elif kind == "pbo_cbs":
+                df = _fetch_pbo_cbs()
             elif kind == "shibor":
                 df = ak.rate_interbank(
                     market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload

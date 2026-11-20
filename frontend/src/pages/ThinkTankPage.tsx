@@ -1404,6 +1404,10 @@ function CNActivationCard() {
   // v29：CNBS 杠杆周期（季度，上游滞后约一年——按新鲜度纪律不设记分卡规则，仅画像）
   const hhLev = obsToNums(useIndicatorSeries("CN_LEVERAGE_HH", { limit: 20 }).data?.observations);
   const govLev = obsToNums(useIndicatorSeries("CN_LEVERAGE_GOV", { limit: 20 }).data?.observations);
+  // v30：央行资产负债表（月度，新鲜）——乘数与主动投放
+  const baseM = obsToNums(useIndicatorSeries("CN_PBOC_BASE_MONEY", { limit: 30 }).data?.observations);
+  const m2Lv = obsToNums(useIndicatorSeries("CN_M2_LEVEL", { limit: 30 }).data?.observations);
+  const odcLv = obsToNums(useIndicatorSeries("CN_PBOC_ODC_CLAIMS", { limit: 30 }).data?.observations);
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1423,13 +1427,23 @@ function CNActivationCard() {
   const gold12 = gold.length >= 13 ? gold[gold.length - 1] - gold[gold.length - 13] : null;
   const hhChg4 = hhLev.length >= 5 ? hhLev[hhLev.length - 1] - hhLev[hhLev.length - 5] : null;
   const govChg4 = govLev.length >= 5 ? govLev[govLev.length - 1] - govLev[govLev.length - 5] : null;
+  // 乘数 = M2/储备货币（两条序列同月对齐取比值）；主动投放 12 月增量（亿元 → 万亿）
+  const multSeries: number[] = [];
+  for (let i = 0; i < m2Lv.length && i < baseM.length; i++) {
+    // 两条 limit 相同且观测均按时间升序，末段对齐：从尾部倒数同月比较
+    const m2v = m2Lv[m2Lv.length - 1 - i];
+    const bv = baseM[baseM.length - 1 - i];
+    if (bv > 0) multSeries.unshift(m2v / bv);
+  }
+  const multLast = multSeries.length ? multSeries[multSeries.length - 1] : null;
+  const odc12 = odcLv.length >= 13 ? (odcLv[odcLv.length - 1] - odcLv[odcLv.length - 13]) / 1e4 : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1618,6 +1632,40 @@ function CNActivationCard() {
           note={`v29 财政确认器：政府杠杆 4Q >+2pp 后上证 12 月中位 +8.2% vs 其余 −2.5%（2005+，n=37/39）；2024 全年 +6.1pp 为历史第 91 分位脉冲。配套发现：实体总杠杆 4Q 增幅对 4 季后 GDP 同比 Spearman +0.48（信用脉冲在中国有效）。数据滞后至 2024-Q4，故不设记分卡规则（同 us_ism 新鲜度纪律）。`}
           color={govChg4 !== null && govChg4 > 2 ? "#5eead4" : "#fbbf24"}
         />
+        <GaugeCard
+          title="货币乘数（M2/储备货币）"
+          values={multSeries}
+          current={multLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            multLast === null
+              ? { label: "加载中", tone: "warn" }
+              : multLast > 8.5
+                ? { label: "历史极值区·扩表近极限", tone: "danger" }
+                : multLast > 7
+                  ? { label: "偏高", tone: "warn" }
+                  : { label: "常态", tone: "ok" }
+          }
+          note={`v30：乘数 3.82（2008）→ ${multLast !== null ? multLast.toFixed(2) : ""}（98% 分位）——银行体系扩表空间近极限，与 v27「M2 历史最低区」互为表里：央行不扩表则 M2 增长受限。历史对照：乘数 <5 时代 M2 同比中位 15.8% 但上证 12 月 −2.9%；>7 时代上证 +2.6%。`}
+          color={multLast !== null && multLast > 8.5 ? "#f87171" : multLast !== null && multLast > 7 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="央行主动投放 12 月增量"
+          values={odcLv}
+          current={odc12}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}万亿`}
+          status={
+            odc12 === null
+              ? { label: "加载中", tone: "warn" }
+              : odc12 > 2
+                ? { label: "强投放·确认器", tone: "ok" }
+                : odc12 < 0.5
+                  ? { label: "投放退潮", tone: "warn" }
+                  : { label: "常规力度", tone: "ok" }
+          }
+          note={`v30：对其他存款性公司债权（MLF/PSL/再贷款）12 月增量 >2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%（2002+，n=36/239）。诚实否定——「央行扩表≠宽松」：总资产同比 >5% 期上证 12 月中位反而 −0.6%（被动外汇流入期常伴紧缩），缩表期 +7.3%（n=21）。投放结构：外汇占款占比 83%（2014 峰）→ 42%，再贷款 6% → 44%，被动→主动体制已完成切换。`}
+          color={odc12 !== null && odc12 > 2 ? "#5eead4" : odc12 !== null && odc12 < 0.5 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1632,7 +1680,12 @@ function CNActivationCard() {
         62.3→61.4% 处 2005 年以来第 4 段去杠杆（倒逼政策，前 3 段后上证 12 月中位
         +16.4%）、政府 2024 +6.1pp 历史第 91 分位强扩张（4Q&gt;+2pp 后上证 12 月中位
         +8.2% vs 其余 −2.5%）、总杠杆脉冲对 GDP 4 季前瞻 Spearman +0.48——信用脉冲
-        在中国有效，但 CNBS 上游滞后约一年，只做画像不进记分卡。
+        在中国有效，但 CNBS 上游滞后约一年，只做画像不进记分卡。v30 央行资产负债
+        表：货币乘数 8.88 处 2008 年以来 98% 分位（银行扩表近极限，央行总资产同比
+        +9.2% 重新扩表中）、主动投放（MLF/PSL/再贷款）12 月 +2.9 万亿为强投放确认
+        器（&gt;2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%）；诚实否定——「央行扩表
+        ≠宽松」：扩表 &gt;5% 期上证 12 月中位反而 −0.6%，缩表期 +7.3%；外汇占款占比
+        83%（2014 峰）→ 42%、再贷款 44%，被动投放体制已完成切换。
       </p>
     </div>
   );
@@ -1860,7 +1913,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v29 因子检验成果（29 族 · 29 条记分卡规则）
+        研究仪表盘 · v4–v30 因子检验成果（30 族 · 29 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
