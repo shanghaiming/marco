@@ -263,6 +263,21 @@ def _shibor_adapter_factory(series_id: str):
     return _adapter
 
 
+def _report_adapter_factory(series_id: str):
+    """东财报告类 schema：商品 | 日期 | 今值 | 预测值 | 前值（PMI 等）。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get("今值"))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 # ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
@@ -326,6 +341,11 @@ _CATALOG = [
                  description="2006 年起日频——中国资金面松紧的高频仪表，DR007 的同期限参照。"),
     IndicatorDef("CN_SHIBOR_3M", "CN_SHIBOR_3M", "SHIBOR 3 个月", "D", "%", "rates", "CN",
                  description="中期资金预期：对政策利率路径与流动性预期定价。"),
+    # v8 — 美国调查类 PMI（东财源，2025-09 后停更，标注）
+    IndicatorDef("US_ISM_PMI", "US_ISM_PMI", "美国 ISM 制造业 PMI", "M", "index", "sentiment", "US",
+                 description="1970 年起月度。<45=深度收缩（衰退经典阈值）；东财通道 2025-09 后停更。"),
+    IndicatorDef("US_ISM_NON_PMI", "US_ISM_NON_PMI", "美国 ISM 非制造业 PMI", "M", "index", "sentiment", "US",
+                 description="1997 年起月度。服务业占美国 GDP 八成——非制造业破 50 比制造业更罕见也更严重。"),
     # FX
     IndicatorDef("USDCNY", "USDCNY", "美元/人民币 中间价", "D", "CNY", "fx", "CN"),
 ]
@@ -366,6 +386,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "BDI": ("simple", "macro_shipping_bdi", _latest_value_adapter("BDI")),
     "CN_SHIBOR_1W": ("shibor", "1周", _shibor_adapter_factory("CN_SHIBOR_1W")),
     "CN_SHIBOR_3M": ("shibor", "3月", _shibor_adapter_factory("CN_SHIBOR_3M")),
+    # v8 — 美国 ISM PMI（东财报告 schema）
+    "US_ISM_PMI": ("simple", "macro_usa_ism_pmi", _report_adapter_factory("US_ISM_PMI")),
+    "US_ISM_NON_PMI": ("simple", "macro_usa_ism_non_pmi", _report_adapter_factory("US_ISM_NON_PMI")),
     "USDCNY": ("usdcny", None, _usdcny_adapter("USDCNY")),
 }
 
