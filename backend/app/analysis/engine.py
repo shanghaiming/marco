@@ -729,7 +729,8 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
     if ism:
         rules.append(ScorecardRule(
             id="us_ism", label="美国 ISM 制造业深度收缩", current=f"{ism[-1]:.1f}",
-            detail="<45→12 月衰退 67%（状态概率器非定时器；东财源 2025-09 停更）",
+            detail="<45→12 月衰退 67%（状态概率器非定时器）。⚠ 读数为 2025-09："
+                   "akshare 美源全线停更且 FRED 无 ISM，此条停留在旧观测，权重应打折（v26 审计）",
             triggered=ism[-1] < 45,
             severity="critical" if ism[-1] < 45 else "warn",
         ))

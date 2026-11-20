@@ -243,14 +243,21 @@ def test_fetch_cn_lpr_1y_via_eastmoney(monkeypatch):
     assert obs[0].timestamp == datetime(2024, 1, 22, tzinfo=UTC)
 
 
-def test_fetch_cn_m2_yoy_uses_jin10_adapter(monkeypatch):
-    """M2 should reuse the same jin10 adapter pattern."""
+def test_fetch_cn_money_supply_m2_m1(monkeypatch):
+    """M2/M1 走东财 money_supply 表（金十源 2025-08 停更，v26 审计切换）。"""
+    import pandas as pd
+
     c = AKShareConnector()
-    fake_df = _fake_jin10_df([(1, 8.1), (2, 8.7)])
-    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_m2_yearly", lambda: fake_df)
+    fake_df = pd.DataFrame({
+        "月份": ["2026年09月份", "2026年10月份", "坏行"],
+        "货币和准货币(M2)-同比增长": ["7.2", "7.1", None],
+        "货币(M1)-同比增长": ["3.2", "4.4", None],
+    })
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_money_supply", lambda: fake_df)
     obs = c.fetch_series("CN_M2_YOY")
-    assert len(obs) == 2
-    assert obs[0].value == Decimal("8.1")
+    assert [(o.timestamp.month, o.value) for o in obs] == [(9, Decimal("7.2")), (10, Decimal("7.1"))]
+    obs1 = c.fetch_series("CN_M1_YOY")
+    assert [(o.timestamp.month, o.value) for o in obs1] == [(9, Decimal("3.2")), (10, Decimal("4.4"))]
 
 
 def test_fetch_cn_fx_reserves_jin10(monkeypatch):

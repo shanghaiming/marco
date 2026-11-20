@@ -161,18 +161,27 @@ def _make_jin10_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observa
 # ---------------------------------------------------------------------------
 # Money-supply adapter — eastmoney table: 月份("2008年03月份") | 货币(M1)-同比增长
 # ---------------------------------------------------------------------------
-def _money_supply_m1_adapter(df: pd.DataFrame) -> list[Observation]:
-    obs: list[Observation] = []
-    for _, row in df.iterrows():
-        m = re.fullmatch(r"(\d{4})年(\d{2})月份?", str(row.get("月份", "")))
-        if not m:
-            continue
-        ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
-        value = _safe_decimal(row.get("货币(M1)-同比增长"))
-        if value is None:
-            continue
-        obs.append(Observation("CN_M1_YOY", ts, value))
-    return obs
+def _money_supply_adapter(column: str, code: str):
+    """东财货币供给表适配器工厂：按列名取同比（M1/M2 共用同一接口）。"""
+
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            m = re.fullmatch(r"(\d{4})年(\d{2})月份?", str(row.get("月份", "")))
+            if not m:
+                continue
+            ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+            value = _safe_decimal(row.get(column))
+            if value is None:
+                continue
+            obs.append(Observation(code, ts, value))
+        return obs
+
+    return _adapter
+
+
+_money_supply_m1_adapter = _money_supply_adapter("货币(M1)-同比增长", "CN_M1_YOY")
+_money_supply_m2_adapter = _money_supply_adapter("货币和准货币(M2)-同比增长", "CN_M2_YOY")
 
 
 # ---------------------------------------------------------------------------
@@ -451,7 +460,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_EXPORTS_YOY_USD": ("simple", "macro_china_exports_yoy", _make_jin10_adapter("CN_EXPORTS_YOY_USD")),
     "CN_IMPORTS_YOY_USD": ("simple", "macro_china_imports_yoy", _make_jin10_adapter("CN_IMPORTS_YOY_USD")),
     "CN_TRADE_BALANCE_USD": ("simple", "macro_china_trade_balance", _make_jin10_adapter("CN_TRADE_BALANCE_USD")),
-    "CN_M2_YOY": ("simple", "macro_china_m2_yearly", _make_jin10_adapter("CN_M2_YOY")),
+    # v26 数据新鲜度审计：金十 macro_china_m2_yearly 已停更（2025-08），
+    # M2 与 M1 一同改走东财 macro_china_money_supply（央行口径，2008+，仍在更新）。
+    "CN_M2_YOY": ("simple", "macro_china_money_supply", _money_supply_m2_adapter),
     "CN_M1_YOY": ("simple", "macro_china_money_supply", _money_supply_m1_adapter),
     "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_non_man_pmi", _make_jin10_adapter("CN_PMI_NON_MANUFACTURING")),
     "CN_FX_RESERVES": ("simple", "macro_china_fx_reserves_yearly", _make_jin10_adapter("CN_FX_RESERVES")),
