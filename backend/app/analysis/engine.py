@@ -1029,6 +1029,44 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=erp_pct < 0.2, severity="warn",
         ))
 
+    # ---- v35 研究规则（检验 35.0 已实现波动率体制） ----
+    # RV20 由 CN_SHCOMP 日频库内自算（零新数据源）；1997 涨跌停后口径
+    sh_got = cache.get("CN_SHCOMP")
+    if sh_got and len(sh_got[1]) > 1300:
+        rv_m: dict[tuple[int, int], float] = {}
+        win: list[float] = []
+        prev: float | None = None
+        for d, v in zip(*sh_got):
+            dd = _as_date(d)
+            if dd.year < 1997:  # 涨跌停制度前波动无约束，剔除
+                prev = v
+                continue
+            if prev:
+                win.append(v / prev - 1)
+                if len(win) > 20:
+                    win.pop(0)
+                if len(win) == 20:
+                    mean = sum(win) / 20
+                    var = sum((x - mean) ** 2 for x in win) / 19
+                    rv_m[(dd.year, dd.month)] = math.sqrt(var) * math.sqrt(252) * 100
+            prev = v
+        rv_months = sorted(rv_m)
+        if len(rv_months) >= 61:
+            cur_rv = rv_m[rv_months[-1]]
+            rv_ma6 = sum(rv_m[k] for k in rv_months[-6:]) / 6
+            rv_past = [rv_m[k] for k in rv_months[:-1][-60:]]
+            rv_pct = sum(1 for x in rv_past if x < cur_rv) / len(rv_past)
+            rules.append(ScorecardRule(
+                id="cn_lowvol_break", label="低波平静被打破（RV20 分位 <40% 且上穿 6 月均线）",
+                current=f"RV20 {cur_rv:.1f}%（{rv_pct:.0%} 分位，{'上行' if cur_rv > rv_ma6 else '收敛'}）",
+                detail="波动率体制规则（动量有效、水平无效 ρ=−0.03）：低波区（滚动 60 月分位 <40%）"
+                       "RV 上穿 6 月均线 = 平静被打破，上证 12 月中位 −9.0%（n=28）vs 低波+收敛 +2.1%；"
+                       "阈值 30%/50% 口径 −11.6%/−3.9% 同向稳健，2018-01 事件 −25.7%。高波极值本身"
+                       "非买点（12 月 +0.6%）；但高波×ERP 便宜 +10.7% vs 高波×股贵 −8.3%——"
+                       "波动率本身零方向、是估值的放大器",
+                triggered=(rv_pct < 0.4 and cur_rv > rv_ma6), severity="warn",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

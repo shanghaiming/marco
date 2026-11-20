@@ -1429,6 +1429,35 @@ function CNActivationCard() {
   (y10Obs ?? []).forEach((o) => {
     if (o.value !== null) y10Map.set(o.timestamp.slice(0, 7), Number(o.value));
   });
+  // v35：上证已实现波动率 RV20（日频自算：20 日滚动 std 年化%，取月末 → 滚动 60 月分位 + 6 月均线）
+  const shcompObs = useIndicatorSeries("CN_SHCOMP", { limit: 1500 }).data?.observations;
+  const shcompDaily = (shcompObs ?? [])
+    .filter((o) => o.value !== null)
+    .map((o) => ({ d: o.timestamp.slice(0, 10), v: Number(o.value) }));
+  const rvMonthMap = new Map<string, number>();
+  for (let i = 20; i < shcompDaily.length; i++) {
+    const rets: number[] = [];
+    for (let j = i - 19; j <= i; j++) {
+      const prev = shcompDaily[j - 1].v;
+      if (prev > 0) rets.push(shcompDaily[j].v / prev - 1);
+    }
+    if (rets.length < 19) continue;
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const varr = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1);
+    rvMonthMap.set(shcompDaily[i].d.slice(0, 7), Math.sqrt(varr) * Math.sqrt(252) * 100);
+  }
+  const rvKeys = Array.from(rvMonthMap.keys()).sort();
+  const rvArr = rvKeys.map((k) => rvMonthMap.get(k) as number);
+  const rvLast = rvArr.length ? rvArr[rvArr.length - 1] : null;
+  const rvMa6 = rvArr.length >= 6 ? rvArr.slice(-6).reduce((a, b) => a + b, 0) / 6 : null;
+  const rvRising = rvLast !== null && rvMa6 !== null ? rvLast > rvMa6 : null;
+  const rvPct =
+    rvArr.length >= 61
+      ? (() => {
+          const past = rvArr.slice(-61, -1);
+          return past.filter((x) => x < (rvLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1483,7 +1512,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1757,6 +1786,23 @@ function CNActivationCard() {
           note={`v34 格雷厄姆法则中国版（记分卡第 31 条）：ERP=E/P−10Y 滚动 60 月分位 &lt;20% 后上证 12 月中位 −6.6%（n=26）vs &gt;80% 分位 +3.8%、24 月 +17.6%（n=68，ρ=+0.28，2005+ 无前视）。当前 ERP ${erpLast !== null ? erpLast.toFixed(2) + "pp" : ""}、滚动分位 ${erpPct !== null ? Math.round(erpPct * 100) + "%" : ""}——注意低利率时代 ERP 结构性抬高（全样本 75% 分位会高估便宜度，滚动口径才可比）；历史峰值 +8.4pp（2014-05，大牛市前夕）。股债跷跷板无信号（股便宜期 10Y 变化 ≈0bp）。`}
           color={erpPct !== null && erpPct < 0.2 ? "#f87171" : erpPct !== null && erpPct > 0.8 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="上证已实现波动率 RV20"
+          values={rvArr.slice(-36)}
+          current={rvLast}
+          fmt={(v) => `${v.toFixed(1)}%`}
+          status={
+            rvLast === null
+              ? { label: "加载中", tone: "warn" }
+              : rvPct !== null && rvPct < 0.4 && rvRising
+                ? { label: "低波平静被打破·逆风", tone: "danger" }
+                : rvRising
+                  ? { label: "波动上行·谨慎", tone: "warn" }
+                  : { label: "波动收敛·中性", tone: "ok" }
+          }
+          note={`v35 波动率体制规则（记分卡第 32 条）：波动率水平本身零方向（滚动分位 vs 上证 12 月前瞻 ρ=−0.03），但动量有效——低波区（滚动 60 月分位 &lt;40%）RV 上穿 6 月均线 = 平静被打破，上证 12 月中位 −9.0%（n=28）vs 低波+收敛 +2.1%（阈值 30%/50% 口径 −11.6%/−3.9% 同向稳健，前后半样本 −13.2%/−6.3%；2018-01 事件后 12 月 −25.7%）。高波极值本身非买点（12 月 +0.6%）；但高波×ERP 便宜 12 月 +10.7% vs 高波×股贵 −8.3%——波动率是估值的放大器。当前 RV20 ${rvLast !== null ? rvLast.toFixed(1) + "%" : ""}、滚动分位 ${rvPct !== null ? Math.round(rvPct * 100) + "%" : ""}、${rvRising ? "上行" : "收敛"}（6 月均线 ${rvMa6 !== null ? rvMa6.toFixed(1) + "%" : ""}）。`}
+          color={rvPct !== null && rvPct < 0.4 && rvRising ? "#f87171" : rvRising ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1787,7 +1833,11 @@ function CNActivationCard() {
         等的是宽信用（财政/主动投放已在接棒）。v34 股债性价比：ERP=E/P−10Y=
         +6.27pp（滚动 60 月分位 46% 中性——低利率时代 ERP 结构性抬高，别被全
         样本 75% 分位骗到），滚动分位 &lt;20%（股贵）后上证 12 月中位 −6.6%、
-        &gt;80%（股极便宜）后 +3.8%/24 月 +17.6%，记分卡第 31 条。
+        &gt;80%（股极便宜）后 +3.8%/24 月 +17.6%，记分卡第 31 条。v35 已实现
+        波动率：RV20 水平零方向（ρ=−0.03，与 Shibor 相反），但低波区平静被打
+        破（分位 &lt;40% 且上穿 6 月均线）后上证 12 月中位 −9.0%，记分卡第
+        32 条；波动率×估值交互才是真信号——高波×ERP 便宜 +10.7% vs 高波×
+        股贵 −8.3%，波动率是估值的放大器不是方向器。
       </p>
     </div>
   );
@@ -2015,7 +2065,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v34 因子检验成果（34 族 · 31 条记分卡规则）
+        研究仪表盘 · v4–v35 因子检验成果（35 族 · 32 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
