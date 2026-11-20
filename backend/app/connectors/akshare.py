@@ -207,6 +207,58 @@ def _shrzgm_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+# ---------------------------------------------------------------------------
+# v18 adapters — China policy rate / household deposits / Shanghai Composite
+# ---------------------------------------------------------------------------
+def _policy_rate_adapter(df: pd.DataFrame) -> list[Observation]:
+    """政策利率（1 年期）：2019-08 LPR 并轨前用贷款基准 RATE_1，之后用 LPR1Y。"""
+    switch = datetime(2019, 8, 20, tzinfo=UTC)
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("TRADE_DATE"))
+        if ts is None:
+            continue
+        if ts >= switch:
+            value = _safe_decimal(row.get("LPR1Y")) or _safe_decimal(row.get("RATE_1"))
+        else:
+            value = _safe_decimal(row.get("RATE_1"))
+        if value is None:
+            continue
+        obs.append(Observation("CN_POLICY_RATE_1Y", ts, value))
+    return obs
+
+
+def _hh_deposit_adapter(df: pd.DataFrame) -> list[Observation]:
+    """住户储蓄存款余额同比（月）：月份 '2026-03'，值 '7.22%'（东财仅近 30 月）。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        m = re.fullmatch(r"(\d{4})-(\d{2})", str(row.get("月份", "")))
+        if not m:
+            continue
+        ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+        raw = str(row.get("新增储蓄存款-同比", "")).replace("%", "").strip()
+        try:
+            value = _safe_decimal(raw)
+        except Exception:
+            value = None
+        if value is None:
+            continue
+        obs.append(Observation("CN_HH_DEPOSIT_YOY", ts, value))
+    return obs
+
+
+def _shcomp_adapter(df: pd.DataFrame) -> list[Observation]:
+    """上证综指（日，1990-12 起）：date | close。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("date"))
+        value = _safe_decimal(row.get("close"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_SHCOMP", ts, value))
+    return obs
+
+
 def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
     """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
     obs: list[Observation] = []
@@ -347,6 +399,13 @@ _CATALOG = [
                  description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
     IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
                  description="70 城调查中北京+上海新建商品住宅同比均值，2011 年起。"),
+    # v18 — 中国政策利率/居民存款/股市
+    IndicatorDef("CN_POLICY_RATE_1Y", "CN_POLICY_RATE_1Y", "1年期政策利率（基准/LPR）", "D", "%", "policy", "CN",
+                 description="1991 年起 1 年期贷款基准利率，2019-08 LPR 并轨后接 LPR——中国 35 年政策利率周期。"),
+    IndicatorDef("CN_HH_DEPOSIT_YOY", "CN_HH_DEPOSIT_YOY", "住户储蓄存款余额同比", "M", "%", "monetary", "CN",
+                 description="居民预防性储蓄监控（东财源仅近 30 月，短窗参考）。"),
+    IndicatorDef("CN_SHCOMP", "CN_SHCOMP", "上证综指", "D", "index", "equity_index", "CN",
+                 description="1990-12 起，中国股市主代理。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -418,6 +477,10 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "US_ISM_PMI": ("simple", "macro_usa_ism_pmi", _report_adapter_factory("US_ISM_PMI")),
     "US_ISM_NON_PMI": ("simple", "macro_usa_ism_non_pmi", _report_adapter_factory("US_ISM_NON_PMI")),
     "USDCNY": ("usdcny", None, _usdcny_adapter("USDCNY")),
+    # v18 — 中国政策传导族
+    "CN_POLICY_RATE_1Y": ("simple", "macro_china_lpr", _policy_rate_adapter),
+    "CN_HH_DEPOSIT_YOY": ("simple", "macro_rmb_deposit", _hh_deposit_adapter),
+    "CN_SHCOMP": ("cn_index_daily", "sh000001", _shcomp_adapter),
 }
 
 
@@ -460,6 +523,8 @@ class AKShareConnector(BaseConnector):
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2000, 1, 1)).strftime("%Y%m%d")
                 df = ak.currency_boc_sina(symbol="美元", start_date=start_str, end_date=end_str)
+            elif kind == "cn_index_daily":
+                df = ak.stock_zh_index_daily(symbol=payload)
             else:
                 return []
         except Exception as exc:
