@@ -1466,6 +1466,121 @@ function CNActivationCard() {
 }
 
 
+/** v19 研究成果：美国劳动动量（Sahm/初请/非农/失业率）——滞胀 Lite 剖面的劳动端对照。 */
+function LaborMomentumCard() {
+  const un = obsToNums(useIndicatorSeries("UNRATE", { limit: 240 }).data?.observations);
+  const icsa = obsToNums(useIndicatorSeries("ICSA", { limit: 240 }).data?.observations);
+  const pay = obsToNums(useIndicatorSeries("PAYEMS", { limit: 240 }).data?.observations);
+
+  // Sahm：3m 均值 − 过去 12 个 3m 均值的最小值
+  const sahmSeries = (): number[] => {
+    if (un.length < 14) return [];
+    const u3: number[] = [];
+    for (let i = 2; i < un.length; i++) u3.push((un[i - 2] + un[i - 1] + un[i]) / 3);
+    return u3.map((v, i) => (i >= 11 ? v - Math.min(...u3.slice(i - 11, i + 1)) : NaN)).filter((v) => !Number.isNaN(v));
+  };
+  // 初请较 12 月低点涨幅（%）
+  const icRise = (): number[] =>
+    icsa.length >= 13
+      ? icsa.slice(12).map((v, i) => (v / Math.min(...icsa.slice(i, i + 12)) - 1) * 100)
+      : [];
+  const pay3 = pay.length >= 4 ? pay.slice(3).map((v, i) => v - pay[i]) : [];
+  const un12 = un.length >= 13 ? un.slice(12).map((v, i) => v - un[i]) : [];
+
+  const sahm = sahmSeries();
+  const ic = icRise();
+  const sahmLast = sahm.length ? sahm[sahm.length - 1] : null;
+  const icLast = ic.length ? ic[ic.length - 1] : null;
+  const p3Last = pay3.length ? pay3[pay3.length - 1] : null;
+  const u12Last = un12.length ? un12[un12.length - 1] : null;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">美国劳动动量仪表</h3>
+        <span className="text-[11px] text-muted">
+          Sahm 规则（1948+）· 初请较 12m 低点（1967+）· 非农 3 月变化（1939+）· 失业率 12m 变化
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="Sahm 规则读数"
+          values={sahm}
+          current={sahmLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+          status={
+            sahmLast === null
+              ? { label: "加载中", tone: "warn" }
+              : sahmLast >= 0.5
+                ? { label: "触发", tone: "danger" }
+                : sahmLast >= 0.3
+                  ? { label: "抬升", tone: "warn" }
+                  : { label: "安静", tone: "ok" }
+          }
+          note="≥0.5pp 首触事件 6 月内衰退 79%（11/14）；2024-08 假信号后已回落——同步确认器非预测器。"
+          color={sahmLast !== null && sahmLast >= 0.5 ? "#f87171" : sahmLast !== null && sahmLast >= 0.3 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="初请较 12m 低点"
+          values={ic}
+          current={icLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            icLast === null
+              ? { label: "加载中", tone: "warn" }
+              : icLast > 8
+                ? { label: "劳动失速", tone: "danger" }
+                : icLast > 5
+                  ? { label: "抬升", tone: "warn" }
+                  : { label: "安静", tone: "ok" }
+          }
+          note="+8% 是最锐的单一劳动规则：6 月内衰退 42% vs 4%（10.5×）——比 Sahm 更早 1-2 个月。"
+          color={icLast !== null && icLast > 8 ? "#f87171" : icLast !== null && icLast > 5 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="非农就业 3 月变化"
+          values={pay3}
+          current={p3Last}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${Math.round(v)}k`}
+          status={
+            p3Last === null
+              ? { label: "加载中", tone: "warn" }
+              : p3Last < 0
+                ? { label: "净减少", tone: "danger" }
+                : p3Last < 100
+                  ? { label: "疲弱", tone: "warn" }
+                  : { label: "稳健", tone: "ok" }
+          }
+          note="3 月净减少 → 6 月内衰退 53% vs 11%（1939+）；就业是衰退的最后确认。"
+          color={p3Last !== null && p3Last < 0 ? "#f87171" : p3Last !== null && p3Last < 100 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="失业率 12m 变化"
+          values={un12}
+          current={u12Last}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+          status={
+            u12Last === null
+              ? { label: "加载中", tone: "warn" }
+              : u12Last >= 0.5
+                ? { label: "恶化", tone: "danger" }
+                : u12Last >= 0.3
+                  ? { label: "抬升", tone: "warn" }
+                  : { label: "改善", tone: "ok" }
+          }
+          note="无平滑版 Sahm：+0.5pp → 6 月内衰退 42% vs 13%；负值=失业率在降（劳动收紧）。"
+          color={u12Last !== null && u12Last >= 0.5 ? "#f87171" : u12Last !== null && u12Last >= 0.3 ? "#fbbf24" : "#5eead4"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        滞胀 Lite 剖面仪：劳动端安静（四表全绿/中性）而价格端报警（上方成本仪表红标）时，
+        是"滞胀 Lite"——成本在涨、就业未崩；若本卡 Sahm 与初请同月转红，滞胀叙事将切换为衰退叙事。
+      </p>
+    </div>
+  );
+}
+
+
 /** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
@@ -1491,6 +1606,9 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
         </div>
         <div className="card p-5 xl:col-span-3">
           <CNActivationCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <LaborMomentumCard />
         </div>
       </div>
     </section>
