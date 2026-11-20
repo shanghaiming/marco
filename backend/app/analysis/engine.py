@@ -24,7 +24,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis import stats
-from app.analysis.regime import build_regime_state
+from app.analysis.regime import CRISIS, STAGFLATION, build_regime_state
+from app.analysis.series import load_full_series, load_spx_full
 from app.models import Indicator, SeriesMetadata, TimeSeries
 from app.schemas.insights import (
     ChartSpec,
@@ -931,12 +932,14 @@ def build_insights(session: Session) -> InsightsPayload:
     signals = _signals(cache)
     scorecard = _scorecard(cache)
     narrative = _narrative(cache, movers_up, movers_down, signals, scorecard)
+    spx_full = load_spx_full(session)
+    dgs10_full = load_full_series(session, ["DGS10"])
     regime = build_regime_state(
-        spx=cache.get("US_SPX"),
-        vix=cache.get("VIX"),
-        hy=cache.get("HY_OAS"),
-        bei=cache.get("T10YIE"),
-        dgs10=cache.get("DGS10"),
+        spx=spx_full,
+        vix=load_full_series(session, ["VIX", "^VIX"]),
+        hy=load_full_series(session, ["HY_OAS"]),
+        bei=load_full_series(session, ["T10YIE"]),
+        dgs10=dgs10_full,
     )
     if regime is not None:
         line = f"【市场状态】当前宏观状态判定为「{regime.label}」"
@@ -945,6 +948,16 @@ def build_insights(session: Session) -> InsightsPayload:
         if regime.since:
             line += f"，自 {regime.since} 起维持该状态"
         narrative.insert(0, line + f"。{regime.description}")
+    ml_block = _ml_block(session, spx_full, dgs10_full, regime)
+    if ml_block is not None and ml_block.hmm is not None:
+        hmm = ml_block.hmm
+        line = f"【统计状态】HMM 隐状态模型（{hmm.n_obs} 个交易日样本）判定当前为「{hmm.current_label}」态"
+        top = max(hmm.probs) if hmm.probs else None
+        if top is not None:
+            line += f"（概率 {top * 100:.0f}%）"
+        if hmm.rule_agreement is not None:
+            line += f"，与规则模型近 24 个月月度一致率 {hmm.rule_agreement * 100:.0f}%"
+        narrative.insert(1, line + "。模型为全样本估计，用于解释结构而非择时信号。")
     return InsightsPayload(
         as_of=datetime.now(UTC),
         narrative=narrative,
@@ -957,5 +970,78 @@ def build_insights(session: Session) -> InsightsPayload:
         scorecard=scorecard,
         ratios=_ratios(cache),
         regime=regime,
+        ml=ml_block,
         data_notes=_data_notes(cache),
     )
+
+
+def _ml_block(session: Session, spx_full, dgs10_full, regime):
+    """统计学习层：HMM 状态 + PCA 吸收比；软依赖失败时整体返回 None。"""
+    import logging
+
+    from app.schemas.insights import HMMOut, HMMStateRow, MLBlock, PCAOut
+
+    from app.analysis.models import build_hmm, build_pca
+
+    logger = logging.getLogger(__name__)
+    try:
+        hmm = build_hmm(spx_full, dgs10_full)
+    except Exception as exc:  # noqa: BLE001 — ML 层故障不拖垮智库
+        logger.warning("HMM build failed: %s", exc)
+        hmm = None
+    try:
+        pca = build_pca(session, spx_full)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("PCA build failed: %s", exc)
+        pca = None
+    if hmm is None and pca is None:
+        return None
+
+    hmm_out = None
+    if hmm is not None:
+        # 与规则模型对照：月度"是否压力态"二分类一致率
+        agreement = None
+        if regime is not None and regime.history:
+            rule_stress = {m.month: m.regime in (CRISIS, STAGFLATION) for m in regime.history}
+            pairs = [
+                (rule_stress[m], s)
+                for m, s in zip(hmm.months, hmm.month_stress)
+                if m in rule_stress
+            ]
+            if pairs:
+                agreement = sum(1 for a, b in pairs if a == b) / len(pairs)
+        argmax_state = max(range(len(hmm.probs)), key=lambda i: hmm.probs[i]) if hmm.probs else None
+        current_label = None
+        if argmax_state is not None:
+            current_label = next(
+                (r["label"] for r in hmm.states if r["state"] == argmax_state), None
+            )
+        hmm_out = HMMOut(
+            n_obs=hmm.n_obs,
+            sample_start=hmm.start,
+            sample_end=hmm.end,
+            current_label=current_label,
+            probs=hmm.probs,
+            states=[
+                HMMStateRow(
+                    state=r["state"], label=r["label"], days=r["days"], share=r["share"],
+                    vol20=r["vol20"], fwd20_mean=r["fwd20_mean"], fwd20_hit=r["fwd20_hit"],
+                    duration=r["duration"],
+                )
+                for r in hmm.states
+            ],
+            transition=hmm.transition,
+            rule_agreement=agreement,
+            note="GaussianHMM 4 状态，特征=[收益,20日已实现波动,10Y利率日变动,距一年高点回撤]，按状态波动自动赋标签。",
+        )
+
+    pca_out = None
+    if pca is not None:
+        pca_out = PCAOut(
+            absorption=pca.absorption,
+            absorption_avg=pca.absorption_avg,
+            absorption_max=pca.absorption_max,
+            n_assets=pca.n_assets,
+            note=f"主要资产 {pca.n_assets} 项 120 日相关矩阵第一特征值占比；>0.5 表示单因子主导、分散化失效。",
+        )
+    return MLBlock(hmm=hmm_out, pca=pca_out)

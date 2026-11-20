@@ -6,6 +6,7 @@ import { useAlertEvents, useInsights, useScanAlerts } from "../lib/hooks";
 import type {
   ChartSpec,
   CorrMatrix,
+  MLBlock,
   Mover,
   RatioRow,
   RegimeState,
@@ -515,6 +516,180 @@ function RegimeBanner({ r }: { r: RegimeState }) {
   );
 }
 
+const HMM_STATE_COLOR: Record<string, string> = {
+  低波平静: "#5eead4",
+  常态: "#93c5fd",
+  高波紧张: "#fbbf24",
+  危机: "#f87171",
+};
+
+function MLPanel({ ml }: { ml: MLBlock }) {
+  const hmm = ml.hmm;
+  const pca = ml.pca;
+  const curIdx = hmm && hmm.probs.length > 0 ? hmm.probs.indexOf(Math.max(...hmm.probs)) : -1; // 原始状态编号
+  // 转移矩阵的行列都按 states 顺序（已按波动排序）展示需要原 state 下标，
+  // 这里直接按返回的 K×K 原始顺序渲染，标签取排序后的第 K 列。
+  return (
+    <section className="card p-5 space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2 className="text-base font-medium text-text">
+          统计学习模型
+          <span className="ml-2 text-[10px] text-muted font-mono">HMM + PCA</span>
+        </h2>
+        <span className="text-[10px] text-muted">数据自己说话 —— 与左侧规则模型互为对照</span>
+      </div>
+
+      {hmm && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span
+              className="px-2.5 py-1 rounded-full text-xs font-medium"
+              style={{
+                background: (HMM_STATE_COLOR[hmm.current_label ?? ""] ?? "#94a3b8") + "22",
+                color: HMM_STATE_COLOR[hmm.current_label ?? ""] ?? "#94a3b8",
+                border: `1px solid ${(HMM_STATE_COLOR[hmm.current_label ?? ""] ?? "#94a3b8")}55`,
+              }}
+            >
+              当前隐状态：{hmm.current_label ?? "—"}
+            </span>
+            <span className="text-[11px] text-muted">
+              样本 {hmm.sample_start} → {hmm.sample_end}（{hmm.n_obs.toLocaleString()} 个交易日）
+              {hmm.rule_agreement !== null && (
+                <> · 与规则模型月度一致率 {(hmm.rule_agreement * 100).toFixed(0)}%</>
+              )}
+            </span>
+          </div>
+
+          {/* 当日状态概率 */}
+          <div className="space-y-1.5">
+            {hmm.states.map((s) => {
+              const p = hmm.probs[s.state] ?? 0;
+              const c = HMM_STATE_COLOR[s.label] ?? "#94a3b8";
+              return (
+                <div key={s.label} className="flex items-center gap-2">
+                  <span className="text-[11px] w-16 shrink-0" style={{ color: c }}>
+                    {s.label}
+                  </span>
+                  <div className="flex-1 h-2 rounded bg-[#1e293b] overflow-hidden">
+                    <div className="h-full rounded" style={{ width: `${p * 100}%`, background: c }} />
+                  </div>
+                  <span className="font-mono text-[11px] text-muted w-12 text-right">
+                    {(p * 100).toFixed(0)}%
+                  </span>
+                  {s.state === curIdx && <span className="text-accent text-[10px]">◀</span>}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 状态统计表 */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-muted text-left border-b border-line">
+                  <th className="py-1.5 pr-3 font-normal">隐状态</th>
+                  <th className="py-1.5 pr-3 font-normal">天数</th>
+                  <th className="py-1.5 pr-3 font-normal">占比</th>
+                  <th className="py-1.5 pr-3 font-normal" title="状态内平均20日已实现波动（年化）">
+                    波动率
+                  </th>
+                  <th className="py-1.5 pr-3 font-normal" title="状态日后20日标普平均收益">
+                    前瞻20日
+                  </th>
+                  <th className="py-1.5 pr-3 font-normal">胜率</th>
+                  <th className="py-1.5 font-normal" title="1/(1-自转移概率)，期望持续交易日">
+                    持续期
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {hmm.states.map((s) => (
+                  <tr key={s.label} className="border-b border-line/50">
+                    <td className="py-1.5 pr-3" style={{ color: HMM_STATE_COLOR[s.label] }}>
+                      {s.label}
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono">{s.days.toLocaleString()}</td>
+                    <td className="py-1.5 pr-3 font-mono">{(s.share * 100).toFixed(0)}%</td>
+                    <td className="py-1.5 pr-3 font-mono">{s.vol20.toFixed(1)}%</td>
+                    <td
+                      className={`py-1.5 pr-3 font-mono ${
+                        (s.fwd20_mean ?? 0) >= 0 ? "text-danger" : "text-success"
+                      }`}
+                    >
+                      {s.fwd20_mean === null ? "—" : `${s.fwd20_mean.toFixed(2)}%`}
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono">
+                      {s.fwd20_hit === null ? "—" : `${(s.fwd20_hit * 100).toFixed(0)}%`}
+                    </td>
+                    <td className="py-1.5 font-mono">{s.duration.toFixed(0)}天</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 转移矩阵 */}
+          {hmm.transition.length > 0 && (
+            <div className="flex items-start gap-3 flex-wrap">
+              <div>
+                <div className="text-[10px] text-muted mb-1">状态转移矩阵 P(next | current)</div>
+                <div className="inline-block">
+                  {hmm.transition.map((row, i) => (
+                    <div key={i} className="flex gap-0.5 mb-0.5">
+                      {row.map((v, j) => (
+                        <span
+                          key={j}
+                          title={`P(${hmm.states.find((s) => s.state === j)?.label ?? j} | ${
+                            hmm.states.find((s) => s.state === i)?.label ?? i
+                          }) = ${(v * 100).toFixed(1)}%`}
+                          className="inline-block w-9 h-5 rounded-sm text-center leading-5 font-mono text-[9px]"
+                          style={{
+                            background: `rgba(96, 165, 250, ${v * 0.85})`,
+                            color: v > 0.5 ? "#0b1220" : "#94a3b8",
+                          }}
+                        >
+                          {(v * 100).toFixed(0)}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted leading-relaxed max-w-md flex-1 min-w-[240px]">
+                {hmm.note} 持续期=1/(1−自转移概率)。深蓝越深转移概率越高；
+                状态间切换稀疏（对角占优）意味着状态有惯性、可跟踪。
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {pca && (
+        <div className="pt-3 border-t border-line space-y-2">
+          <div className="flex items-baseline gap-3 flex-wrap">
+            <h3 className="text-sm font-medium text-text">相关性吸收比（PCA 第一主因子）</h3>
+            <span
+              className="font-mono text-lg"
+              style={{ color: pca.absorption > 0.5 ? "#f87171" : "#5eead4" }}
+            >
+              {(pca.absorption * 100).toFixed(0)}%
+            </span>
+            {pca.absorption_avg !== null && (
+              <span className="text-[11px] text-muted">
+                近三年均值 {(pca.absorption_avg * 100).toFixed(0)}% / 峰值{" "}
+                {(pca.absorption_max ?? 0) * 100 > 0
+                  ? `${((pca.absorption_max ?? 0) * 100).toFixed(0)}%`
+                  : "—"}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-muted leading-relaxed">{pca.note}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function ThinkTankPage() {
   const { data, isLoading, error } = useInsights();
 
@@ -572,6 +747,7 @@ export default function ThinkTankPage() {
       <div className="px-8 py-6 space-y-6">
         {/* 宏观状态模型（规则分类 + 无前视回测） */}
         {data.regime && <RegimeBanner r={data.regime} />}
+        {data.ml && <MLPanel ml={data.ml} />}
 
         {/* 宏观简报 + 记分卡 */}
         <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">

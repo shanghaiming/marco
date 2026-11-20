@@ -73,6 +73,24 @@ _CATALOG: list[IndicatorDef] = [
     # United Kingdom (partial — BoE direct iadb requires session cookies; FRED carries these)
     IndicatorDef("GBRCPIALLMINMEI", "UK_CPI_YOY", "UK CPI YoY", "M", "%", "inflation", "GB"),
     IndicatorDef("DEXUSUK", "GBPUSD", "GBP/USD Exchange Rate", "D", "rate", "fx", "GB"),
+    # --- 长历史与扩展因子（宏观模型 2.0） ---
+    IndicatorDef("USREC", "USREC", "NBER 衰退标记（1=衰退月）", "M", "0/1", "gdp", "US"),
+    IndicatorDef("INDPRO", "INDPRO", "工业生产指数", "M", "index", "industry", "US"),
+    IndicatorDef("HOUST", "HOUST", "新屋开工（年化千套）", "M", "k", "activity", "US"),
+    IndicatorDef("GFDEGDQ188S", "US_DEBT_GDP", "美国联邦债务/GDP", "Q", "%", "credit", "US"),
+    IndicatorDef("A091RC1Q027SBEA", "US_INT_EXPENSE", "联邦政府利息支出（年化）", "Q", "B$", "credit", "US"),
+    IndicatorDef("M2SL", "M2", "M2 货币供应量", "M", "B$", "monetary", "US"),
+    IndicatorDef("EXPGS", "US_EXPORTS", "美国商品与服务出口（月）", "M", "B$", "trade", "US"),
+    IndicatorDef("IMPGS", "US_IMPORTS", "美国商品与服务进口（月）", "M", "B$", "trade", "US"),
+    IndicatorDef("BOPGSTB", "US_TRADE_BALANCE", "美国贸易差额（月）", "M", "B$", "trade", "US"),
+    IndicatorDef("AAA", "AAA_YIELD", "穆迪 AAA 公司债收益率", "M", "%", "credit", "US"),
+    IndicatorDef("BAA", "BAA_YIELD", "穆迪 BAA 公司债收益率", "M", "%", "credit", "US"),
+    IndicatorDef("BAA10YM", "BAA_SPREAD", "穆迪 BAA−10Y 利差（1953 起）", "M", "%", "credit", "US"),
+    IndicatorDef("AAA10YM", "AAA_SPREAD", "穆迪 AAA−10Y 利差（1953 起）", "M", "%", "credit", "US"),
+    IndicatorDef("GS1", "GS1", "1 年期国债收益率（月频，1953 起）", "M", "%", "yields", "US"),
+    IndicatorDef("GS3", "GS3", "3 年期国债收益率（月频，1953 起）", "M", "%", "yields", "US"),
+    IndicatorDef("GS5", "GS5", "5 年期国债收益率（月频，1953 起）", "M", "%", "yields", "US"),
+    IndicatorDef("GS10", "GS10", "10 年期国债收益率（月频，1953 起）", "M", "%", "yields", "US"),
 ]
 
 

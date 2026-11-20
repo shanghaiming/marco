@@ -30,6 +30,10 @@ dependencies = [
     "orjson==3.10.7",
     "pandas>=2.1.0",
     "jinja2>=3.1.0",
+    # 统计学习层（analysis/models.py）：HMM 隐状态识别。软依赖——缺失时
+    # ML 区块优雅降级为 None，但生产环境必须装上。PCA 用 numpy 特征值分解，
+    # scikit-learn/scipy 仅作为 hmmlearn 的传递依赖引入。
+    "hmmlearn==0.3.3",
 ]
 
 [project.optional-dependencies]

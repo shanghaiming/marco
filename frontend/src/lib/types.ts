@@ -311,6 +311,42 @@ export interface RegimeState {
   n_total: number;
 }
 
+export interface HMMStateRow {
+  state: number;
+  label: string;
+  days: number;
+  share: number;
+  vol20: number;
+  fwd20_mean: number | null;
+  fwd20_hit: number | null;
+  duration: number;
+}
+
+export interface HMMOut {
+  n_obs: number;
+  sample_start: string | null;
+  sample_end: string | null;
+  current_label: string | null;
+  probs: number[];
+  states: HMMStateRow[];
+  transition: number[][];
+  rule_agreement: number | null;
+  note: string;
+}
+
+export interface PCAOut {
+  absorption: number;
+  absorption_avg: number | null;
+  absorption_max: number | null;
+  n_assets: number;
+  note: string;
+}
+
+export interface MLBlock {
+  hmm: HMMOut | null;
+  pca: PCAOut | null;
+}
+
 export interface InsightsPayload {
   as_of: string;
   narrative: string[];
@@ -323,6 +359,7 @@ export interface InsightsPayload {
   scorecard: Scorecard | null;
   ratios: RatioRow[];
   regime: RegimeState | null;
+  ml: MLBlock | null;
   data_notes: string[];
 }
 

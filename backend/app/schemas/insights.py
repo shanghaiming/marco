@@ -136,6 +136,45 @@ class RegimeState(BaseModel):
     n_total: int = 0  # classifiable days in sample
 
 
+class HMMStateRow(BaseModel):
+    """One hidden state: auto-labelled by its mean realized volatility."""
+    state: int                   # 原始状态编号（probs/transition 的下标）
+    label: str
+    days: int
+    share: float
+    vol20: float                 # 状态内平均 20 日已实现波动（年化%）
+    fwd20_mean: float | None = None
+    fwd20_hit: float | None = None
+    duration: float              # 期望持续期 1/(1-p_ii)，日
+
+
+class HMMOut(BaseModel):
+    """Gaussian HMM regime detection — statistical counterpart to the rules."""
+    n_obs: int
+    sample_start: str | None = None
+    sample_end: str | None = None
+    current_label: str | None = None
+    probs: list[float] = []      # P(state) for the latest day
+    states: list[HMMStateRow] = []
+    transition: list[list[float]] = []
+    rule_agreement: float | None = None  # 近 24 个月与规则模型月度一致率
+    note: str = ""
+
+
+class PCAOut(BaseModel):
+    """First-eigenvalue share of the asset correlation matrix (absorption ratio)."""
+    absorption: float
+    absorption_avg: float | None = None   # 近三年均值
+    absorption_max: float | None = None   # 近三年峰值
+    n_assets: int
+    note: str = ""
+
+
+class MLBlock(BaseModel):
+    hmm: HMMOut | None = None
+    pca: PCAOut | None = None
+
+
 class InsightsPayload(BaseModel):
     as_of: datetime
     narrative: list[str]
@@ -148,4 +187,5 @@ class InsightsPayload(BaseModel):
     scorecard: Scorecard | None = None
     ratios: list[RatioRow] = []
     regime: RegimeState | None = None
+    ml: MLBlock | None = None
     data_notes: list[str] = []
