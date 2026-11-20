@@ -640,8 +640,8 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
     if s2:
         rules.append(ScorecardRule(
             id="curve_2s10s", label="2Y-10Y 曲线倒挂", current=f"{s2[-1]:+.2f}pp",
-            detail="倒挂领先美国衰退 6–18 个月",
-            triggered=s2[-1] < 0, severity="critical",
+            detail="深度比长度重要：<−1.5pp 历史衰退 100%（沃尔克期）；久而不深=预期驱动→软着陆（2022-25 验证）",
+            triggered=s2[-1] < 0, severity="critical" if s2[-1] < -1.5 else "warn",
         ))
 
     s3 = v("US_10Y_3M_SPREAD")
