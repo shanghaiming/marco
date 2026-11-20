@@ -958,6 +958,16 @@ def build_insights(session: Session) -> InsightsPayload:
         if hmm.rule_agreement is not None:
             line += f"，与规则模型近 24 个月月度一致率 {hmm.rule_agreement * 100:.0f}%"
         narrative.insert(1, line + "。模型为全样本估计，用于解释结构而非择时信号。")
+    if ml_block is not None and ml_block.recession is not None:
+        rm = ml_block.recession
+        line = (
+            f"【衰退概率】walk-forward 分类模型（{rm.n_obs} 个月样本，样本外 AUC "
+            f"逻辑回归 {rm.auc_logit:.2f}/梯度提升 {rm.auc_gbm:.2f}）判定未来 12 个月衰退概率 "
+            f"{rm.current_prob * 100:.0f}%"
+        )
+        if rm.sahm is not None:
+            line += f"；Sahm 规则值 {rm.sahm:.2f}（触发线 0.50）"
+        narrative.insert(2, line + "。样本外概率史不含前视：每次预测只用到期为止的数据。")
     return InsightsPayload(
         as_of=datetime.now(UTC),
         narrative=narrative,
@@ -976,12 +986,13 @@ def build_insights(session: Session) -> InsightsPayload:
 
 
 def _ml_block(session: Session, spx_full, dgs10_full, regime):
-    """统计学习层：HMM 状态 + PCA 吸收比；软依赖失败时整体返回 None。"""
+    """统计学习层：HMM 状态 + PCA 吸收比 + 衰退概率分类；软依赖失败时逐项降级。"""
     import logging
 
-    from app.schemas.insights import HMMOut, HMMStateRow, MLBlock, PCAOut
+    from app.schemas.insights import HMMOut, HMMStateRow, ImportanceRow, MLBlock, PCAOut, ProbPoint, RecessionOut
 
     from app.analysis.models import build_hmm, build_pca
+    from app.analysis.recession import build_recession_model
 
     logger = logging.getLogger(__name__)
     try:
@@ -994,7 +1005,12 @@ def _ml_block(session: Session, spx_full, dgs10_full, regime):
     except Exception as exc:  # noqa: BLE001
         logger.warning("PCA build failed: %s", exc)
         pca = None
-    if hmm is None and pca is None:
+    try:
+        rec_model = build_recession_model(session)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("recession model build failed: %s", exc)
+        rec_model = None
+    if hmm is None and pca is None and rec_model is None:
         return None
 
     hmm_out = None
@@ -1044,4 +1060,27 @@ def _ml_block(session: Session, spx_full, dgs10_full, regime):
             n_assets=pca.n_assets,
             note=f"主要资产 {pca.n_assets} 项 120 日相关矩阵第一特征值占比；>0.5 表示单因子主导、分散化失效。",
         )
-    return MLBlock(hmm=hmm_out, pca=pca_out)
+
+    rec_out = None
+    if rec_model is not None:
+        rec_out = RecessionOut(
+            n_obs=rec_model.n_obs,
+            start=rec_model.start,
+            end=rec_model.end,
+            n_recessions=rec_model.n_recessions,
+            auc_logit=rec_model.auc_logit,
+            auc_gbm=rec_model.auc_gbm,
+            brier=rec_model.brier,
+            current_prob=rec_model.current_prob,
+            prob_history=[
+                ProbPoint(month=p["month"], p=p["p"], rec=p["rec"])
+                for p in rec_model.prob_history
+            ],
+            importances=[
+                ImportanceRow(feature=r["feature"], label=r["label"], weight=r["weight"])
+                for r in rec_model.importances
+            ],
+            sahm=rec_model.sahm,
+            note=rec_model.note,
+        )
+    return MLBlock(hmm=hmm_out, pca=pca_out, recession=rec_out)

@@ -342,9 +342,37 @@ export interface PCAOut {
   note: string;
 }
 
+export interface ImportanceRow {
+  feature: string;
+  label: string;
+  weight: number;
+}
+
+export interface ProbPoint {
+  month: string;
+  p: number;
+  rec: number;
+}
+
+export interface RecessionOut {
+  n_obs: number;
+  start: string | null;
+  end: string | null;
+  n_recessions: number;
+  auc_logit: number;
+  auc_gbm: number;
+  brier: number;
+  current_prob: number;
+  prob_history: ProbPoint[];
+  importances: ImportanceRow[];
+  sahm: number | null;
+  note: string;
+}
+
 export interface MLBlock {
   hmm: HMMOut | null;
   pca: PCAOut | null;
+  recession: RecessionOut | null;
 }
 
 export interface InsightsPayload {

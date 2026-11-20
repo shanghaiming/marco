@@ -8,7 +8,9 @@ import type {
   CorrMatrix,
   MLBlock,
   Mover,
+  ProbPoint,
   RatioRow,
+  RecessionOut,
   RegimeState,
   Scorecard,
   ThermometerRow as ThermoRow,
@@ -686,7 +688,128 @@ function MLPanel({ ml }: { ml: MLBlock }) {
           <p className="text-[11px] text-muted leading-relaxed">{pca.note}</p>
         </div>
       )}
+
+      {ml.recession && <RecessionPanel rm={ml.recession} />}
     </section>
+  );
+}
+
+/** walk-forward 衰退概率史：SVG 折线 + 衰退期红色阴影 + 0.3 预警线。 */
+function RecessionProbChart({ history }: { history: ProbPoint[] }) {
+  const W = 760;
+  const H = 130;
+  const PAD = 6;
+  const n = history.length;
+  if (n < 2) return null;
+  const x = (i: number) => PAD + (i / (n - 1)) * (W - 2 * PAD);
+  const y = (p: number) => H - PAD - p * (H - 2 * PAD);
+  const pts = history.map((d, i) => `${x(i).toFixed(1)},${y(d.p).toFixed(1)}`).join(" ");
+  // 连续 rec=1 的月份合并成衰退阴影带
+  const bands: Array<[number, number]> = [];
+  let bandStart = -1;
+  history.forEach((d, i) => {
+    if (d.rec === 1 && bandStart < 0) bandStart = i;
+    if (d.rec !== 1 && bandStart >= 0) {
+      bands.push([bandStart, i - 1]);
+      bandStart = -1;
+    }
+  });
+  if (bandStart >= 0) bands.push([bandStart, n - 1]);
+  const last = history[n - 1];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 130 }} preserveAspectRatio="none">
+      {bands.map(([a, b], k) => (
+        <rect
+          key={k}
+          x={x(a) - 0.5}
+          y={PAD}
+          width={Math.max(x(b) - x(a) + 1.5, 1)}
+          height={H - 2 * PAD}
+          fill="#f87171"
+          opacity={0.1}
+        />
+      ))}
+      {/* 网格线 50% */}
+      <line x1={PAD} x2={W - PAD} y1={y(0.5)} y2={y(0.5)} stroke="#3b4252" strokeDasharray="2 4" strokeWidth={0.6} />
+      {/* 0.3 预警线 */}
+      <line x1={PAD} x2={W - PAD} y1={y(0.3)} y2={y(0.3)} stroke="#fbbf24" strokeDasharray="4 3" strokeWidth={0.8} opacity={0.7} />
+      <polyline points={pts} fill="none" stroke="#93c5fd" strokeWidth={1.2} />
+      <circle cx={x(n - 1)} cy={y(last.p)} r={2.4} fill={last.p > 0.3 ? "#f87171" : "#5eead4"} />
+      <text x={W - PAD - 2} y={Math.max(y(last.p) - 5, 10)} textAnchor="end" fontSize={10} fill={last.p > 0.3 ? "#f87171" : "#5eead4"}>
+        {(last.p * 100).toFixed(0)}%
+      </text>
+      <text x={PAD + 2} y={H - 1} fontSize={9} fill="#6b7280">
+        {history[0].month}
+      </text>
+      <text x={W - PAD - 2} y={H - 1} textAnchor="end" fontSize={9} fill="#6b7280">
+        {last.month}
+      </text>
+    </svg>
+  );
+}
+
+function RecessionPanel({ rm }: { rm: RecessionOut }) {
+  const maxAbs = Math.max(...rm.importances.map((r) => Math.abs(r.weight)), 0.001);
+  const top = rm.importances.slice(0, 8);
+  const probColor = rm.current_prob > 0.5 ? "#f87171" : rm.current_prob > 0.3 ? "#fbbf24" : "#5eead4";
+  return (
+    <div className="pt-3 border-t border-line space-y-3">
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">衰退概率（walk-forward 分类模型）</h3>
+        <span className="font-mono text-lg" style={{ color: probColor }}>
+          未来 12 个月：{(rm.current_prob * 100).toFixed(0)}%
+        </span>
+        <span className="text-[11px] text-muted">
+          样本 {rm.start} → {rm.end}（{rm.n_obs} 月 / {rm.n_recessions} 段衰退） · 样本外 AUC
+          逻辑 {rm.auc_logit.toFixed(2)} / 梯度提升 {rm.auc_gbm.toFixed(2)} · Brier{" "}
+          {rm.brier.toFixed(2)}
+        </span>
+        {rm.sahm !== null && (
+          <span
+            className="text-[11px] font-mono"
+            style={{ color: rm.sahm >= 0.5 ? "#f87171" : "#94a3b8" }}
+          >
+            Sahm {rm.sahm.toFixed(2)}（触发线 0.50）
+          </span>
+        )}
+      </div>
+
+      <RecessionProbChart history={rm.prob_history} />
+
+      <div className="space-y-1">
+        <p className="text-[11px] font-medium text-muted">特征重要性（标准化系数，正=推高衰退概率）</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+          {top.map((r) => (
+            <div key={r.feature} className="flex items-center gap-2 text-[11px]">
+              <span className="w-36 shrink-0 text-right text-muted truncate" title={r.label}>
+                {r.label}
+              </span>
+              <div className="flex-1 h-3.5 relative rounded bg-black/20">
+                <div
+                  className="absolute top-0 bottom-0 rounded"
+                  style={{
+                    width: `${(Math.abs(r.weight) / maxAbs) * 50}%`,
+                    left: r.weight >= 0 ? "50%" : undefined,
+                    right: r.weight >= 0 ? undefined : "50%",
+                    background: r.weight >= 0 ? "#f8717155" : "#5eead455",
+                    borderRight: r.weight >= 0 ? "none" : undefined,
+                  }}
+                />
+                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-line" />
+              </div>
+              <span
+                className="w-12 shrink-0 font-mono"
+                style={{ color: r.weight >= 0 ? "#f87171" : "#5eead4" }}
+              >
+                {r.weight >= 0 ? "+" : ""}
+                {r.weight.toFixed(2)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="text-[11px] text-muted leading-relaxed">{rm.note}</p>
+    </div>
   );
 }
 

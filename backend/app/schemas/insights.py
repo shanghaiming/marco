@@ -170,9 +170,40 @@ class PCAOut(BaseModel):
     note: str = ""
 
 
+class ImportanceRow(BaseModel):
+    """Standardized logistic coefficient of one feature (signed)."""
+    feature: str
+    label: str
+    weight: float
+
+
+class ProbPoint(BaseModel):
+    """One out-of-sample month of the walk-forward recession probability."""
+    month: str  # YYYY-MM
+    p: float
+    rec: int    # 当月是否 NBER 衰退（画阴影用）
+
+
+class RecessionOut(BaseModel):
+    """Walk-forward 衰退概率分类模型（逻辑回归 + 梯度提升）。"""
+    n_obs: int
+    start: str | None = None
+    end: str | None = None
+    n_recessions: int
+    auc_logit: float
+    auc_gbm: float
+    brier: float
+    current_prob: float
+    prob_history: list[ProbPoint] = []
+    importances: list[ImportanceRow] = []
+    sahm: float | None = None
+    note: str = ""
+
+
 class MLBlock(BaseModel):
     hmm: HMMOut | None = None
     pca: PCAOut | None = None
+    recession: RecessionOut | None = None
 
 
 class InsightsPayload(BaseModel):
