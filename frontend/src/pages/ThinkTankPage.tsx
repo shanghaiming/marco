@@ -1357,12 +1357,121 @@ function CostShockCard() {
 }
 
 
+/** v13/v15 研究成果：中国货币活化（M1/剪刀差/CLI）+ 美国财富侧唯一有效规则（净资产缩水）。 */
+function CNActivationCard() {
+  const m1 = obsToNums(useIndicatorSeries("CN_M1_YOY", { limit: 240 }).data?.observations);
+  const m2 = obsToNums(useIndicatorSeries("CN_M2_YOY", { limit: 240 }).data?.observations);
+  const cli = obsToNums(useIndicatorSeries("CLI_CN", { limit: 240 }).data?.observations);
+  // HH_NET_WORTH 为季度序列：每个观测点即一季度，同比 = 4 步回看
+  const nw = obsToNums(useIndicatorSeries("HH_NET_WORTH", { limit: 200 }).data?.observations);
+
+  const diffTail = (a: number[], b: number[]): number[] => {
+    const n = Math.min(a.length, b.length);
+    return n ? a.slice(-n).map((x, i) => x - b.slice(-n)[i]) : [];
+  };
+  const scissors = diffTail(m1, m2);
+  const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
+
+  const m1Last = m1.length ? m1[m1.length - 1] : null;
+  const scLast = scissors.length ? scissors[scissors.length - 1] : null;
+  const cliLast = cli.length ? cli[cli.length - 1] : null;
+  const cliMom3 = cli.length >= 4 ? cli[cli.length - 1] - cli[cli.length - 4] : null;
+  const nwLast = nwYoy.length ? nwYoy[nwYoy.length - 1] : null;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
+        <span className="text-[11px] text-muted">
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="中国 M1 同比"
+          values={m1}
+          current={m1Last}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            m1Last === null
+              ? { label: "加载中", tone: "warn" }
+              : m1Last < 5
+                ? { label: "失速触发", tone: "danger" }
+                : m1Last < 8
+                  ? { label: "偏弱", tone: "warn" }
+                  : { label: "活化", tone: "ok" }
+          }
+          note="<5% → 此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）；资金活化度是中国周期最锐的单一读数。"
+          color={m1Last !== null && m1Last < 5 ? "#f87171" : m1Last !== null && m1Last < 8 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="M1−M2 剪刀差"
+          values={scissors}
+          current={scLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+          status={
+            scLast === null
+              ? { label: "加载中", tone: "warn" }
+              : scLast < -5
+                ? { label: "深冻区", tone: "danger" }
+                : scLast < -3
+                  ? { label: "贴近深冻", tone: "warn" }
+                  : { label: "正常", tone: "ok" }
+          }
+          note="<−5pp → PPI 必通缩（−2.6% vs +3.1%）：存款定期化=企业与居民都不花钱，中国版资产负债表冻结仪。"
+          color={scLast !== null && scLast < -5 ? "#f87171" : scLast !== null && scLast < -3 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="中国 CLI 领先指数"
+          values={cli}
+          current={cliLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            cliLast === null
+              ? { label: "加载中", tone: "warn" }
+              : cliLast < 100 && cliMom3 !== null && cliMom3 < 0
+                ? { label: "转空减速带", tone: "danger" }
+                : cliLast < 100
+                  ? { label: "低于趋势", tone: "warn" }
+                  : { label: "扩张", tone: "ok" }
+          }
+          note="<100 且 3 个月下行 = 全球需求减速带；四国同空时美国 12 月衰退 66%——中国先转空往往是全球链条的第一块多米诺。"
+          color={cliLast !== null && cliLast < 100 && cliMom3 !== null && cliMom3 < 0 ? "#f87171" : cliLast !== null && cliLast < 100 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="美国家庭净资产 4 季同比"
+          values={nwYoy}
+          current={nwLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            nwLast === null
+              ? { label: "加载中", tone: "warn" }
+              : nwLast < 0
+                ? { label: "缩水冲击", tone: "danger" }
+                : nwLast < 2
+                  ? { label: "失速", tone: "warn" }
+                  : { label: "安全区", tone: "ok" }
+          }
+          note="<0 → 8 季衰退 53% vs 25%、实际消费 +0.4% vs +2.5%（财富侧唯一有效规则）；膨胀/高估值无预测力——弹性 40 年 2.9×，缩水杀伤在放大。"
+          color={nwLast !== null && nwLast < 0 ? "#f87171" : nwLast !== null && nwLast < 2 ? "#fbbf24" : "#5eead4"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
+        （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速 + 剪刀差贴近深冻，美国净资产
+        +11.9% 安全区；若美国侧转负，叠加中国冻结，将是全球需求的同步收缩。
+      </p>
+    </div>
+  );
+}
+
+
 /** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v12 因子检验成果
+        研究仪表盘 · v4–v15 因子检验成果
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
@@ -1379,6 +1488,9 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
         </div>
         <div className="card p-5 xl:col-span-3">
           <CostShockCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <CNActivationCard />
         </div>
       </div>
     </section>
