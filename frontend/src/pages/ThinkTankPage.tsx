@@ -1384,6 +1384,23 @@ function CNActivationCard() {
   // v27：70 城房价同比（序列本身即 yoy%）与 M2 水平（1998+ 双源拼接）
   const hp = obsToNums(useIndicatorSeries("CN_HOUSE_PRICE_1C", { limit: 240 }).data?.observations);
   const m2 = scMonths.map((k) => m2Map.get(k) as number);
+  // v28：PPI 动量（成本冲击反向规则）与出口动能（诚实否定）按月对齐；
+  // 央行黄金储备月增量 = 金价确认器（v26「无免费源」结论翻案）
+  const ppiObs = useIndicatorSeries("CN_PPI_YOY", { limit: 260 }).data?.observations;
+  const ppiMap = new Map<string, number>();
+  (ppiObs ?? []).forEach((o) => {
+    if (o.value !== null) ppiMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const ppiMonths = Array.from(ppiMap.keys()).sort();
+  const ppi = ppiMonths.map((k) => ppiMap.get(k) as number);
+  const exObs = useIndicatorSeries("CN_EXPORTS_YOY_USD", { limit: 260 }).data?.observations;
+  const exMap = new Map<string, number>();
+  (exObs ?? []).forEach((o) => {
+    if (o.value !== null) exMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const exMonths = Array.from(exMap.keys()).sort();
+  const ex = exMonths.map((k) => exMap.get(k) as number);
+  const gold = obsToNums(useIndicatorSeries("CN_GOLD_RESERVES", { limit: 24 }).data?.observations);
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1395,13 +1412,19 @@ function CNActivationCard() {
   const hpLast = hp.length ? hp[hp.length - 1] : null;
   const m2Last = m2.length ? m2[m2.length - 1] : null;
   const m2Pct = m2Last !== null && m2.length > 24 ? (m2.filter((x) => x < m2Last).length / m2.length) * 100 : null;
+  const ppiLast = ppi.length ? ppi[ppi.length - 1] : null;
+  const ppiChg3 = ppi.length >= 4 ? ppi[ppi.length - 1] - ppi[ppi.length - 4] : null;
+  const exLast = ex.length ? ex[ex.length - 1] : null;
+  const exPct = exLast !== null && ex.length > 24 ? (ex.filter((x) => x < exLast).length / ex.length) * 100 : null;
+  const goldLast = gold.length ? gold[gold.length - 1] : null;
+  const gold12 = gold.length >= 13 ? gold[gold.length - 1] - gold[gold.length - 13] : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1509,6 +1532,55 @@ function CNActivationCard() {
           note={`v27：M2 <8% → 此后 6 月工业增加值 +6.0% vs 其他 +10.3%（实体真拖累 −4.3pp），但股市中位反而 +7.1%（高增 >P80 期中位 −2.4%，均值 +18.6% 全靠 2014-15 牛市）——货币量双通道。当前 ${m2Pct !== null ? m2Pct.toFixed(0) + "% 分位" : ""}（20 年窗口）；超额货币（M2−CPI 高）的载体是房不是股（高超额期房价 +7.8% vs 低 +3.9%）。`}
           color={m2Last !== null && m2Last < 8 ? "#f87171" : m2Last !== null && m2Last < 10 ? "#fbbf24" : "#5eead4"}
         />
+        <GaugeCard
+          title="中国 PPI 3 月动量"
+          values={ppi}
+          current={ppiChg3}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+          status={
+            ppiChg3 === null
+              ? { label: "加载中", tone: "warn" }
+              : ppiChg3 > 1.5
+                ? { label: "成本冲击·上证承压", tone: "danger" }
+                : ppiChg3 < -1.5
+                  ? { label: "回落·宽松受益", tone: "ok" }
+                  : { label: "平稳", tone: "ok" }
+          }
+          note={`v28 反向规则（记分卡第 29 条）：PPI 3 月上行 >1.5pp 后上证 6 月中位 −2.9% vs 下行期 +1.7%（2008+，n=74/79）——成本上行挤压利润并引致紧缩，不是"盈利复苏"买点。当前 PPI ${ppiLast !== null ? ppiLast.toFixed(1) + "%" : ""}，3 月变化 ${ppiChg3 !== null ? ppiChg3.toFixed(1) + "pp" : ""}。`}
+          color={ppiChg3 !== null && ppiChg3 > 1.5 ? "#f87171" : "#5eead4"}
+        />
+        <GaugeCard
+          title="出口同比（美元计）"
+          values={ex}
+          current={exLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            exLast === null
+              ? { label: "加载中", tone: "warn" }
+              : exLast > 20
+                ? { label: "高位热·中性", tone: "warn" }
+                : exLast < 0
+                  ? { label: "收缩区", tone: "warn" }
+                  : { label: "常规区", tone: "ok" }
+          }
+          note={`v28 诚实否定：出口 >20% 月上证 3 月中位 −0.3%，反而 <0 月 +1.4%（n=158/91）——出口热不传导股市（已定价/汇率对冲），冷月份常有政策对冲买点。当前 ${exLast !== null ? exLast.toFixed(1) + "%" : ""}${exPct !== null ? "（" + exPct.toFixed(0) + "% 分位，2008+）" : ""}。`}
+          color={exLast !== null && (exLast > 20 || exLast < 0) ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="央行黄金储备 12 月增量"
+          values={gold}
+          current={gold12}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}万盎司`}
+          status={
+            gold12 === null
+              ? { label: "加载中", tone: "warn" }
+              : gold12 > 0
+                ? { label: "增持中·金价确认器", tone: "ok" }
+                : { label: "减持（罕见）", tone: "warn" }
+          }
+          note={`v28 翻案（v26 曾判"央行购金无免费源"）：三大购金潮（2019-05/2023-04/2025-04）后 12 月金价 +33.7% / +16.7% / +46.5%，3/3 命中；买入月中位 +29.2% vs 非买入 +4.7%（2017+，n=40/66）。注意金价同期处 secular bull，动量与购金共线。当前总储备 ${goldLast !== null ? goldLast.toFixed(0) + " 万盎司" : ""}。`}
+          color={gold12 !== null && gold12 > 0 ? "#5eead4" : "#fbbf24"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1516,7 +1588,10 @@ function CNActivationCard() {
         负区过渡、M2 7.1% 历史最低区、70 城房价同比 +0.05% 贴零线（v27 最需盯的单一
         信号：转负则上证历史中位 −5.2%），美国净资产 +11.9% 安全区。剪刀差深冻历史上
         是上证反向买点（12 月 +12.1%，但 2025-09 后样本外首败 −1.0%）、正区是过热卖点
-        （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。
+        （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。v28 数据修复后
+        新增：PPI 3 月动量 +2.2pp 处成本冲击区（上证 6 月中位 −2.9% vs +1.7%，记分卡
+        第 29 条已触发）、出口 +35.2% 高热但对股市无领先性（诚实否定）、央行连续增持
+        黄金（三大购金潮后金价 12 月 +16.7%~+46.5%，3/3 命中）。
       </p>
     </div>
   );
@@ -1744,7 +1819,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v27 因子检验成果（27 族 · 28 条记分卡规则）
+        研究仪表盘 · v4–v28 因子检验成果（28 族 · 29 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

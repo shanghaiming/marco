@@ -36,29 +36,20 @@ def test_list_indicators_has_global_via_sina():
 
 
 def test_fetch_cn_cpi_yoy_normalizes(monkeypatch):
-    """CPI YoY now uses jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
+    """CPI YoY uses eastmoney schema (v28): 月份 | 全国-同比增长."""
     c = AKShareConnector()
     fake_df = pd.DataFrame(
         {
-            "商品": ["中国CPI年率报告"] * 3,
-            "日期": [
-                datetime(2024, 1, 1, tzinfo=UTC),
-                datetime(2024, 2, 1, tzinfo=UTC),
-                datetime(2024, 3, 1, tzinfo=UTC),
-            ],
-            "今值": [0.9, 0.7, 0.1],
-            "预测值": [None, None, None],
-            "前值": [None, 0.9, 0.7],
+            "月份": ["2024年01月份", "2024年02月份", "坏行"],
+            "全国-同比增长": ["0.9", "0.7", None],
         }
     )
-    monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_cpi_yearly",
-        lambda: fake_df,
-    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_cpi", lambda: fake_df)
     obs = c.fetch_series("CN_CPI_YOY")
-    assert len(obs) == 3
-    assert obs[0].value == Decimal("0.9")
-    assert obs[0].timestamp == datetime(2024, 1, 1, tzinfo=UTC)
+    assert [(o.timestamp.month, o.value) for o in obs] == [
+        (1, Decimal("0.9")),
+        (2, Decimal("0.7")),
+    ]
 
 
 def test_fetch_unknown_series_returns_empty():
@@ -71,7 +62,7 @@ def test_fetch_handles_missing_columns(monkeypatch):
     c = AKShareConnector()
     fake_df = pd.DataFrame({"wrong_column": ["x"]})
     monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_cpi_yearly",
+        "app.connectors.akshare.ak.macro_china_cpi",
         lambda: fake_df,
     )
     obs = c.fetch_series("CN_CPI_YOY")
@@ -153,19 +144,8 @@ def test_fetch_bond_uses_cache(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Extended CN macro indicators (jin10/eastmoney via akshare)
+# Extended CN macro indicators (eastmoney tables, v28 migration)
 # ---------------------------------------------------------------------------
-def _fake_jin10_df(values):
-    """Build a DataFrame matching jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
-    return pd.DataFrame(
-        {
-            "商品": ["test"] * len(values),
-            "日期": [datetime(2024, m, 1, tzinfo=UTC) for m, _ in values],
-            "今值": [v for _, v in values],
-            "预测值": [None] * len(values),
-            "前值": [None] * len(values),
-        }
-    )
 
 
 def test_list_indicators_has_extended_cn_macro():
@@ -183,44 +163,76 @@ def test_list_indicators_has_extended_cn_macro():
     } <= codes
 
 
-def test_fetch_cn_ip_yoy_via_jin10(monkeypatch):
-    """CN_IP_YOY pulls from macro_china_industrial_production_yoy."""
-    c = AKShareConnector()
-    fake_df = _fake_jin10_df([(1, 6.8), (2, 7.0), (3, 4.5)])
-    monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_industrial_production_yoy",
-        lambda: fake_df,
-    )
-    obs = c.fetch_series("CN_IP_YOY")
-    assert len(obs) == 3
-    assert obs[0].value == Decimal("6.8")
-    assert obs[0].source_series_id == "CN_IP_YOY"
-    assert obs[1].value == Decimal("7.0")
-
-
-def test_fetch_cn_exports_yoy_filters_nan(monkeypatch):
-    """jin10 returns NaN for recent unreleased months — adapter should skip them."""
+def test_fetch_cn_ip_yoy_via_gyzjz(monkeypatch):
+    """CN_IP_YOY pulls from eastmoney macro_china_gyzjz (工业增加值指数, v28)."""
     c = AKShareConnector()
     fake_df = pd.DataFrame(
         {
-            "商品": ["x", "x", "x"],
-            "日期": [
-                datetime(2024, 1, 1, tzinfo=UTC),
-                datetime(2024, 2, 1, tzinfo=UTC),
-                datetime(2024, 3, 1, tzinfo=UTC),
-            ],
-            "今值": [7.5, float("nan"), 8.1],
-            "预测值": [None, None, None],
-            "前值": [None, None, None],
+            "月份": ["2026年09月份", "2026年10月份", "坏行"],
+            "同比增长": ["5.5", "4.8", None],
+            "累计增长": ["5.3", "5.3", None],
         }
     )
-    monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_exports_yoy", lambda: fake_df
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_gyzjz", lambda: fake_df)
+    obs = c.fetch_series("CN_IP_YOY")
+    assert [(o.timestamp.month, o.value) for o in obs] == [(9, Decimal("5.5")), (10, Decimal("4.8"))]
+    assert obs[0].source_series_id == "CN_IP_YOY"
+
+
+def test_fetch_cn_hgjck_exports_imports_balance(monkeypatch):
+    """v28：出口/进口/贸易差额共用 cached 海关进出口表（金十源 2025-08 停更）。"""
+    from app.connectors.akshare import _fetch_hgjck
+
+    _fetch_hgjck.cache_clear()
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "月份": ["2026年09月份", "2026年10月份"],
+            "当月出口额-金额": [4.472448e8, 4.123303e8],
+            "当月进口额-金额": [3.139349e8, 3.070530e8],
+            "当月出口额-同比增长": ["36.3", "35.2"],
+            "当月进口额-同比增长": ["31.1", "41.6"],
+        }
     )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_hgjck", lambda: fake_df)
     obs = c.fetch_series("CN_EXPORTS_YOY_USD")
-    assert len(obs) == 2
-    assert obs[0].value == Decimal("7.5")
-    assert obs[1].value == Decimal("8.1")
+    assert [(o.timestamp.month, o.value) for o in obs] == [(9, Decimal("36.3")), (10, Decimal("35.2"))]
+    obs = c.fetch_series("CN_IMPORTS_YOY_USD")
+    assert [(o.timestamp.month, o.value) for o in obs] == [(9, Decimal("31.1")), (10, Decimal("41.6"))]
+    # 贸易差额 = (出口−进口) 千美元 → 亿美元；表按月降序，obs[1] 是 10 月
+    bal = c.fetch_series("CN_TRADE_BALANCE_USD")
+    assert len(bal) == 2
+    expected_oct = (4.123303e8 - 3.070530e8) / 1e5
+    assert abs(float(bal[1].value) - expected_oct) < 0.01
+    _fetch_hgjck.cache_clear()
+
+
+def test_fetch_hgjck_uses_cache(monkeypatch):
+    """海关表跨三条序列只拉一次。"""
+    from app.connectors.akshare import _fetch_hgjck
+
+    _fetch_hgjck.cache_clear()
+    c = AKShareConnector()
+    calls = {"n": 0}
+
+    def _fake():
+        calls["n"] += 1
+        return pd.DataFrame(
+            {
+                "月份": ["2026年10月份"],
+                "当月出口额-金额": [4.1e8],
+                "当月进口额-金额": [3.1e8],
+                "当月出口额-同比增长": ["35.2"],
+                "当月进口额-同比增长": ["41.6"],
+            }
+        )
+
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_hgjck", _fake)
+    c.fetch_series("CN_EXPORTS_YOY_USD")
+    c.fetch_series("CN_IMPORTS_YOY_USD")
+    c.fetch_series("CN_TRADE_BALANCE_USD")
+    assert calls["n"] == 1  # cached
+    _fetch_hgjck.cache_clear()
 
 
 def test_fetch_cn_lpr_1y_via_eastmoney(monkeypatch):
@@ -260,38 +272,89 @@ def test_fetch_cn_money_supply_m2_m1(monkeypatch):
     assert [(o.timestamp.month, o.value) for o in obs1] == [(9, Decimal("3.2")), (10, Decimal("4.4"))]
 
 
-def test_fetch_cn_fx_reserves_jin10(monkeypatch):
-    """FX reserves via jin10 returns balance in billion USD."""
+def test_fetch_cn_fx_and_gold_reserves(monkeypatch):
+    """v28：外储/黄金储备共用 cached 央行储备表（统计时间"2026.9"格式）。"""
+    from app.connectors.akshare import _fetch_fx_gold
+
+    _fetch_fx_gold.cache_clear()
     c = AKShareConnector()
-    fake_df = _fake_jin10_df([(1, 32193), (2, 32258)])
+    fake_df = pd.DataFrame(
+        {
+            "统计时间": ["2026.9", "2026.10"],
+            "黄金储备": [7747.0, 7830.0],
+            "国家外汇储备": [34002.51, 34051.78],
+        }
+    )
     monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_fx_reserves_yearly", lambda: fake_df
+        "app.connectors.akshare.ak.macro_china_foreign_exchange_gold", lambda: fake_df
     )
     obs = c.fetch_series("CN_FX_RESERVES")
-    assert len(obs) == 2
-    assert obs[0].value == Decimal("32193")
+    assert [(o.timestamp.month, o.value) for o in obs] == [
+        (9, Decimal("34002.51")),
+        (10, Decimal("34051.78")),
+    ]
+    gold = c.fetch_series("CN_GOLD_RESERVES")
+    assert [(o.timestamp.month, o.value) for o in gold] == [(9, Decimal("7747.0")), (10, Decimal("7830.0"))]
+    _fetch_fx_gold.cache_clear()
 
 
 def test_fetch_cn_pmi_non_manufacturing(monkeypatch):
-    """Non-manufacturing PMI via jin10 — index value around 50-55."""
+    """v28：非制造业 PMI 改走东财 macro_china_pmi 表的"非制造业-指数"列。"""
     c = AKShareConnector()
-    fake_df = _fake_jin10_df([(1, 50.3), (2, 51.5)])
-    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_non_man_pmi", lambda: fake_df)
-    obs = c.fetch_series("CN_PMI_NON_MANUFACTURING")
-    assert len(obs) == 2
-    assert obs[0].value == Decimal("50.3")
-
-
-def test_fetch_cn_trade_balance_jin10(monkeypatch):
-    """Trade balance via jin10 — billion USD."""
-    c = AKShareConnector()
-    fake_df = _fake_jin10_df([(1, 75.3), (2, 98.2)])
-    monkeypatch.setattr(
-        "app.connectors.akshare.ak.macro_china_trade_balance", lambda: fake_df
+    fake_df = pd.DataFrame(
+        {
+            "月份": ["2026年09月份", "2026年10月份"],
+            "制造业-指数": [50.1, 49.3],
+            "制造业-同比增长": [0.2, -1.6],
+            "非制造业-指数": [50.2, 49.7],
+            "非制造业-同比增长": [-0.8, -1.0],
+        }
     )
-    obs = c.fetch_series("CN_TRADE_BALANCE_USD")
-    assert len(obs) == 2
-    assert obs[0].value == Decimal("75.3")
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_pmi", lambda: fake_df)
+    obs = c.fetch_series("CN_PMI_NON_MANUFACTURING")
+    assert [(o.timestamp.month, o.value) for o in obs] == [(9, Decimal("50.2")), (10, Decimal("49.7"))]
+
+
+def test_fetch_cn_gdp_yoy_quarterly_cumulative(monkeypatch):
+    """v28：GDP 同比改走东财 macro_china_gdp 累计季表，时间戳归一季首日。"""
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "季度": ["2026年第1-3季度", "2026年第1-2季度", "2026年第1季度", "坏行"],
+            "国内生产总值-同比增长": [4.6, 4.7, 5.0, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_gdp", lambda: fake_df)
+    obs = c.fetch_series("CN_GDP_YOY")
+    assert [(o.timestamp.month, o.value) for o in obs] == [
+        (7, Decimal("4.6")),  # 1-3 季度累计 → Q3 → 7 月 1 日
+        (4, Decimal("4.7")),
+        (1, Decimal("5.0")),
+    ]
+
+
+def test_fetch_cn_urban_unemployment_filters_item(monkeypatch):
+    """v28 新序列：城镇调查失业率——长表过滤 item（带尾随空格）+ "202610" 日期。"""
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "date": ["202610", "202610", "202609"],
+            "item": [
+                "全国城镇调查失业率 ",  # 东财源 item 带尾随空格
+                "全国城镇本地户籍劳动力失业率 ",
+                "全国城镇调查失业率 ",
+            ],
+            "value": ["5.1", "5.2", "5.0"],
+        }
+    )
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.macro_china_urban_unemployment", lambda: fake_df
+    )
+    obs = c.fetch_series("CN_URBAN_UNEMPLOYMENT")
+    assert [(o.timestamp.year, o.timestamp.month, o.value) for o in obs] == [
+        (2026, 10, Decimal("5.1")),
+        (2026, 9, Decimal("5.0")),
+    ]
 
 
 def test_fetch_extended_unknown_returns_empty():

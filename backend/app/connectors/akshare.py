@@ -159,15 +159,107 @@ def _make_jin10_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observa
 
 
 # ---------------------------------------------------------------------------
-# Money-supply adapter — eastmoney table: 月份("2008年03月份") | 货币(M1)-同比增长
+# East-money monthly table adapter — 月份("2008年03月份") | <value column>
+# Shared by money supply (v26) and the v28 jin10→eastmoney migration family
+# (CPI/PPI/IP/PMI/海关进出口), all of which use the same 东财月份 row key.
 # ---------------------------------------------------------------------------
-def _money_supply_adapter(column: str, code: str):
-    """东财货币供给表适配器工厂：按列名取同比（M1/M2 共用同一接口）。"""
+def _monthly_table_adapter(column: str, code: str):
+    """东财月度宏观表适配器工厂：解析"YYYY年MM月份"行键，按列名取值。"""
 
     def _adapter(df: pd.DataFrame) -> list[Observation]:
         obs: list[Observation] = []
         for _, row in df.iterrows():
-            m = re.fullmatch(r"(\d{4})年(\d{2})月份?", str(row.get("月份", "")))
+            ts = _parse_month(str(row.get("月份", "")))
+            if ts is None:
+                continue
+            value = _safe_decimal(row.get(column))
+            if value is None:
+                continue
+            obs.append(Observation(code, ts, value))
+        return obs
+
+    return _adapter
+
+
+_money_supply_m1_adapter = _monthly_table_adapter("货币(M1)-同比增长", "CN_M1_YOY")
+_money_supply_m2_adapter = _monthly_table_adapter("货币和准货币(M2)-同比增长", "CN_M2_YOY")
+
+# v28：金十族 2025-08 集体停更，以下七条全部切东财表（时间戳口径同步从
+# "发布日"改为"数据月 1 日"，与其余在活中国序列一致）。
+_hgjck_export_adapter = _monthly_table_adapter("当月出口额-同比增长", "CN_EXPORTS_YOY_USD")
+_hgjck_import_adapter = _monthly_table_adapter("当月进口额-同比增长", "CN_IMPORTS_YOY_USD")
+
+
+def _trade_balance_adapter(df: pd.DataFrame) -> list[Observation]:
+    """贸易差额（亿美元）= (当月出口额−当月进口额)，东财表金额单位为千美元。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_month(str(row.get("月份", "")))
+        exp_v = _safe_decimal(row.get("当月出口额-金额"))
+        imp_v = _safe_decimal(row.get("当月进口额-金额"))
+        if ts is None or exp_v is None or imp_v is None:
+            continue
+        balance_yi = (float(exp_v) - float(imp_v)) / 1e5  # 千美元 → 亿美元
+        obs.append(Observation("CN_TRADE_BALANCE_USD", ts, _safe_decimal(balance_yi)))
+    return obs
+
+
+def _pmi_nonman_adapter(df: pd.DataFrame) -> list[Observation]:
+    """非制造业 PMI：与制造业共用东财 macro_china_pmi 表，取"非制造业-指数"列。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_month(str(row.get("月份", "")))
+        value = _safe_decimal(row.get("非制造业-指数"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_PMI_NON_MANUFACTURING", ts, value))
+    return obs
+
+
+def _gdp_em_adapter(df: pd.DataFrame) -> list[Observation]:
+    """GDP 累计同比（季）：季度列形如"2026年第1-3季度"，惰性匹配取累计终点季。
+
+    东财表是"第1-N季度"累计口径（与金十发布口径同为累计同比），时间戳
+    归一到季度首日（1/4/7/10 月 1 日）。
+    """
+    q_month = {1: 1, 2: 4, 3: 7, 4: 10}
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        m = re.search(r"(\d{4})年.*?([1-4])季度", str(row.get("季度", "")))
+        if not m:
+            continue
+        ts = datetime(int(m.group(1)), q_month[int(m.group(2))], 1, tzinfo=UTC)
+        value = _safe_decimal(row.get("国内生产总值-同比增长"))
+        if value is None:
+            continue
+        obs.append(Observation("CN_GDP_YOY", ts, value))
+    return obs
+
+
+def _urban_unemployment_adapter(df: pd.DataFrame) -> list[Observation]:
+    """城镇调查失业率：长表 date("202610") | item | value，取"全国城镇调查失业率"。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        if str(row.get("item", "")).strip() != "全国城镇调查失业率":
+            continue
+        m = re.fullmatch(r"(\d{4})(\d{2})", str(row.get("date", "")).strip())
+        if not m:
+            continue
+        ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+        value = _safe_decimal(row.get("value"))
+        if value is None:
+            continue
+        obs.append(Observation("CN_URBAN_UNEMPLOYMENT", ts, value))
+    return obs
+
+
+def _fx_gold_adapter(column: str, code: str):
+    """央行外汇/黄金储备表适配器工厂：统计时间"2026.9"，按列取值。"""
+
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            m = re.fullmatch(r"(\d{4})\.(\d{1,2})", str(row.get("统计时间", "")))
             if not m:
                 continue
             ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
@@ -180,8 +272,8 @@ def _money_supply_adapter(column: str, code: str):
     return _adapter
 
 
-_money_supply_m1_adapter = _money_supply_adapter("货币(M1)-同比增长", "CN_M1_YOY")
-_money_supply_m2_adapter = _money_supply_adapter("货币和准货币(M2)-同比增长", "CN_M2_YOY")
+_fx_reserves_adapter = _fx_gold_adapter("国家外汇储备", "CN_FX_RESERVES")
+_gold_reserves_adapter = _fx_gold_adapter("黄金储备", "CN_GOLD_RESERVES")
 
 
 # ---------------------------------------------------------------------------
@@ -377,7 +469,7 @@ _CATALOG = [
     IndicatorDef("CN_IP_YOY", "CN_IP_YOY", "工业增加值同比", "M", "%", "activity", "CN"),
     IndicatorDef("CN_EXPORTS_YOY_USD", "CN_EXPORTS_YOY_USD", "出口同比（美元计价）", "M", "%", "trade", "CN"),
     IndicatorDef("CN_IMPORTS_YOY_USD", "CN_IMPORTS_YOY_USD", "进口同比（美元计价）", "M", "%", "trade", "CN"),
-    IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "贸易差额（美元）", "M", "bn_usd", "trade", "CN"),
+    IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "贸易差额（亿美元）", "M", "100m_usd", "trade", "CN"),
     IndicatorDef("CN_M2_YOY", "CN_M2_YOY", "M2货币供应同比", "M", "%", "monetary", "CN"),
     IndicatorDef(
         "CN_M1_YOY",
@@ -404,6 +496,10 @@ _CATALOG = [
     IndicatorDef("CN_SOCIAL_FINANCING", "CN_SOCIAL_FINANCING", "社会融资规模增量", "M", "100M CNY", "credit", "CN",
                  description="中国信贷脉冲之母：社融 TTM/名义 GDP 领先 PPI 与全球工业 6-9 个月。"),
     IndicatorDef("CN_RETAIL_YOY", "CN_RETAIL_YOY", "社会消费品零售总额同比", "M", "%", "consumer", "CN"),
+    IndicatorDef("CN_GOLD_RESERVES", "CN_GOLD_RESERVES", "央行黄金储备（万盎司）", "M", "moz", "reserves", "CN",
+                 description="1978 年起月度（早期年度）。v28 起新入库——此前结论\"央行购金无免费源\"由本表翻案。"),
+    IndicatorDef("CN_URBAN_UNEMPLOYMENT", "CN_URBAN_UNEMPLOYMENT", "城镇调查失业率", "M", "%", "labor", "CN",
+                 description="2018 年起月度。中国劳动市场唯一月频序列，Sahm 式规则的原料。"),
     IndicatorDef("CN_REALESTATE_INDEX", "CN_REALESTATE_INDEX", "国房景气指数", "M", "index", "housing", "CN",
                  description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
     IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
@@ -450,22 +546,28 @@ _CATALOG = [
 #   ("simple", fetcher_name, adapter)                — call fetcher(), pass df to adapter
 #   ("sina_index", symbol, adapter)                  — call index_us_stock_sina(symbol=...)
 #   ("bond_zh_us_rate", None, adapter)               — shared call, cache via lru_cache
+#   ("hgjck", None, adapter)                          — shared 海关进出口 call, cached
+#   ("fx_gold", None, adapter)                        — shared 央行储备 call, cached
 #   ("usdcny", None, adapter)                        — call currency_boc_sina(symbol="美元")
 _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation]]]] = {
-    "CN_CPI_YOY": ("simple", "macro_china_cpi_yearly", _make_jin10_adapter("CN_CPI_YOY")),
-    "CN_PPI_YOY": ("simple", "macro_china_ppi_yearly", _make_jin10_adapter("CN_PPI_YOY")),
+    # v28 数据修复第二波：金十源 2025-08 集体停更，九条序列全部切东财表。
+    # 时间戳口径从金十"发布日"（数据月+1）统一为东财"数据月 1 日"。
+    "CN_CPI_YOY": ("simple", "macro_china_cpi", _monthly_table_adapter("全国-同比增长", "CN_CPI_YOY")),
+    "CN_PPI_YOY": ("simple", "macro_china_ppi", _monthly_table_adapter("当月同比增长", "CN_PPI_YOY")),
     "CN_PMI_MANUFACTURING": ("simple", "macro_china_pmi", _pmi_adapter),
-    "CN_GDP_YOY": ("simple", "macro_china_gdp_yearly", _make_jin10_adapter("CN_GDP_YOY")),
-    "CN_IP_YOY": ("simple", "macro_china_industrial_production_yoy", _make_jin10_adapter("CN_IP_YOY")),
-    "CN_EXPORTS_YOY_USD": ("simple", "macro_china_exports_yoy", _make_jin10_adapter("CN_EXPORTS_YOY_USD")),
-    "CN_IMPORTS_YOY_USD": ("simple", "macro_china_imports_yoy", _make_jin10_adapter("CN_IMPORTS_YOY_USD")),
-    "CN_TRADE_BALANCE_USD": ("simple", "macro_china_trade_balance", _make_jin10_adapter("CN_TRADE_BALANCE_USD")),
+    "CN_GDP_YOY": ("simple", "macro_china_gdp", _gdp_em_adapter),
+    "CN_IP_YOY": ("simple", "macro_china_gyzjz", _monthly_table_adapter("同比增长", "CN_IP_YOY")),
+    "CN_EXPORTS_YOY_USD": ("hgjck", None, _hgjck_export_adapter),
+    "CN_IMPORTS_YOY_USD": ("hgjck", None, _hgjck_import_adapter),
+    "CN_TRADE_BALANCE_USD": ("hgjck", None, _trade_balance_adapter),
     # v26 数据新鲜度审计：金十 macro_china_m2_yearly 已停更（2025-08），
     # M2 与 M1 一同改走东财 macro_china_money_supply（央行口径，2008+，仍在更新）。
     "CN_M2_YOY": ("simple", "macro_china_money_supply", _money_supply_m2_adapter),
     "CN_M1_YOY": ("simple", "macro_china_money_supply", _money_supply_m1_adapter),
-    "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_non_man_pmi", _make_jin10_adapter("CN_PMI_NON_MANUFACTURING")),
-    "CN_FX_RESERVES": ("simple", "macro_china_fx_reserves_yearly", _make_jin10_adapter("CN_FX_RESERVES")),
+    "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_pmi", _pmi_nonman_adapter),
+    "CN_FX_RESERVES": ("fx_gold", None, _fx_reserves_adapter),
+    "CN_GOLD_RESERVES": ("fx_gold", None, _gold_reserves_adapter),
+    "CN_URBAN_UNEMPLOYMENT": ("simple", "macro_china_urban_unemployment", _urban_unemployment_adapter),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
     "CN_SOCIAL_FINANCING": ("simple", "macro_china_shrzgm", _shrzgm_adapter),
     "CN_RETAIL_YOY": ("simple", "macro_china_consumer_goods_retail", _retail_adapter),
@@ -501,6 +603,18 @@ def _fetch_bond_zh_us_rate() -> pd.DataFrame:
     return ak.bond_zh_us_rate(start_date="2000-01-01")
 
 
+@lru_cache(maxsize=1)
+def _fetch_hgjck() -> pd.DataFrame:
+    """Cached call — 海关进出口表同时供出口/进口/贸易差额三条序列。"""
+    return ak.macro_china_hgjck()
+
+
+@lru_cache(maxsize=1)
+def _fetch_fx_gold() -> pd.DataFrame:
+    """Cached call — 央行储备表同时供外汇储备/黄金储备两条序列。"""
+    return ak.macro_china_foreign_exchange_gold()
+
+
 class AKShareConnector(BaseConnector):
     """Connector for AKShare — Chinese macro + global market data via Sina/Eastmoney."""
 
@@ -526,6 +640,10 @@ class AKShareConnector(BaseConnector):
                 df = ak.index_us_stock_sina(symbol=payload)
             elif kind == "bond_zh_us_rate":
                 df = _fetch_bond_zh_us_rate()
+            elif kind == "hgjck":
+                df = _fetch_hgjck()
+            elif kind == "fx_gold":
+                df = _fetch_fx_gold()
             elif kind == "shibor":
                 df = ak.rate_interbank(
                     market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload

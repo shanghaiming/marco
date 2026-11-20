@@ -985,6 +985,19 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=rm2_yoy < 0, severity="warn",
         ))
 
+    # ---- v28 研究规则（检验 28.0 数据修复后首验） ----
+    ppi_cn = _month_map(cache, "CN_PPI_YOY")
+    if len(ppi_cn) >= 4:
+        keys = sorted(ppi_cn)
+        ppi_chg3 = ppi_cn[keys[-1]] - ppi_cn[keys[-4]]
+        rules.append(ScorecardRule(
+            id="cn_ppi_momentum", label="中国 PPI 3 月上行 >1.5pp（成本冲击）",
+            current=f"{ppi_chg3:+.1f}pp（{ppi_cn[keys[-1]]:+.1f}%）",
+            detail="反向规则：PPI 3 月上行 >1.5pp 后上证 6 月中位 −2.9% vs 下行期 +1.7%"
+                   "（2008+，n=74/79）——成本上行挤压利润并引致紧缩，非盈利复苏信号",
+            triggered=ppi_chg3 > 1.5, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
