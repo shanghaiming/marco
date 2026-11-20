@@ -877,6 +877,34 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=sahm >= 0.5, severity="critical",
             ))
 
+    # ---- v20 研究规则（检验 20.0 曲线形态 II） ----
+    s2m = _month_map(cache, "US_2Y10Y_SPREAD")
+    d10m = _month_map(cache, "DGS10")
+    if len(s2m) >= 4 and len(d10m) >= 4:
+        k2, k10 = sorted(s2m), sorted(d10m)
+        c3 = s2m[k2[-1]] - s2m[k2[-4]]
+        y3 = d10m[k10[-1]] - d10m[k10[-4]]
+        bull = c3 >= 0.3 and y3 < 0
+        bear = c3 >= 0.3 and y3 > 0.3
+        state = "牛陡（2Y 驱动）" if bull else ("熊陡（10Y 驱动）" if bear else ("走陡" if c3 >= 0.3 else "平静/走平"))
+        rules.append(ScorecardRule(
+            id="bull_steepener", label="曲线修复方式（牛陡=衰退路径）",
+            current=f"{state}：曲线 3m {c3:+.2f}pp / 10Y 3m {y3:+.2f}pp",
+            detail="修复方式决定命运：牛陡（降息投降）→ 12 月衰退 51%、SPX −14.1%；"
+                   "熊陡（增长重定价）→ 19%、SPX +15.4%（1976+）",
+            triggered=bull, severity="critical",
+        ))
+
+    sp3010m = _month_map(cache, "US_30Y10Y_SPREAD")
+    if sp3010m:
+        cur_le = sp3010m[max(sp3010m)]
+        rules.append(ScorecardRule(
+            id="long_end_inversion", label="长端 30Y−10Y 倒挂（危机标记）",
+            current=f"{cur_le:+.2f}pp",
+            detail="<0 → 12 月衰退 64% vs 14%（1977+；触发聚集于 2008-10/2020-21 购买压制期=危机确认）",
+            triggered=cur_le < 0, severity="critical",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
