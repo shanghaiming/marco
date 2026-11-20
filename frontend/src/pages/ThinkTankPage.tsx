@@ -1010,6 +1010,10 @@ function GlobalClockCard() {
       <p className="mt-1.5 text-[11px] text-muted leading-relaxed">
         规则（1955+，n=218）：CLI&lt;100 且 3 个月动量为负 → 未来 12 个月衰退概率 54%（其他月份 15%）。
         中国 CLI 转空 → 6 个月后 PPI 承压（转空期均值 −0.32% vs 其他 +1.44%）。
+        四国同步转空 {queries.filter(({ nums }) => {
+          const last = nums[nums.length - 1];
+          return last < 100 && last - (nums.length > 3 ? nums[nums.length - 4] : last) < 0;
+        }).length}/4——历史上四国同空 → 美国 12 月衰退 66%（v14 全球同步族）。
       </p>
     </div>
   );
@@ -1592,6 +1596,107 @@ function LaborMomentumCard() {
 }
 
 
+/** v23 研究成果：信用与恐慌仪表——动量有效、水平无效（1953+/1990+）。 */
+function CreditPanicCard() {
+  // BAA_SPREAD 月度（1953+，单位 pp）；12m 走扩按同频序列 12 步回看
+  const baa = obsToNums(useIndicatorSeries("BAA_SPREAD", { limit: 720 }).data?.observations);
+  const vix = obsToNums(useIndicatorSeries("VIX", { limit: 720 }).data?.observations);
+  const hy = obsToNums(useIndicatorSeries("HY_OAS", { limit: 720 }).data?.observations);
+
+  const baaChg = baa.length >= 13 ? baa.slice(12).map((x, i) => (x - baa[i]) * 100) : [];
+  const baaLast = baa.length ? baa[baa.length - 1] : null;
+  const chgLast = baaChg.length ? baaChg[baaChg.length - 1] : null;
+  const pctile =
+    baa.length && baaLast !== null
+      ? (baa.filter((v) => v < baaLast).length / baa.length) * 100
+      : null;
+  const vixLast = vix.length ? vix[vix.length - 1] : null;
+  const hyLast = hy.length ? hy[hy.length - 1] : null;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">信用与恐慌仪表</h3>
+        <span className="text-[11px] text-muted">
+          BAA 12m 走扩（1953+）· BAA 水平分位 · VIX（1990+）· 高收益利差（2023-11 起，FRED 付费墙后仅近 3 年）
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="BAA 利差 12m 走扩"
+          values={baaChg}
+          current={chgLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}bp`}
+          status={
+            chgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : chgLast > 75
+                ? { label: "急扩", tone: "danger" }
+                : chgLast > 25
+                  ? { label: "走扩", tone: "warn" }
+                  : { label: "收窄/平", tone: "ok" }
+          }
+          note="v23 动量单调料王：>75bp → 12 月衰退 54%、50~75 → 44%、25~50 → 37%、收窄 → 13%（基准 26%，1953+）。利差的变化方向包含信息，水平不包含。"
+          color={chgLast !== null && chgLast > 75 ? "#f87171" : chgLast !== null && chgLast > 25 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="BAA 水平历史分位"
+          values={baa}
+          current={baaLast}
+          fmt={(v) => `${v.toFixed(2)}pp / ${pctile === null ? "-" : pctile.toFixed(0)}%分位`}
+          status={
+            baaLast === null
+              ? { label: "加载中", tone: "warn" }
+              : baaLast > 2.9
+                ? { label: "极宽（滞后指标）", tone: "warn" }
+                : { label: "水平无领先信息", tone: "ok" }
+          }
+          note="教科书级阴性：>1.8pp 衰退率 22% 反而低于其他 30%——高利差聚集在复苏早期与高利率年代（滞后不领先）；唯 >1.8pp 且曲线倒挂 = 晚期确认 63% vs 24%。"
+          color={baaLast !== null && baaLast > 2.9 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="VIX 恐慌指数"
+          values={vix}
+          current={vixLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            vixLast === null
+              ? { label: "加载中", tone: "warn" }
+              : vixLast > 30
+                ? { label: "恐慌阈值", tone: "danger" }
+                : vixLast > 20
+                  ? { label: "偏高", tone: "warn" }
+                  : { label: "正常", tone: "ok" }
+          }
+          note=">30 → 此后 12 月衰退 38% vs 16%（n=32）；月均 ≥40 史上仅 2 次（2008-10/2020-03）无统计力；首触 ≥30 后 6 月 SPX +7.6%（买恐慌成立，n=6 小样本）。"
+          color={vixLast !== null && vixLast > 30 ? "#f87171" : vixLast !== null && vixLast > 20 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="高收益债利差 OAS"
+          values={hy}
+          current={hyLast}
+          fmt={(v) => `${v.toFixed(2)}%`}
+          status={
+            hyLast === null
+              ? { label: "加载中", tone: "warn" }
+              : hyLast > 6
+                ? { label: "高收益承压", tone: "warn" }
+                : { label: "参考（短史）", tone: "ok" }
+          }
+          note="FRED 已将 ICE BofA 利差全史转为付费（免费 key 仅 2023-11+），3 年短史仅供水平参考；长史结论看左两张 BAA 表（Moody's 口径不受限）。"
+          color={hyLast !== null && hyLast > 6 ? "#fbbf24" : "#5eead4"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        信用端剖面仪：BAA 动量收窄 + 水平低分位 + VIX 未触 30 = 信用与恐慌市场
+        完全没定价衰退——与价格端记分卡红字构成"滞胀 Lite"的第三块拼图
+        （价格端报警、劳动端安静、信用端无所谓）；三者同红才是全面衰退定价。
+      </p>
+    </div>
+  );
+}
+
+
 /** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
@@ -1620,6 +1725,9 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
         </div>
         <div className="card p-5 xl:col-span-3">
           <LaborMomentumCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <CreditPanicCard />
         </div>
       </div>
     </section>
