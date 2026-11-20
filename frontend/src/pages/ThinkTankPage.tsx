@@ -2,12 +2,13 @@ import { Link } from "react-router-dom";
 import ReactECharts from "echarts-for-react";
 import PageHeader from "../components/PageHeader";
 import MiniSpark from "../components/MiniSpark";
-import { useAlertEvents, useInsights, useScanAlerts } from "../lib/hooks";
+import { useAlertEvents, useIndicatorSeries, useInsights, useScanAlerts } from "../lib/hooks";
 import type {
   ChartSpec,
   CorrMatrix,
   MLBlock,
   Mover,
+  ObservationPoint,
   ProbPoint,
   RatioRow,
   RecessionOut,
@@ -813,6 +814,365 @@ function RecessionPanel({ rm }: { rm: RecessionOut }) {
   );
 }
 
+/* ---------------------------------------------------------------------------
+ * 研究仪表盘（v4–v6 因子检验成果落地）
+ * ------------------------------------------------------------------------- */
+
+/** 连续 rec=1 的月份合并成 [起, 止] 索引带（供 SVG 阴影）。 */
+function recessionBands(history: ProbPoint[]): Array<[number, number]> {
+  const bands: Array<[number, number]> = [];
+  let bandStart = -1;
+  history.forEach((d, i) => {
+    if (d.rec === 1 && bandStart < 0) bandStart = i;
+    if (d.rec !== 1 && bandStart >= 0) {
+      bands.push([bandStart, i - 1]);
+      bandStart = -1;
+    }
+  });
+  if (bandStart >= 0) bands.push([bandStart, history.length - 1]);
+  return bands;
+}
+
+function obsToNums(obs: ObservationPoint[] | undefined): number[] {
+  return (obs ?? [])
+    .map((o) => (o.value === null ? NaN : Number(o.value)))
+    .filter((v) => isFinite(v));
+}
+
+/** v4-15.7：分析师调查衰退概率 vs 本平台 walk-forward 模型概率对照。 */
+function SurveyVsModelCard({ history }: { history: ProbPoint[] }) {
+  const survey = useIndicatorSeries("SURVEY_REC_PROB", { limit: 700 });
+  const smap = new Map<string, number>();
+  (survey.data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) smap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+
+  const W = 760;
+  const H = 140;
+  const PAD = 6;
+  const n = history.length;
+  const x = (i: number) => PAD + (i / (n - 1)) * (W - 2 * PAD);
+  const y = (p: number) => H - PAD - p * (H - 2 * PAD);
+  const modelPts = history.map((d, i) => `${x(i).toFixed(1)},${y(d.p).toFixed(1)}`).join(" ");
+  // 调查概率与模型月对齐（调查是季度/月度混合，缺月断开）
+  const surveySegs: string[][] = [[]];
+  history.forEach((d, i) => {
+    const v = smap.get(d.month);
+    if (v !== undefined && v >= 0 && v <= 1) {
+      surveySegs[surveySegs.length - 1].push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    } else if (surveySegs[surveySegs.length - 1].length > 0) {
+      surveySegs.push([]);
+    }
+  });
+  const bands = recessionBands(history);
+  const lastModel = history[n - 1];
+  const lastSurveyObs = (survey.data?.observations ?? []).filter((o) => o.value !== null).slice(-1)[0];
+  const lastSurvey = lastSurveyObs ? Number(lastSurveyObs.value) : null;
+  const gap = lastSurvey !== null ? lastSurvey - lastModel.p : null;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">衰退概率对照：分析师调查 vs 本平台模型</h3>
+        {lastSurvey !== null && (
+          <span className="font-mono text-lg" style={{ color: lastSurvey > 0.3 ? "#fbbf24" : "#94a3b8" }}>
+            调查 {(lastSurvey * 100).toFixed(0)}%
+          </span>
+        )}
+        <span className="font-mono text-lg" style={{ color: lastModel.p > 0.3 ? "#f87171" : "#5eead4" }}>
+          模型 {(lastModel.p * 100).toFixed(0)}%
+        </span>
+        {gap !== null && Math.abs(gap) > 0.1 && (
+          <span className="badge bg-warning/10 text-warning">
+            背离 {(gap * 100).toFixed(0)}pp —— 共识更悲观（软数据领先、硬数据未确认）
+          </span>
+        )}
+      </div>
+
+      {n >= 2 && (
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 140 }} preserveAspectRatio="none">
+          {bands.map(([a, b], k) => (
+            <rect
+              key={k}
+              x={x(a) - 0.5}
+              y={PAD}
+              width={Math.max(x(b) - x(a) + 1.5, 1)}
+              height={H - 2 * PAD}
+              fill="#f87171"
+              opacity={0.1}
+            />
+          ))}
+          <line x1={PAD} x2={W - PAD} y1={y(0.3)} y2={y(0.3)} stroke="#fbbf24" strokeDasharray="4 3" strokeWidth={0.8} opacity={0.7} />
+          {surveySegs
+            .filter((seg) => seg.length > 1)
+            .map((seg, k) => (
+              <polyline key={k} points={seg.join(" ")} fill="none" stroke="#fbbf24" strokeWidth={1.1} strokeDasharray="3 2" opacity={0.9} />
+            ))}
+          <polyline points={modelPts} fill="none" stroke="#93c5fd" strokeWidth={1.2} />
+          <circle cx={x(n - 1)} cy={y(lastModel.p)} r={2.2} fill={lastModel.p > 0.3 ? "#f87171" : "#5eead4"} />
+          <text x={PAD + 2} y={H - 1} fontSize={9} fill="#6b7280">
+            {history[0].month}
+          </text>
+          <text x={W - PAD - 2} y={H - 1} textAnchor="end" fontSize={9} fill="#6b7280">
+            {lastModel.month}
+          </text>
+        </svg>
+      )}
+
+      <div className="mt-1 flex gap-4 text-[11px] text-muted flex-wrap">
+        <span>
+          <span className="inline-block w-4 h-0.5 bg-[#93c5fd] align-middle mr-1" />
+          模型（walk-forward）
+        </span>
+        <span>
+          <span className="inline-block w-4 h-0.5 bg-[#fbbf24] align-middle mr-1" style={{ backgroundImage: "linear-gradient(90deg,#fbbf24 60%,transparent 40%)" }} />
+          调查（专业共识）
+        </span>
+        <span>12 个月前瞻 AUC：调查 0.88 vs 模型 0.80/0.73</span>
+      </div>
+      <p className="mt-1 text-[11px] text-muted leading-relaxed">
+        调查（SPF/WSJ 经济学家预期）胜在校准与共识，模型胜在月频更新与特征归因（曲线、Sahm、工业、信贷）。
+        两者大幅背离时本身是信号：调查领先于软数据情绪，模型等硬数据确认。
+      </p>
+    </div>
+  );
+}
+
+const CLI_DEFS = [
+  { code: "CLI_US", label: "美国", color: "#5eead4" },
+  { code: "CLI_CN", label: "中国", color: "#f87171" },
+  { code: "CLI_JP", label: "日本", color: "#fbbf24" },
+  { code: "CLI_DE", label: "德国", color: "#60a5fa" },
+];
+
+/** v4-15.1：OECD 综合领先指标（CLI）全球时钟，100 以下且下行=转空。 */
+function GlobalClockCard() {
+  const queries = CLI_DEFS.map((d) => ({
+    def: d,
+    nums: obsToNums(useIndicatorSeries(d.code, { start: "2008-01-01" }).data?.observations),
+  }));
+  const us = queries[0].nums;
+  const W = 360;
+  const H = 150;
+  const PAD = 6;
+  const all = queries.flatMap((q) => q.nums);
+  if (all.length < 4) {
+    return <div className="text-xs text-muted py-8 text-center">CLI 数据加载中…</div>;
+  }
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  const n = us.length;
+  const x = (i: number) => PAD + (i / (n - 1)) * (W - 2 * PAD);
+  const y = (v: number) => PAD + (H - 2 * PAD) - ((v - lo) / (hi - lo || 1)) * (H - 2 * PAD);
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">全球时钟：OECD 领先指标</h3>
+        <span className="text-[11px] text-muted">2008→今 · 基准线 100</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 150 }} preserveAspectRatio="none">
+        <line x1={PAD} x2={W - PAD} y1={y(100)} y2={y(100)} stroke="#3b4252" strokeDasharray="3 4" strokeWidth={0.8} />
+        {queries.map(({ def, nums }) => {
+          // 各国按月对齐美国横轴：等频月度序列，取与美国的公共长度映射
+          const m = Math.min(nums.length, n);
+          const off = n - m;
+          const pts = nums
+            .slice(-m)
+            .map((v, i) => `${x(off + i).toFixed(1)},${y(v).toFixed(1)}`)
+            .join(" ");
+          return <polyline key={def.code} points={pts} fill="none" stroke={def.color} strokeWidth={1.1} opacity={0.9} />;
+        })}
+      </svg>
+      <div className="grid grid-cols-2 gap-1.5 mt-1">
+        {queries.map(({ def, nums }) => {
+          const last = nums[nums.length - 1];
+          const mom3 = nums.length > 3 ? last - nums[nums.length - 4] : 0;
+          const bearish = last < 100 && mom3 < 0;
+          const style = bearish
+            ? "text-danger"
+            : last < 100
+              ? "text-warning"
+              : "text-accent";
+          return (
+            <div key={def.code} className="flex items-baseline gap-2 text-[11px]">
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: def.color }} />
+              <span className="text-muted w-8 shrink-0">{def.label}</span>
+              <span className={`font-mono ${style}`}>{last.toFixed(1)}</span>
+              <span className={mom3 < 0 ? "text-danger" : "text-accent"}>
+                3m {mom3 >= 0 ? "▲" : "▼"} {Math.abs(mom3).toFixed(2)}
+              </span>
+              {bearish && <span className="badge bg-danger/10 text-danger !py-0">转空</span>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 text-[11px] text-muted leading-relaxed">
+        规则（1955+，n=218）：CLI&lt;100 且 3 个月动量为负 → 未来 12 个月衰退概率 54%（其他月份 15%）。
+        中国 CLI 转空 → 6 个月后 PPI 承压（转空期均值 −0.32% vs 其他 +1.44%）。
+      </p>
+    </div>
+  );
+}
+
+function GaugeCard({
+  title,
+  values,
+  current,
+  fmt,
+  status,
+  note,
+  color,
+}: {
+  title: string;
+  values: number[];
+  current: number | null;
+  fmt: (v: number) => string;
+  status: { label: string; tone: "danger" | "warn" | "ok" };
+  note: string;
+  color: string;
+}) {
+  const toneCls =
+    status.tone === "danger"
+      ? "bg-danger/10 text-danger"
+      : status.tone === "warn"
+        ? "bg-warning/10 text-warning"
+        : "bg-accent/10 text-accent";
+  return (
+    <div className="rounded-lg border border-border bg-bg/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-muted">{title}</span>
+        <span className={cn("badge !py-0 text-[10px]", toneCls)}>{status.label}</span>
+      </div>
+      <div className="flex items-end justify-between gap-2 mt-1">
+        <span className="font-mono text-xl leading-none" style={{ color }}>
+          {current === null ? "—" : fmt(current)}
+        </span>
+        <MiniSpark values={values} width={150} height={34} color={color} />
+      </div>
+      <p className="mt-1.5 text-[10px] text-muted leading-snug">{note}</p>
+    </div>
+  );
+}
+
+function pctOf(values: number[], v: number): number {
+  if (!values.length) return 0;
+  return (values.filter((x) => x <= v).length / values.length) * 100;
+}
+
+/** v5-15.9/v6-15.10：美元回购利差 + 中国资金面（SHIBOR）压力仪表。 */
+function FundingPressureCard() {
+  const iorb = obsToNums(useIndicatorSeries("SOFR_IORB_SPREAD", { start: "2021-07-01" }).data?.observations);
+  const ioer = obsToNums(useIndicatorSeries("SOFR_IOER_SPREAD", {}).data?.observations);
+  const sh1 = obsToNums(useIndicatorSeries("CN_SHIBOR_1W", { start: "2020-01-01" }).data?.observations);
+  const sh3 = obsToNums(useIndicatorSeries("CN_SHIBOR_3M", { start: "2020-01-01" }).data?.observations);
+
+  const iorbLast = iorb.length ? iorb[iorb.length - 1] : null;
+  const ioerPeak = ioer.length ? Math.max(...ioer) : null;
+  const sh1Last = sh1.length ? sh1[sh1.length - 1] : null;
+  const sh3Last = sh3.length ? sh3[sh3.length - 1] : null;
+  const sh3Pct = sh3Last !== null ? pctOf(sh3, sh3Last) : 0;
+  const sh1Pct = sh1Last !== null ? pctOf(sh1, sh1Last) : 0;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">货币市场压力仪表</h3>
+        <span className="text-[11px] text-muted">
+          SOFR−准备金利息（美元回购） · SHIBOR（中国资金面） —— 危机专用，平时贴近零
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="SOFR−IORB（2021-07→今）"
+          values={iorb}
+          current={iorbLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+          status={
+            iorbLast === null
+              ? { label: "加载中", tone: "warn" }
+              : iorbLast > 0.3
+                ? { label: "回购抢钱", tone: "danger" }
+                : iorbLast > 0.1
+                  ? { label: "偏紧", tone: "warn" }
+                  : { label: "平稳", tone: "ok" }
+          }
+          note="持续 >+10bp = 准备金稀缺信号；SVB 信用危机时反而为负（−0.03pp），不误报。"
+          color={iorbLast !== null && iorbLast > 0.1 ? "#f87171" : "#5eead4"}
+        />
+        <GaugeCard
+          title="SOFR−IOER（2018-04→2021-07 段）"
+          values={ioer}
+          current={ioerPeak}
+          fmt={(v) => `峰 +${v.toFixed(2)}pp`}
+          status={{ label: "历史段", tone: "warn" }}
+          note="2019-09 回购危机利差飙至 +3.15pp（QE 缩表过头）；本段已由 IORB 接续。"
+          color="#fbbf24"
+        />
+        <GaugeCard
+          title="SHIBOR 1 周"
+          values={sh1}
+          current={sh1Last}
+          fmt={(v) => `${v.toFixed(2)}%`}
+          status={
+            sh1Last === null
+              ? { label: "加载中", tone: "warn" }
+              : sh1Pct > 90
+                ? { label: "偏紧", tone: "warn" }
+                : sh1Pct < 10
+                  ? { label: "极松", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`2020+ 窗口内 ${sh1Pct.toFixed(0)} 分位；历史极值 11.0%（2013-06 钱荒）。`}
+          color={sh1Pct > 90 ? "#f87171" : "#5eead4"}
+        />
+        <GaugeCard
+          title="SHIBOR 3 个月"
+          values={sh3}
+          current={sh3Last}
+          fmt={(v) => `${v.toFixed(2)}%`}
+          status={
+            sh3Last === null
+              ? { label: "加载中", tone: "warn" }
+              : sh3Pct > 90
+                ? { label: "偏紧", tone: "warn" }
+                : sh3Pct < 10
+                  ? { label: "极松", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`2020+ 窗口内 ${sh3Pct.toFixed(0)} 分位 —— 央行维持极宽松，资金面无压力。`}
+          color={sh3Pct > 90 ? "#f87171" : "#5eead4"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        用法：这两个仪表平时没有信息量（贴零/低位），只在流动性事件瞬间飙升 —— 监控意义是"突然报警"而非趋势跟踪。
+      </p>
+    </div>
+  );
+}
+
+/** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
+function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
+  return (
+    <section>
+      <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
+        研究仪表盘 · v4–v6 因子检验成果
+      </h2>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="card p-5 xl:col-span-2">
+          <SurveyVsModelCard history={modelHistory} />
+        </div>
+        <div className="card p-5">
+          <GlobalClockCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <FundingPressureCard />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function ThinkTankPage() {
   const { data, isLoading, error } = useInsights();
 
@@ -871,6 +1231,9 @@ export default function ThinkTankPage() {
         {/* 宏观状态模型（规则分类 + 无前视回测） */}
         {data.regime && <RegimeBanner r={data.regime} />}
         {data.ml && <MLPanel ml={data.ml} />}
+        {data.ml?.recession && data.ml.recession.prob_history.length > 1 && (
+          <ResearchGaugesSection modelHistory={data.ml.recession.prob_history} />
+        )}
 
         {/* 宏观简报 + 记分卡 */}
         <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
