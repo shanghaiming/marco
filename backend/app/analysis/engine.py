@@ -976,18 +976,19 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
         "中": "部分预警触发，宏观面处于再定价阶段，控制组合对单一情景的暴露。",
         "低": "经典衰退规则大多安静，宏观环境对风险资产中性。",
     }[level]
-    # v17 元验证：9 条 1978+ 长史规则口径的红数才是可与历史对比的读数
+    # v24 元验证 2.0：8 条 1978+ 长史口径（剔 core_cpi——触发月衰退率 29% vs 基准 22%，
+    # 滞胀期假红稀释梯度；剔除后 ≥4 → 66% vs 15%，整条梯度更陡）
     long_ids = {
-        "curve_2s10s", "quality_spread", "core_cpi", "infl_expectations",
+        "curve_2s10s", "quality_spread", "infl_expectations",
         "mfg_hours", "real_wage", "mortgage_shock", "cc_delinq_rise", "us_ism",
     }
     long_avail = [r for r in rules if r.id in long_ids]
     if long_avail:
         long_red = sum(1 for r in long_avail if r.triggered)
-        tier = "69% 共振档" if long_red >= 6 else (
-            "49% 档" if long_red >= 4 else ("32% 档" if long_red >= 3 else "26% 档以下")
+        tier = "91% 共振档" if long_red >= 6 else (
+            "66% 档" if long_red >= 4 else ("48% 档" if long_red >= 3 else "26% 档以下")
         )
-        headline += f"（v17 元验证：长史口径 {long_red}/{len(long_avail)} 红 → 12 月衰退 {tier}；≥6 红为共振）"
+        headline += f"（v24 元验证：长史 8 条口径 {long_red}/{len(long_avail)} 红 → 12 月衰退 {tier}；≥6 红为共振）"
     return Scorecard(red=red, total=len(rules), level=level, headline=headline, rules=rules)
 
 
