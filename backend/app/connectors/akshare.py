@@ -248,6 +248,21 @@ def _latest_value_adapter(series_id: str):
     return _adapter
 
 
+def _shibor_adapter_factory(series_id: str):
+    """SHIBOR（报告日 | 利率）schema。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("报告日"))
+            value = _safe_decimal(row.get("利率"))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 # ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
@@ -307,6 +322,10 @@ _CATALOG = [
                  description="中国版收益率曲线：利差走阔=增长预期修复，倒挂=信用收缩。"),
     IndicatorDef("BDI", "BDI", "波罗的海干散货指数 BDI", "D", "index", "trade", "GL",
                  description="1988 年起日频干散货运价——全球贸易与工业的航海温度计，不含金融投机成分。"),
+    IndicatorDef("CN_SHIBOR_1W", "CN_SHIBOR_1W", "SHIBOR 1 周（上海银行间同业拆放）", "D", "%", "rates", "CN",
+                 description="2006 年起日频——中国资金面松紧的高频仪表，DR007 的同期限参照。"),
+    IndicatorDef("CN_SHIBOR_3M", "CN_SHIBOR_3M", "SHIBOR 3 个月", "D", "%", "rates", "CN",
+                 description="中期资金预期：对政策利率路径与流动性预期定价。"),
     # FX
     IndicatorDef("USDCNY", "USDCNY", "美元/人民币 中间价", "D", "CNY", "fx", "CN"),
 ]
@@ -345,6 +364,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_YIELD_2Y": ("bond_zh_us_rate", None, _bond_adapter_factory("CN_YIELD_2Y", "中国国债收益率2年")),
     "CN_10Y_2Y_SPREAD": ("bond_zh_us_rate", None, _bond_adapter_factory("CN_10Y_2Y_SPREAD", "中国国债收益率10年-2年")),
     "BDI": ("simple", "macro_shipping_bdi", _latest_value_adapter("BDI")),
+    "CN_SHIBOR_1W": ("shibor", "1周", _shibor_adapter_factory("CN_SHIBOR_1W")),
+    "CN_SHIBOR_3M": ("shibor", "3月", _shibor_adapter_factory("CN_SHIBOR_3M")),
     "USDCNY": ("usdcny", None, _usdcny_adapter("USDCNY")),
 }
 
@@ -380,6 +401,10 @@ class AKShareConnector(BaseConnector):
                 df = ak.index_us_stock_sina(symbol=payload)
             elif kind == "bond_zh_us_rate":
                 df = _fetch_bond_zh_us_rate()
+            elif kind == "shibor":
+                df = ak.rate_interbank(
+                    market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload
+                )
             elif kind == "usdcny":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2000, 1, 1)).strftime("%Y%m%d")
