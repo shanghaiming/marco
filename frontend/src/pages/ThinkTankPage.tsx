@@ -8,6 +8,7 @@ import type {
   CorrMatrix,
   Mover,
   RatioRow,
+  RegimeState,
   Scorecard,
   ThermometerRow as ThermoRow,
 } from "../lib/types";
@@ -401,6 +402,119 @@ function ThermoRowView({ row }: { row: ThermoRow }) {
 // Page
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Macro regime banner (rule model + walk-forward backtest)
+// ---------------------------------------------------------------------------
+
+const REGIME_CHIP: Record<string, string> = {
+  "危机/高压": "bg-danger/10 text-danger",
+  滞胀: "bg-danger/10 text-warning",
+  增长担忧: "bg-accent/10 text-accent",
+  通胀过热: "bg-warning/10 text-warning",
+  金发姑娘: "bg-accent/10 text-[#5eead4]",
+};
+
+const REGIME_COLOR: Record<string, string> = {
+  "危机/高压": "#f87171",
+  滞胀: "#fb923c",
+  增长担忧: "#60a5fa",
+  通胀过热: "#fbbf24",
+  金发姑娘: "#5eead4",
+};
+
+function RegimeBanner({ r }: { r: RegimeState }) {
+  const color = REGIME_COLOR[r.label] ?? "#94a3b8";
+  return (
+    <section className="card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-[260px]">
+          <div className="flex items-center gap-3">
+            <span
+              className={cn("badge text-sm font-semibold", REGIME_CHIP[r.label])}
+              style={{ boxShadow: `inset 0 0 0 1px ${color}55` }}
+            >
+              宏观状态 · {r.label}
+            </span>
+            <span className="text-xs text-muted">
+              {r.as_of} 起 {r.since && r.since !== r.as_of ? `（自 ${r.since}）` : ""}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-muted max-w-xl">{r.description}</p>
+          {r.score !== null && (
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-xs text-muted shrink-0">风险偏好 {r.score.toFixed(0)}/100</span>
+              <div className="h-1.5 w-40 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{ width: `${Math.min(100, Math.max(0, r.score))}%`, background: color }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-2">
+          {r.features.map((f) => (
+            <div key={f.id} title={f.detail} className="min-w-[120px]">
+              <div className="text-[10px] text-muted">{f.label}</div>
+              <div className="font-mono text-xs text-text">{f.value}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* walk-forward backtest: forward SPX stats per regime (no lookahead) */}
+      {r.backtest.length > 0 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="text-muted text-left">
+                <th className="font-normal py-1 pr-3">历史回测（{r.n_total} 个交易日）</th>
+                <th className="font-normal pr-3">天数</th>
+                <th className="font-normal pr-3">前瞻20日均值</th>
+                <th className="font-normal pr-3">胜率</th>
+                <th className="font-normal pr-3">前瞻60日波动</th>
+                <th className="font-normal pr-3">120日回撤(均值)</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono">
+              {r.backtest.map((b) => (
+                <tr key={b.regime} className="border-t border-border/60">
+                  <td className="py-1 pr-3 font-sans" style={{ color: REGIME_COLOR[b.regime] ?? "#e2e8f0" }}>
+                    {b.regime}
+                    {b.regime === r.label ? " ←当前" : ""}
+                  </td>
+                  <td className="pr-3">{b.days}</td>
+                  <td className={cn("pr-3", (b.fwd20_mean_pct ?? 0) < 0 && "text-danger")}>
+                    {fmtPctSigned(b.fwd20_mean_pct)}
+                  </td>
+                  <td className="pr-3">{b.fwd20_hit === null ? "—" : `${b.fwd20_hit.toFixed(0)}%`}</td>
+                  <td className="pr-3">{b.fwd60_vol_pct === null ? "—" : `${b.fwd60_vol_pct.toFixed(1)}%`}</td>
+                  <td>{b.fwd120_maxdd_pct === null ? "—" : `${b.fwd120_maxdd_pct.toFixed(1)}%`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* last 24 months regime strip */}
+      {r.history.length > 0 && (
+        <div className="mt-4 flex items-center gap-1.5 flex-wrap">
+          <span className="text-[10px] text-muted shrink-0 mr-1">近{r.history.length}个月</span>
+          {r.history.map((h) => (
+            <span
+              key={h.month}
+              title={`${h.month}：${h.regime}`}
+              className="inline-block w-4 h-3 rounded-sm"
+              style={{ background: REGIME_COLOR[h.regime] ?? "#334155" }}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function ThinkTankPage() {
   const { data, isLoading, error } = useInsights();
 
@@ -456,6 +570,9 @@ export default function ThinkTankPage() {
         }
       />
       <div className="px-8 py-6 space-y-6">
+        {/* 宏观状态模型（规则分类 + 无前视回测） */}
+        {data.regime && <RegimeBanner r={data.regime} />}
+
         {/* 宏观简报 + 记分卡 */}
         <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="card p-5 xl:col-span-2">

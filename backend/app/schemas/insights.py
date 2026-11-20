@@ -98,6 +98,44 @@ class RatioRow(BaseModel):
     note: str | None = None
 
 
+class RegimeFeature(BaseModel):
+    """One rule input of the regime classifier, formatted for display."""
+    id: str
+    label: str
+    value: str
+    detail: str
+
+
+class RegimeStat(BaseModel):
+    """Walk-forward backtest stats for one regime (no lookahead)."""
+    regime: str
+    days: int
+    fwd20_mean_pct: float | None = None
+    fwd20_hit: float | None = None
+    fwd60_mean_pct: float | None = None
+    fwd60_vol_pct: float | None = None
+    fwd120_maxdd_pct: float | None = None  # mean forward 120d max drawdown
+
+
+class RegimeMonth(BaseModel):
+    """Regime label of the last trading day of that month."""
+    month: str  # YYYY-MM
+    regime: str
+
+
+class RegimeState(BaseModel):
+    """Macro regime classifier output (crisis / stagflation / growth scare / …)."""
+    label: str
+    score: float | None = None  # risk appetite 0-100
+    as_of: str | None = None
+    since: str | None = None  # first day of the current regime streak
+    description: str
+    features: list[RegimeFeature] = []
+    backtest: list[RegimeStat] = []
+    history: list[RegimeMonth] = []  # last 24 months
+    n_total: int = 0  # classifiable days in sample
+
+
 class InsightsPayload(BaseModel):
     as_of: datetime
     narrative: list[str]
@@ -109,4 +147,5 @@ class InsightsPayload(BaseModel):
     correlation: CorrMatrix | None = None
     scorecard: Scorecard | None = None
     ratios: list[RatioRow] = []
+    regime: RegimeState | None = None
     data_notes: list[str] = []

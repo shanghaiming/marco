@@ -103,7 +103,6 @@ function CardItem({
   code,
   name,
   country,
-  category,
   unit,
   latestValue,
   chg20d,

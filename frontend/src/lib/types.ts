@@ -277,6 +277,40 @@ export interface RatioRow {
   note: string | null;
 }
 
+export interface RegimeFeature {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+}
+
+export interface RegimeStat {
+  regime: string;
+  days: number;
+  fwd20_mean_pct: number | null;
+  fwd20_hit: number | null;
+  fwd60_mean_pct: number | null;
+  fwd60_vol_pct: number | null;
+  fwd120_maxdd_pct: number | null;
+}
+
+export interface RegimeMonth {
+  month: string;
+  regime: string;
+}
+
+export interface RegimeState {
+  label: string;
+  score: number | null;
+  as_of: string | null;
+  since: string | null;
+  description: string;
+  features: RegimeFeature[];
+  backtest: RegimeStat[];
+  history: RegimeMonth[];
+  n_total: number;
+}
+
 export interface InsightsPayload {
   as_of: string;
   narrative: string[];
@@ -288,6 +322,7 @@ export interface InsightsPayload {
   correlation: CorrMatrix | null;
   scorecard: Scorecard | null;
   ratios: RatioRow[];
+  regime: RegimeState | null;
   data_notes: string[];
 }
 

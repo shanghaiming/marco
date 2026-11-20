@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis import stats
+from app.analysis.regime import build_regime_state
 from app.models import Indicator, SeriesMetadata, TimeSeries
 from app.schemas.insights import (
     ChartSpec,
@@ -930,6 +931,20 @@ def build_insights(session: Session) -> InsightsPayload:
     signals = _signals(cache)
     scorecard = _scorecard(cache)
     narrative = _narrative(cache, movers_up, movers_down, signals, scorecard)
+    regime = build_regime_state(
+        spx=cache.get("US_SPX"),
+        vix=cache.get("VIX"),
+        hy=cache.get("HY_OAS"),
+        bei=cache.get("T10YIE"),
+        dgs10=cache.get("DGS10"),
+    )
+    if regime is not None:
+        line = f"【市场状态】当前宏观状态判定为「{regime.label}」"
+        if regime.score is not None:
+            line += f"，风险偏好指数 {regime.score:.0f}/100"
+        if regime.since:
+            line += f"，自 {regime.since} 起维持该状态"
+        narrative.insert(0, line + f"。{regime.description}")
     return InsightsPayload(
         as_of=datetime.now(UTC),
         narrative=narrative,
@@ -941,5 +956,6 @@ def build_insights(session: Session) -> InsightsPayload:
         correlation=_correlation(cache),
         scorecard=scorecard,
         ratios=_ratios(cache),
+        regime=regime,
         data_notes=_data_notes(cache),
     )
