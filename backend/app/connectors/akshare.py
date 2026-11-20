@@ -233,6 +233,21 @@ def _house_price_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _latest_value_adapter(series_id: str):
+    """通用适配器：日期 + 最新值 两列 schema（金十/船运指数等）。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get("最新值"))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 # ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
@@ -285,6 +300,13 @@ _CATALOG = [
     IndicatorDef("US_YIELD_10Y", "US_YIELD_10Y", "美国国债收益率 10Y（新浪）", "D", "%", "yields", "US"),
     IndicatorDef("US_YIELD_30Y", "US_YIELD_30Y", "美国国债收益率 30Y（新浪）", "D", "%", "yields", "US"),
     IndicatorDef("CN_YIELD_10Y", "CN_YIELD_10Y", "中债国债到期收益率 10Y（新浪）", "D", "%", "yields", "CN"),
+    # v6 — 中国曲线 + 全球贸易时钟
+    IndicatorDef("CN_YIELD_2Y", "CN_YIELD_2Y", "中债国债到期收益率 2Y", "D", "%", "yields", "CN",
+                 description="2Y 反映资金面与政策预期，与 10Y 之差即中国版曲线时钟。"),
+    IndicatorDef("CN_10Y_2Y_SPREAD", "CN_10Y_2Y_SPREAD", "中国国债 10Y−2Y 利差", "D", "%", "yield_curve", "CN",
+                 description="中国版收益率曲线：利差走阔=增长预期修复，倒挂=信用收缩。"),
+    IndicatorDef("BDI", "BDI", "波罗的海干散货指数 BDI", "D", "index", "trade", "GL",
+                 description="1988 年起日频干散货运价——全球贸易与工业的航海温度计，不含金融投机成分。"),
     # FX
     IndicatorDef("USDCNY", "USDCNY", "美元/人民币 中间价", "D", "CNY", "fx", "CN"),
 ]
@@ -320,6 +342,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "US_YIELD_10Y": ("bond_zh_us_rate", None, _bond_adapter_factory("US_YIELD_10Y", "美国国债收益率10年")),
     "US_YIELD_30Y": ("bond_zh_us_rate", None, _bond_adapter_factory("US_YIELD_30Y", "美国国债收益率30年")),
     "CN_YIELD_10Y": ("bond_zh_us_rate", None, _bond_adapter_factory("CN_YIELD_10Y", "中国国债收益率10年")),
+    "CN_YIELD_2Y": ("bond_zh_us_rate", None, _bond_adapter_factory("CN_YIELD_2Y", "中国国债收益率2年")),
+    "CN_10Y_2Y_SPREAD": ("bond_zh_us_rate", None, _bond_adapter_factory("CN_10Y_2Y_SPREAD", "中国国债收益率10年-2年")),
+    "BDI": ("simple", "macro_shipping_bdi", _latest_value_adapter("BDI")),
     "USDCNY": ("usdcny", None, _usdcny_adapter("USDCNY")),
 }
 

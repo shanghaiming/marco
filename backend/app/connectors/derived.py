@@ -316,6 +316,26 @@ _CATALOG = [
         description="FED_INTEREST_PAYMENTS/GDP。财政螺旋：利息增速持续快于经济→挤出与再融资风险。",
     ),
     IndicatorDef(
+        "SOFR_IOER_SPREAD",
+        "SOFR_IOER_SPREAD",
+        "货币市场压力：SOFR−IOER",
+        "D",
+        "%",
+        "funding",
+        "US",
+        description="SOFR−IOER（2018-2021 段）。>0=回购市场抢钱，2019-09 危机时飙至 +3pp。",
+    ),
+    IndicatorDef(
+        "SOFR_IORB_SPREAD",
+        "SOFR_IORB_SPREAD",
+        "货币市场压力：SOFR−IORB",
+        "D",
+        "%",
+        "funding",
+        "US",
+        description="SOFR−准备金利息（2021-07 起，IORB 接续 IOR）。持续为正=准备金稀缺信号。",
+    ),
+    IndicatorDef(
         "FED_DEFICIT",
         "FED_DEFICIT",
         "联邦赤字（支出−收入）",
@@ -409,6 +429,16 @@ _SPECS: dict[str, dict] = {
         "inputs": ("US_INT_EXPENSE", "GDP"),
         "join": "month",
         "fn": _ratio_pct,
+    },
+    "SOFR_IOER_SPREAD": {
+        "inputs": ("SOFR", "IOER"),
+        "join": "date",
+        "fn": _diff,
+    },
+    "SOFR_IORB_SPREAD": {
+        "inputs": ("SOFR", "IORB"),
+        "join": "date",
+        "fn": _diff,
     },
     "FED_DEFICIT": {
         "inputs": ("FED_OUTLAYS_M", "FED_RECEIPTS_M"),

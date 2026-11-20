@@ -208,6 +208,8 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("MNFCTRIRSA", "INV_SALES_RATIO", "制造业库存/销售比", "M", "ratio", "activity", "US",
                  description="库存周期相位：比值触底回升=主动去库存→衰退前夜。"),
     # --- v5：财政脉冲 / 资本品消费（房价/订单/利息支出已由旧目录覆盖） ---
+    IndicatorDef("IOER", "IOER", "超额准备金利息率 IOER（2008-2021）", "D", "%", "rates", "US",
+                 description="IORB 前身。与 SOFR 之差=货币市场压力（2019-09 回购危机的量具）。"),
     IndicatorDef("W006RC1Q027SBEA", "FED_RECEIPTS", "联邦政府总收入", "Q", "B$", "fiscal", "US",
                  description="税收是经济的最诚实现金流记录——衰退前率先转负。"),
     IndicatorDef("FGEXPND", "FED_OUTLAYS_M", "联邦政府总支出", "Q", "B$", "fiscal", "US",
