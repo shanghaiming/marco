@@ -1963,7 +1963,23 @@ function LaborMomentumCard() {
 function CreditPanicCard() {
   // BAA_SPREAD 月度（1953+，单位 pp）；12m 走扩按同频序列 12 步回看
   const baa = obsToNums(useIndicatorSeries("BAA_SPREAD", { limit: 720 }).data?.observations);
-  const vix = obsToNums(useIndicatorSeries("VIX", { limit: 720 }).data?.observations);
+  // v36：VIX 改月末 + 滚动 60 月分位口径（1990+ 全史，limit 1500 日 ≈ 71 月）
+  const vixObs = useIndicatorSeries("VIX", { limit: 1500 }).data?.observations;
+  const vixMonthMap = new Map<string, number>();
+  (vixObs ?? []).forEach((o) => {
+    if (o.value !== null) vixMonthMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const vixKeys = Array.from(vixMonthMap.keys()).sort();
+  const vix = vixKeys.map((k) => vixMonthMap.get(k) as number);
+  const vixLast = vix.length ? vix[vix.length - 1] : null;
+  const vixPct =
+    vix.length >= 61
+      ? (() => {
+          const past = vix.slice(-61, -1);
+          return past.filter((x) => x < (vixLast as number)).length / past.length;
+        })()
+      : null;
+  const vixMa6 = vix.length >= 6 ? vix.slice(-6).reduce((a, b) => a + b, 0) / 6 : null;
   const hy = obsToNums(useIndicatorSeries("HY_OAS", { limit: 720 }).data?.observations);
 
   const baaChg = baa.length >= 13 ? baa.slice(12).map((x, i) => (x - baa[i]) * 100) : [];
@@ -1973,7 +1989,6 @@ function CreditPanicCard() {
     baa.length && baaLast !== null
       ? (baa.filter((v) => v < baaLast).length / baa.length) * 100
       : null;
-  const vixLast = vix.length ? vix[vix.length - 1] : null;
   const hyLast = hy.length ? hy[hy.length - 1] : null;
 
   return (
@@ -1981,7 +1996,7 @@ function CreditPanicCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">信用与恐慌仪表</h3>
         <span className="text-[11px] text-muted">
-          BAA 12m 走扩（1953+）· BAA 水平分位 · VIX（1990+）· 高收益利差（2023-11 起，FRED 付费墙后仅近 3 年）
+          BAA 12m 走扩（1953+）· BAA 水平分位 · VIX 滚动分位体制（1990+，v36 升级）· 高收益利差（2023-11 起，FRED 付费墙后仅近 3 年）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2018,21 +2033,23 @@ function CreditPanicCard() {
           color={baaLast !== null && baaLast > 2.9 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="VIX 恐慌指数"
-          values={vix}
+          title="VIX 恐慌体制（滚动分位）"
+          values={vix.slice(-36)}
           current={vixLast}
-          fmt={(v) => v.toFixed(1)}
+          fmt={(v) => `${v.toFixed(1)}${vixPct !== null ? ` · ${Math.round(vixPct * 100)}%分位` : ""}`}
           status={
             vixLast === null
               ? { label: "加载中", tone: "warn" }
-              : vixLast > 30
-                ? { label: "恐慌阈值", tone: "danger" }
-                : vixLast > 20
-                  ? { label: "偏高", tone: "warn" }
-                  : { label: "正常", tone: "ok" }
+              : vixPct !== null && vixPct >= 0.9
+                ? { label: "90%+ 分位 · 买恐慌区", tone: "ok" }
+                : vixLast > 30
+                  ? { label: "恐慌阈值", tone: "danger" }
+                  : vixLast > 20
+                    ? { label: "偏高", tone: "warn" }
+                    : { label: "正常", tone: "ok" }
           }
-          note=">30 → 此后 12 月衰退 38% vs 16%（n=32）；月均 ≥40 史上仅 2 次（2008-10/2020-03）无统计力；首触 ≥30 后 6 月 SPX +7.6%（买恐慌成立，n=6 小样本）。"
-          color={vixLast !== null && vixLast > 30 ? "#f87171" : vixLast !== null && vixLast > 20 ? "#fbbf24" : "#5eead4"}
+          note={`v36 跨市场复现（v35 中国镜像）：VIX 滚动 60 月分位 &gt;90% 后 SPX 12 月中位 +22.9%（n=26，2008/2020 等 V 型底）vs 其余 +12.0%——「买恐慌」在美股成立、在中国不成立（上证 +0.6%：A 股高波是阴跌体制、美股高波是事件冲击后均值回归）；v35「低波平静被打破」在美股不复制（+14.3% vs +11.9%）为 A 股特有；VRP=VIX−RV20 月频 12 月口径无信号（ρ=−0.05）。当前 VIX ${vixLast !== null ? vixLast.toFixed(1) : ""} = 滚动 ${vixPct !== null ? Math.round(vixPct * 100) + "%" : ""} 分位、${vixMa6 !== null && vixLast !== null && vixLast > vixMa6 ? "上行" : "收敛"}（6 月均线 ${vixMa6 !== null ? vixMa6.toFixed(1) : ""}）${vixPct !== null && vixPct >= 0.9 ? "——正处买恐慌区（正向确认器，非风险规则）" : ""}。`}
+          color={vixPct !== null && vixPct >= 0.9 ? "#5eead4" : vixLast !== null && vixLast > 30 ? "#f87171" : vixLast !== null && vixLast > 20 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
           title="高收益债利差 OAS"
@@ -2051,9 +2068,12 @@ function CreditPanicCard() {
         />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
-        信用端剖面仪：BAA 动量收窄 + 水平低分位 + VIX 未触 30 = 信用与恐慌市场
-        完全没定价衰退——与价格端记分卡红字构成"滞胀 Lite"的第三块拼图
-        （价格端报警、劳动端安静、信用端无所谓）；三者同红才是全面衰退定价。
+        信用端剖面仪：BAA 动量收窄 + 水平低分位 = 信用市场未定价衰退——与
+        价格端记分卡红字构成"滞胀 Lite"拼图（价格端报警、劳动端安静、
+        信用端无所谓）。v36 升级：VIX 口径从绝对阈值（&gt;30）改为滚动
+        60 月分位——美股「买恐慌」在分位口径下成立（&gt;90% 后 12 月
+        +22.9% vs 其余 +12.0%），且与中国 v35 构成镜像（A 股高波非买点、
+        低波打破才是信号；美股相反）——两个市场用相反的波动率规则。
       </p>
     </div>
   );
@@ -2065,7 +2085,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v35 因子检验成果（35 族 · 32 条记分卡规则）
+        研究仪表盘 · v4–v36 因子检验成果（36 族 · 32 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
