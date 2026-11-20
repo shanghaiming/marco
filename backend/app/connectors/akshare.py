@@ -276,6 +276,31 @@ _fx_reserves_adapter = _fx_gold_adapter("国家外汇储备", "CN_FX_RESERVES")
 _gold_reserves_adapter = _fx_gold_adapter("黄金储备", "CN_GOLD_RESERVES")
 
 
+def _cnbs_leverage_adapter(column: str, code: str):
+    """CNBS 中国宏观杠杆率适配器工厂：年份"2024-12"为季度末，%GDP。"""
+
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            m = re.fullmatch(r"(\d{4})-(0[369]|12)", str(row.get("年份", "")))
+            if not m:
+                continue
+            ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+            value = _safe_decimal(row.get(column))
+            if value is None:
+                continue
+            obs.append(Observation(code, ts, value))
+        return obs
+
+    return _adapter
+
+
+_cnbs_hh_adapter = _cnbs_leverage_adapter("居民部门", "CN_LEVERAGE_HH")
+_cnbs_corp_adapter = _cnbs_leverage_adapter("非金融企业部门", "CN_LEVERAGE_CORP")
+_cnbs_gov_adapter = _cnbs_leverage_adapter("政府部门", "CN_LEVERAGE_GOV")
+_cnbs_total_adapter = _cnbs_leverage_adapter("实体经济部门", "CN_LEVERAGE_TOTAL")
+
+
 # ---------------------------------------------------------------------------
 # LPR adapter — eastmoney schema: TRADE_DATE | LPR1Y | LPR5Y
 # ---------------------------------------------------------------------------
@@ -500,6 +525,14 @@ _CATALOG = [
                  description="1978 年起月度（早期年度）。v28 起新入库——此前结论\"央行购金无免费源\"由本表翻案。"),
     IndicatorDef("CN_URBAN_UNEMPLOYMENT", "CN_URBAN_UNEMPLOYMENT", "城镇调查失业率", "M", "%", "labor", "CN",
                  description="2018 年起月度。中国劳动市场唯一月频序列，Sahm 式规则的原料。"),
+    IndicatorDef("CN_LEVERAGE_HH", "CN_LEVERAGE_HH", "居民部门杠杆率", "Q", "%gdp", "credit", "CN",
+                 description="CNBS 口径，2005-Q1 起季度。居民杠杆周期=房价周期（Mian-Sufi 中国版原料）。上游约滞后一年。"),
+    IndicatorDef("CN_LEVERAGE_CORP", "CN_LEVERAGE_CORP", "非金融企业杠杆率", "Q", "%gdp", "credit", "CN",
+                 description="CNBS 口径，2005-Q1 起季度。"),
+    IndicatorDef("CN_LEVERAGE_GOV", "CN_LEVERAGE_GOV", "政府部门杠杆率", "Q", "%gdp", "credit", "CN",
+                 description="CNBS 口径，2005-Q1 起季度（含中央+地方）。"),
+    IndicatorDef("CN_LEVERAGE_TOTAL", "CN_LEVERAGE_TOTAL", "实体经济部门总杠杆率", "Q", "%gdp", "credit", "CN",
+                 description="CNBS 口径（居民+企业+政府），2005-Q1 起季度。"),
     IndicatorDef("CN_REALESTATE_INDEX", "CN_REALESTATE_INDEX", "国房景气指数", "M", "index", "housing", "CN",
                  description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
     IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
@@ -567,6 +600,11 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_pmi", _pmi_nonman_adapter),
     "CN_FX_RESERVES": ("fx_gold", None, _fx_reserves_adapter),
     "CN_GOLD_RESERVES": ("fx_gold", None, _gold_reserves_adapter),
+    # v29 中国杠杆率族（CNBS 季度，上游约滞后一年——结构性研究用）
+    "CN_LEVERAGE_HH": ("cnbs", None, _cnbs_hh_adapter),
+    "CN_LEVERAGE_CORP": ("cnbs", None, _cnbs_corp_adapter),
+    "CN_LEVERAGE_GOV": ("cnbs", None, _cnbs_gov_adapter),
+    "CN_LEVERAGE_TOTAL": ("cnbs", None, _cnbs_total_adapter),
     "CN_URBAN_UNEMPLOYMENT": ("simple", "macro_china_urban_unemployment", _urban_unemployment_adapter),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
     "CN_SOCIAL_FINANCING": ("simple", "macro_china_shrzgm", _shrzgm_adapter),
@@ -615,6 +653,12 @@ def _fetch_fx_gold() -> pd.DataFrame:
     return ak.macro_china_foreign_exchange_gold()
 
 
+@lru_cache(maxsize=1)
+def _fetch_cnbs() -> pd.DataFrame:
+    """Cached call — CNBS 杠杆率表同时供居民/企业/政府/实体四条序列。"""
+    return ak.macro_cnbs()
+
+
 class AKShareConnector(BaseConnector):
     """Connector for AKShare — Chinese macro + global market data via Sina/Eastmoney."""
 
@@ -644,6 +688,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_hgjck()
             elif kind == "fx_gold":
                 df = _fetch_fx_gold()
+            elif kind == "cnbs":
+                df = _fetch_cnbs()
             elif kind == "shibor":
                 df = ak.rate_interbank(
                     market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload

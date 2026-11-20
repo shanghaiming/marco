@@ -1401,6 +1401,9 @@ function CNActivationCard() {
   const exMonths = Array.from(exMap.keys()).sort();
   const ex = exMonths.map((k) => exMap.get(k) as number);
   const gold = obsToNums(useIndicatorSeries("CN_GOLD_RESERVES", { limit: 24 }).data?.observations);
+  // v29：CNBS 杠杆周期（季度，上游滞后约一年——按新鲜度纪律不设记分卡规则，仅画像）
+  const hhLev = obsToNums(useIndicatorSeries("CN_LEVERAGE_HH", { limit: 20 }).data?.observations);
+  const govLev = obsToNums(useIndicatorSeries("CN_LEVERAGE_GOV", { limit: 20 }).data?.observations);
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1418,13 +1421,15 @@ function CNActivationCard() {
   const exPct = exLast !== null && ex.length > 24 ? (ex.filter((x) => x < exLast).length / ex.length) * 100 : null;
   const goldLast = gold.length ? gold[gold.length - 1] : null;
   const gold12 = gold.length >= 13 ? gold[gold.length - 1] - gold[gold.length - 13] : null;
+  const hhChg4 = hhLev.length >= 5 ? hhLev[hhLev.length - 1] - hhLev[hhLev.length - 5] : null;
+  const govChg4 = govLev.length >= 5 ? govLev[govLev.length - 1] - govLev[govLev.length - 5] : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1581,6 +1586,38 @@ function CNActivationCard() {
           note={`v28 翻案（v26 曾判"央行购金无免费源"）：三大购金潮（2019-05/2023-04/2025-04）后 12 月金价 +33.7% / +16.7% / +46.5%，3/3 命中；买入月中位 +29.2% vs 非买入 +4.7%（2017+，n=40/66）。注意金价同期处 secular bull，动量与购金共线。当前总储备 ${goldLast !== null ? goldLast.toFixed(0) + " 万盎司" : ""}。`}
           color={gold12 !== null && gold12 > 0 ? "#5eead4" : "#fbbf24"}
         />
+        <GaugeCard
+          title="居民杠杆 4 季变化"
+          values={hhLev}
+          current={hhChg4}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+          status={
+            hhChg4 === null
+              ? { label: "加载中", tone: "warn" }
+              : hhChg4 < 0
+                ? { label: "去杠杆·倒逼政策区", tone: "ok" }
+                : hhChg4 > 2
+                  ? { label: "快加杠杆", tone: "warn" }
+                  : { label: "平稳", tone: "ok" }
+          }
+          note={`v29 Mian-Sufi 中国版：快加杠杆（>2pp）期房价当季同比中位 +3.9%（同涨共线）但对此后 4 季房价无领先性（Spearman −0.14）；反直觉的是居民去杠杆（2005+ 仅 4 段：2006/2008/2021/2024）后 12 月上证中位 +16.4% vs 快加杠杆期 +3.2%——去杠杆倒逼政策转向（2008 四万亿、2024-09 一揽子）。n=11 季且前瞻窗重叠，当定性而非定律。数据滞后至 2024-Q4（CNBS）。`}
+          color={hhChg4 !== null && hhChg4 < 0 ? "#5eead4" : hhChg4 !== null && hhChg4 > 2 ? "#fbbf24" : "#94a3b8"}
+        />
+        <GaugeCard
+          title="政府杠杆 4 季变化（财政脉冲）"
+          values={govLev}
+          current={govChg4}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+          status={
+            govChg4 === null
+              ? { label: "加载中", tone: "warn" }
+              : govChg4 > 2
+                ? { label: "强扩张·确认器", tone: "ok" }
+                : { label: "常规力度", tone: "warn" }
+          }
+          note={`v29 财政确认器：政府杠杆 4Q >+2pp 后上证 12 月中位 +8.2% vs 其余 −2.5%（2005+，n=37/39）；2024 全年 +6.1pp 为历史第 91 分位脉冲。配套发现：实体总杠杆 4Q 增幅对 4 季后 GDP 同比 Spearman +0.48（信用脉冲在中国有效）。数据滞后至 2024-Q4，故不设记分卡规则（同 us_ism 新鲜度纪律）。`}
+          color={govChg4 !== null && govChg4 > 2 ? "#5eead4" : "#fbbf24"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1591,7 +1628,11 @@ function CNActivationCard() {
         （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。v28 数据修复后
         新增：PPI 3 月动量 +2.2pp 处成本冲击区（上证 6 月中位 −2.9% vs +1.7%，记分卡
         第 29 条已触发）、出口 +35.2% 高热但对股市无领先性（诚实否定）、央行连续增持
-        黄金（三大购金潮后金价 12 月 +16.7%~+46.5%，3/3 命中）。
+        黄金（三大购金潮后金价 12 月 +16.7%~+46.5%，3/3 命中）。v29 杠杆周期：居民
+        62.3→61.4% 处 2005 年以来第 4 段去杠杆（倒逼政策，前 3 段后上证 12 月中位
+        +16.4%）、政府 2024 +6.1pp 历史第 91 分位强扩张（4Q&gt;+2pp 后上证 12 月中位
+        +8.2% vs 其余 −2.5%）、总杠杆脉冲对 GDP 4 季前瞻 Spearman +0.48——信用脉冲
+        在中国有效，但 CNBS 上游滞后约一年，只做画像不进记分卡。
       </p>
     </div>
   );
@@ -1819,7 +1860,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v28 因子检验成果（28 族 · 29 条记分卡规则）
+        研究仪表盘 · v4–v29 因子检验成果（29 族 · 29 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

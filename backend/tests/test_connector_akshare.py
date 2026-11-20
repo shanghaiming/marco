@@ -357,6 +357,35 @@ def test_fetch_cn_urban_unemployment_filters_item(monkeypatch):
     ]
 
 
+def test_fetch_cnbs_leverage_quarterly(monkeypatch):
+    """v29：居民/企业/政府/实体杠杆率共用 cached CNBS 季度表（年份"2024-12"）。"""
+    from app.connectors.akshare import _fetch_cnbs
+
+    _fetch_cnbs.cache_clear()
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "年份": ["2024-12", "2024-09", "2025-03", "坏行"],
+            "居民部门": [61.4, 61.6, 62.0, None],
+            "非金融企业部门": [168.4, 169.9, 170.1, None],
+            "政府部门": [60.8, 58.7, 61.5, None],
+            "实体经济部门": [290.6, 290.2, 293.6, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_cnbs", lambda: fake_df)
+    obs = c.fetch_series("CN_LEVERAGE_HH")
+    assert [(o.timestamp.year, o.timestamp.month, o.value) for o in obs] == [
+        (2024, 12, Decimal("61.4")),
+        (2024, 9, Decimal("61.6")),
+        (2025, 3, Decimal("62.0")),
+    ]
+    gov = c.fetch_series("CN_LEVERAGE_GOV")
+    assert gov[0].value == Decimal("60.8")
+    total = c.fetch_series("CN_LEVERAGE_TOTAL")
+    assert total[0].value == Decimal("290.6")
+    _fetch_cnbs.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()
