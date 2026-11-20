@@ -1381,6 +1381,9 @@ function CNActivationCard() {
   const cli = obsToNums(useIndicatorSeries("CLI_CN", { limit: 240 }).data?.observations);
   // HH_NET_WORTH 为季度序列：每个观测点即一季度，同比 = 4 步回看
   const nw = obsToNums(useIndicatorSeries("HH_NET_WORTH", { limit: 200 }).data?.observations);
+  // v27：70 城房价同比（序列本身即 yoy%）与 M2 水平（1998+ 双源拼接）
+  const hp = obsToNums(useIndicatorSeries("CN_HOUSE_PRICE_1C", { limit: 240 }).data?.observations);
+  const m2 = scMonths.map((k) => m2Map.get(k) as number);
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1389,13 +1392,16 @@ function CNActivationCard() {
   const cliLast = cli.length ? cli[cli.length - 1] : null;
   const cliMom3 = cli.length >= 4 ? cli[cli.length - 1] - cli[cli.length - 4] : null;
   const nwLast = nwYoy.length ? nwYoy[nwYoy.length - 1] : null;
+  const hpLast = hp.length ? hp[hp.length - 1] : null;
+  const m2Last = m2.length ? m2[m2.length - 1] : null;
+  const m2Pct = m2Last !== null && m2.length > 24 ? (m2.filter((x) => x < m2Last).length / m2.length) * 100 : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1469,13 +1475,48 @@ function CNActivationCard() {
           note="<0 → 8 季衰退 53% vs 25%、实际消费 +0.4% vs +2.5%（财富侧唯一有效规则）；膨胀/高估值无预测力——弹性 40 年 2.9×，缩水杀伤在放大。"
           color={nwLast !== null && nwLast < 0 ? "#f87171" : nwLast !== null && nwLast < 2 ? "#fbbf24" : "#5eead4"}
         />
+        <GaugeCard
+          title="70 城房价同比"
+          values={hp}
+          current={hpLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
+          status={
+            hpLast === null
+              ? { label: "加载中", tone: "warn" }
+              : hpLast < 0
+                ? { label: "房价通缩·股市空头", tone: "danger" }
+                : hpLast < 1
+                  ? { label: "零线边缘", tone: "warn" }
+                  : { label: "正增长", tone: "ok" }
+          }
+          note="v27 本族最强中国信号：房价同比 <0 → 此后 12 月上证中位 −5.2%（均值 −1.9%）vs ≥0 中位 +3.6%（n=31，2011+）——抵押品收缩+财富效应（居民七成财富在房产）。当前贴零线，2025-10 峰 +1.85% 后连续 12 月回落。"
+          color={hpLast !== null && hpLast < 0 ? "#f87171" : hpLast !== null && hpLast < 1 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="中国 M2 同比"
+          values={m2}
+          current={m2Last}
+          fmt={(v) => `${v.toFixed(1)}%`}
+          status={
+            m2Last === null
+              ? { label: "加载中", tone: "warn" }
+              : m2Last < 8
+                ? { label: "历史最低区·实体拖累", tone: "danger" }
+                : m2Last < 10
+                  ? { label: "低位", tone: "warn" }
+                  : { label: "常规区", tone: "ok" }
+          }
+          note={`v27：M2 <8% → 此后 6 月工业增加值 +6.0% vs 其他 +10.3%（实体真拖累 −4.3pp），但股市中位反而 +7.1%（高增 >P80 期中位 −2.4%，均值 +18.6% 全靠 2014-15 牛市）——货币量双通道。当前 ${m2Pct !== null ? m2Pct.toFixed(0) + "% 分位" : ""}（20 年窗口）；超额货币（M2−CPI 高）的载体是房不是股（高超额期房价 +7.8% vs 低 +3.9%）。`}
+          color={m2Last !== null && m2Last < 8 ? "#f87171" : m2Last !== null && m2Last < 10 ? "#fbbf24" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
         （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速、剪刀差按月对齐后 −2.7pp
-        负区过渡（M2 已于 v26 审计切换东财央行源、恢复至 2026-10），美国净资产 +11.9%
-        安全区。剪刀差深冻历史上是上证反向买点（12 月 +12.1%，但 2025-09 后样本外首败
-        −1.0%）、正区是过热卖点（2016 后半衰）——当前既非买点也非过热。
+        负区过渡、M2 7.1% 历史最低区、70 城房价同比 +0.05% 贴零线（v27 最需盯的单一
+        信号：转负则上证历史中位 −5.2%），美国净资产 +11.9% 安全区。剪刀差深冻历史上
+        是上证反向买点（12 月 +12.1%，但 2025-09 后样本外首败 −1.0%）、正区是过热卖点
+        （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。
       </p>
     </div>
   );
@@ -1703,7 +1744,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v25 因子检验成果（25 族 · 28 条记分卡规则）
+        研究仪表盘 · v4–v27 因子检验成果（27 族 · 28 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
