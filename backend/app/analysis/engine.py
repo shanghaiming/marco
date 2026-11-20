@@ -941,6 +941,32 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=in_rec_now, severity="critical",
         ))
 
+    # ---- v23 研究规则（检验 23.0 恐慌与利差阈值） ----
+    baa_m = _month_map(cache, "BAA_SPREAD")
+    if len(baa_m) >= 13:
+        kb = sorted(baa_m)
+        baa12 = (baa_m[kb[-1]] - baa_m[kb[-13]]) * 100  # → bp
+        state = "急扩" if baa12 > 75 else ("走扩" if baa12 > 50 else ("温和" if baa12 > 25 else "收窄/平"))
+        rules.append(ScorecardRule(
+            id="credit_momentum", label="信用利差动量（BAA 12m 走扩）",
+            current=f"12m {baa12:+.0f}bp（{state}）",
+            detail="单调动量信号：>75bp → 12 月衰退 54%、50~75bp → 44%、25~50bp → 37%、收窄 → 13%"
+                   "（1953+，基准 26%）；水平阈值无效（>1.8pp 反而 22% vs 其他 30%——高利差常在复苏早期，滞后不领先）；"
+                   ">1.8pp 且曲线倒挂 = 晚期确认 63% vs 24%",
+            triggered=baa12 > 75, severity="critical",
+        ))
+
+    vix_m = _month_map(cache, "VIX")
+    if vix_m:
+        cur_vix = vix_m[max(vix_m)]
+        rules.append(ScorecardRule(
+            id="vix_panic", label="VIX 恐慌阈值（月末口径）",
+            current=f"{cur_vix:.1f}",
+            detail="月末 >30 → 此后 12 月衰退 38% vs 16%（1990+，n=32）；月均 ≥40 史上仅 2 次"
+                   "（2008-10/2020-03）无统计力；VIX≥30 首触后 6 月 SPX 均值 +7.6%（买恐慌成立，n=6 小样本）",
+            triggered=cur_vix > 30, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
