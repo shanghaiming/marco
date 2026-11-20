@@ -440,6 +440,26 @@ def test_fetch_cn_m2_level(monkeypatch):
     ]
 
 
+def test_fetch_cn_shcomp_pe(monkeypatch):
+    """v34：上证 TTM 市盈率走乐咕乐股月频表（滚动市盈率列）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2026, 10, 30), date(2026, 11, 20), "坏行"],
+            "滚动市盈率": [12.17, 12.74, None],
+            "静态市盈率": [13.21, 13.29, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.stock_index_pe_lg", lambda: fake_df)
+    obs = c.fetch_series("CN_SHCOMP_PE")
+    assert [(o.timestamp.month, o.value) for o in obs] == [
+        (10, Decimal("12.17")),
+        (11, Decimal("12.74")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

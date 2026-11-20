@@ -1011,6 +1011,24 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=cur_shibor > 3, severity="warn",
         ))
 
+    # ---- v34 研究规则（检验 34.0 股债性价比 ERP） ----
+    pe_m = _month_map(cache, "CN_SHCOMP_PE")
+    y10_m = _month_map(cache, "CN_YIELD_10Y")
+    common_erp = sorted(set(pe_m) & set(y10_m))
+    if len(common_erp) >= 61:
+        erp_hist = [100 / pe_m[k] - y10_m[k] for k in common_erp]
+        cur_erp = erp_hist[-1]
+        past = erp_hist[:-1][-60:]
+        erp_pct = sum(1 for x in past if x < cur_erp) / len(past)
+        rules.append(ScorecardRule(
+            id="cn_erp_expensive", label="股债性价比极差（ERP 滚动 60 月分位 <20%，股贵）",
+            current=f"ERP {cur_erp:+.2f}pp（{erp_pct:.0%} 分位）",
+            detail="格雷厄姆法则中国版：ERP=E/P−10Y 滚动 60 月分位 <20% 后上证 12 月中位 −6.6%"
+                   "（n=26）vs >80% 分位 +3.8%/24 月 +17.6%（n=68，ρ=+0.28，2005+ 无前视）；"
+                   "注意低利率时代 ERP 结构性抬高，绝对水平（75% 全样本分位）会高估便宜度，滚动分位才可比",
+            triggered=erp_pct < 0.2, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

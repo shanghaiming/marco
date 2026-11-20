@@ -322,6 +322,18 @@ def _lpr_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _shcomp_pe_adapter(df: pd.DataFrame) -> list[Observation]:
+    """v34：上证综指 TTM 市盈率（乐咕乐股月频 2005 起）——股债性价比 ERP 原料。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("日期"))
+        value = _safe_decimal(row.get("滚动市盈率"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_SHCOMP_PE", ts, value))
+    return obs
+
+
 # ---------------------------------------------------------------------------
 # v4 adapters — China credit / retail / real-estate cycle
 # ---------------------------------------------------------------------------
@@ -551,6 +563,8 @@ _CATALOG = [
                  description="MLF/PSL/再贷款等主动投放（亿元）：外汇占款退潮后的投放主渠道。"),
     IndicatorDef("CN_M2_LEVEL", "CN_M2_LEVEL", "M2 货币供应量（亿元）", "M", "100m_cny", "monetary", "CN",
                  description="广义货币存量水平——货币乘数 = M2/储备货币 的分子，2008 起。"),
+    IndicatorDef("CN_SHCOMP_PE", "CN_SHCOMP_PE", "上证综指市盈率（TTM）", "M", "ratio", "equity_index", "CN",
+                 description="乐咕乐股月频 2005-04 起。股债性价比 ERP = E/P − 10Y 国债 的原料。"),
     IndicatorDef("CN_REALESTATE_INDEX", "CN_REALESTATE_INDEX", "国房景气指数", "M", "index", "housing", "CN",
                  description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
     IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
@@ -629,6 +643,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_PBOC_FX_ASSETS": ("pbo_cbs", None, _pbo_fx_assets_adapter),
     "CN_PBOC_ODC_CLAIMS": ("pbo_cbs", None, _pbo_odc_claims_adapter),
     "CN_M2_LEVEL": ("simple", "macro_china_money_supply", _m2_level_adapter),
+    "CN_SHCOMP_PE": ("simple", "stock_index_pe_lg", _shcomp_pe_adapter),
     "CN_URBAN_UNEMPLOYMENT": ("simple", "macro_china_urban_unemployment", _urban_unemployment_adapter),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
     "CN_SOCIAL_FINANCING": ("simple", "macro_china_shrzgm", _shrzgm_adapter),

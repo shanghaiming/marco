@@ -1419,6 +1419,16 @@ function CNActivationCard() {
   });
   const shibor = Array.from(shiborMonthMap.keys()).sort().map((k) => shiborMonthMap.get(k) as number);
   const shiborLast = shibor.length ? shibor[shibor.length - 1] : null;
+  // v34：股债性价比 ERP = 100/PE − 10Y（月度对齐，10Y 取月内最后值）
+  const peMap = new Map<string, number>();
+  (useIndicatorSeries("CN_SHCOMP_PE", { limit: 80 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) peMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const y10Obs = useIndicatorSeries("CN_YIELD_10Y", { limit: 500 }).data?.observations;
+  const y10Map = new Map<string, number>();
+  (y10Obs ?? []).forEach((o) => {
+    if (o.value !== null) y10Map.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1454,13 +1464,26 @@ function CNActivationCard() {
     spreadSeries.unshift(us10[us10.length - 1 - i] - cn10[cn10.length - 1 - i]);
   }
   const spreadLast = spreadSeries.length ? spreadSeries[spreadSeries.length - 1] : null;
+  // ERP 序列（两表共同月份）与滚动 60 月分位
+  const erpMonths = Array.from(peMap.keys())
+    .filter((k) => y10Map.has(k))
+    .sort();
+  const erpSeries = erpMonths.map((k) => 100 / (peMap.get(k) as number) - (y10Map.get(k) as number));
+  const erpLast = erpSeries.length ? erpSeries[erpSeries.length - 1] : null;
+  const erpPct =
+    erpSeries.length >= 60
+      ? (() => {
+          const past = erpSeries.slice(-61, -1);
+          return past.filter((x) => x < (erpLast as number)).length / past.length;
+        })()
+      : null;
 
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1717,6 +1740,23 @@ function CNActivationCard() {
           note={`v33 体制规则（记分卡第 30 条）：Shibor 3M 水平对上证 12 月前瞻呈单调梯度——&gt;4.5% → −5.9%、[3,4.5] → −5.4%、[2,3] → +4.8%、&lt;2% → +7.2%（2006+，n=44/62/79/45）；但 3 月动量 ρ 仅 +0.05 无信号（与 v23 美债利差相反：此处水平有效动量无效）。当前 ${shiborLast !== null ? shiborLast.toFixed(2) + "%" : ""} = 2006 年以来 2% 分位极松（2009/2020/2024-25 政策对冲期同框），与 M1 低位、乘数 98% 分位并读 =「宽货币未传导宽信用」。`}
           color={shiborLast !== null && shiborLast > 3 ? "#f87171" : shiborLast !== null && shiborLast <= 2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="股债性价比 ERP（E/P−10Y）"
+          values={erpSeries}
+          current={erpLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+          status={
+            erpPct === null
+              ? { label: "加载中", tone: "warn" }
+              : erpPct < 0.2
+                ? { label: "股贵·上证逆风", tone: "danger" }
+                : erpPct > 0.8
+                  ? { label: "股极便宜·顺风", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v34 格雷厄姆法则中国版（记分卡第 31 条）：ERP=E/P−10Y 滚动 60 月分位 &lt;20% 后上证 12 月中位 −6.6%（n=26）vs &gt;80% 分位 +3.8%、24 月 +17.6%（n=68，ρ=+0.28，2005+ 无前视）。当前 ERP ${erpLast !== null ? erpLast.toFixed(2) + "pp" : ""}、滚动分位 ${erpPct !== null ? Math.round(erpPct * 100) + "%" : ""}——注意低利率时代 ERP 结构性抬高（全样本 75% 分位会高估便宜度，滚动口径才可比）；历史峰值 +8.4pp（2014-05，大牛市前夕）。股债跷跷板无信号（股便宜期 10Y 变化 ≈0bp）。`}
+          color={erpPct !== null && erpPct < 0.2 ? "#f87171" : erpPct !== null && erpPct > 0.8 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1744,7 +1784,10 @@ function CNActivationCard() {
         间流动性：Shibor 3M 水平对上证 12 月前瞻完美单调（&gt;4.5% → −5.9%、&lt;2% →
         +7.2%，跨 13pp），记分卡第 30 条；当前 1.40% = 2% 分位极松体制——与 M1 低
         位、乘数 98% 分位并读即「宽货币未传导宽信用」，宽货币不再是增量利好，
-        等的是宽信用（财政/主动投放已在接棒）。
+        等的是宽信用（财政/主动投放已在接棒）。v34 股债性价比：ERP=E/P−10Y=
+        +6.27pp（滚动 60 月分位 46% 中性——低利率时代 ERP 结构性抬高，别被全
+        样本 75% 分位骗到），滚动分位 &lt;20%（股贵）后上证 12 月中位 −6.6%、
+        &gt;80%（股极便宜）后 +3.8%/24 月 +17.6%，记分卡第 31 条。
       </p>
     </div>
   );
@@ -1972,7 +2015,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v33 因子检验成果（33 族 · 30 条记分卡规则）
+        研究仪表盘 · v4–v34 因子检验成果（34 族 · 31 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
