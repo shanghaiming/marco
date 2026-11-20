@@ -1151,12 +1151,110 @@ function FundingPressureCard() {
   );
 }
 
+/** v7/v8 风险定价与调查族仪表。 */
+function CreditSurveyCard() {
+  const qs = obsToNums(useIndicatorSeries("QUALITY_SPREAD", { limit: 720 }).data?.observations);
+  const sloos = obsToNums(useIndicatorSeries("SLOOS", { limit: 40 }).data?.observations);
+  const ism = obsToNums(useIndicatorSeries("US_ISM_PMI", { limit: 240 }).data?.observations);
+  const hy = obsToNums(useIndicatorSeries("HY_OAS", {}).data?.observations);
+
+  const qsLast = qs.length ? qs[qs.length - 1] : null;
+  const sloosLast = sloos.length ? sloos[sloos.length - 1] : null;
+  const ismLast = ism.length ? ism[ism.length - 1] : null;
+  const hyLast = hy.length ? hy[hy.length - 1] : null;
+  const hyPct = hyLast !== null ? pctOf(hy, hyLast) : 0;
+
+  return (
+    <div>
+      <div className="flex items-baseline gap-3 flex-wrap">
+        <h3 className="text-sm font-medium text-text">信用与调查仪表</h3>
+        <span className="text-[11px] text-muted">
+          质量利差（1953+）· SLOOS（1990+）· ISM（1970+，源停更 2025-09）· HY OAS（3 年窗口）
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
+        <GaugeCard
+          title="质量利差 BAA−AAA"
+          values={qs}
+          current={qsLast}
+          fmt={(v) => `${v.toFixed(2)}pp`}
+          status={
+            qsLast === null
+              ? { label: "加载中", tone: "warn" }
+              : qsLast > 0.55
+                ? { label: "结构崩", tone: "danger" }
+                : { label: "平静", tone: "ok" }
+          }
+          note=">0.55pp → 12 月衰退 28% vs 7%；BAA 高但质量利差低 = 衰退率 0%（v7 结构差胜水平值）。"
+          color={qsLast !== null && qsLast > 0.55 ? "#f87171" : "#5eead4"}
+        />
+        <GaugeCard
+          title="SLOOS 银行净紧缩（季度）"
+          values={sloos}
+          current={sloosLast}
+          fmt={(v) => `${v.toFixed(0)}%`}
+          status={
+            sloosLast === null
+              ? { label: "加载中", tone: "warn" }
+              : sloosLast > 50
+                ? { label: "骤紧", tone: "danger" }
+                : sloosLast > 30
+                  ? { label: "偏紧", tone: "warn" }
+                  : { label: "宽松", tone: "ok" }
+          }
+          note=">30% → 4 季内衰退 48%、>50% → 73%（2020 外生冲击例外）；信贷渠道传导工业 −0.4% vs +2.0%。"
+          color={sloosLast !== null && sloosLast > 30 ? "#f87171" : "#5eead4"}
+        />
+        <GaugeCard
+          title="ISM 制造业 PMI（月）"
+          values={ism}
+          current={ismLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            ismLast === null
+              ? { label: "加载中", tone: "warn" }
+              : ismLast < 45
+                ? { label: "深度收缩", tone: "danger" }
+                : ismLast < 50
+                  ? { label: "收缩", tone: "warn" }
+                  : { label: "扩张", tone: "ok" }
+          }
+          note="<45 → 12 月衰退 67%（状态概率器非定时器，2008 前不触发）。东财通道 2025-09 后停更。"
+          color={ismLast !== null && ismLast < 45 ? "#f87171" : ismLast !== null && ismLast < 50 ? "#fbbf24" : "#5eead4"}
+        />
+        <GaugeCard
+          title="高收益 OAS（3 年窗口）"
+          values={hy}
+          current={hyLast}
+          fmt={(v) => `${v.toFixed(2)}%`}
+          status={
+            hyLast === null
+              ? { label: "加载中", tone: "warn" }
+              : hyLast > 6
+                ? { label: "危机区", tone: "danger" }
+                : hyPct > 90
+                  ? { label: "偏贵", tone: "warn" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`FRED 的 ICE OAS 历史被截为 2023-11 起；窗口内 ${hyPct.toFixed(0)} 分位（z≈+1.4），绝对水平远离 >6% 危机区。`}
+          color={hyLast !== null && hyLast > 6 ? "#f87171" : "#fbbf24"}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-muted leading-relaxed">
+        三条互补的"风险价格"：结构差看信用市场如何给脆弱借款人定价，SLOOS 看银行愿不愿放贷，ISM 看采购经理的景气调查——
+        同时安静才是真的安静。
+      </p>
+    </div>
+  );
+}
+
+
 /** v4–v6 研究成果可视化区：插在 ML 面板之后。 */
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v6 因子检验成果
+        研究仪表盘 · v4–v8 因子检验成果
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
@@ -1167,6 +1265,9 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
         </div>
         <div className="card p-5 xl:col-span-3">
           <FundingPressureCard />
+        </div>
+        <div className="card p-5 xl:col-span-3">
+          <CreditSurveyCard />
         </div>
       </div>
     </section>
