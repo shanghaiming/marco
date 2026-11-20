@@ -178,7 +178,8 @@ def test_api_insights_requires_auth(client):
 
 def test_engine_scorecard_rules_trigger(client):
     with _session(client) as s:
-        _seed_series(s, "US_2Y10Y_SPREAD", [0.5] * 100 + [-0.4])
+        # v11 深度分级：<−1.5pp（沃尔克级）才 critical，浅倒挂为 warn
+        _seed_series(s, "US_2Y10Y_SPREAD", [0.5] * 100 + [-1.6])
         payload = build_insights(s)
     sc = payload.scorecard
     assert sc is not None
