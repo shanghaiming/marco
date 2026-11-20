@@ -1,0 +1,35 @@
+# 研究复算脚本归档
+
+宏观因子研究（v1–v24）的全部 battery / 回填 / 盘点脚本，从 /tmp 归档进
+repo 以保复现。结论见 `docs/macro-mental-model.md`（第 15 部分逐族小节
++ 跟踪表）；跟踪表中的"纯复算入口"即指本目录。
+
+## 目录
+
+- `batteries/validateN.py` —— 检验 N.0 长样本 battery。读 `backend/dev.db`，
+  直接运行：`backend/.venv/bin/python3 research/batteries/validate17.py`。
+  依赖仅 sqlite3/pandas/numpy，不需要 API key（数据库自足）。
+- `backfill/backfillN.py` —— 历史回填脚本（FRED/akshare/PBOC）。需要
+  环境变量（经 `/tmp/marco_run.sh` 或 docker/.env），改动数据库。
+- `inventory/inventoryN.py` —— 数据覆盖盘点（各族的序列长度/起点探明）。
+
+## 脚本 → 结论对照
+
+| 脚本 | 族 | 文档 |
+|---|---|---|
+| validate2–8 | 曲线/信用/财富/油价/美元等基础族 | 15.1–15.12 |
+| validate10–14 | 成本冲击、全球同步族 | 15.13–15.19 |
+| validate15/16 | 财富不对称定律、现代免疫 | 15.19/15.20 |
+| validate17/24 | 记分卡元验证 1.0/2.0（headline 校准） | 15.21/15.28 |
+| validate18 | 中国政策确认器 | 15.22 |
+| validate19 | 劳动动量与 Sahm | 15.23 |
+| validate20 | 曲线形态族 II | 15.24 |
+| validate21/21b | 衰退深度/长度（入场时刻定性） | 15.25 |
+| validate22/22b | 中国剪刀差反向定律 | 15.26 |
+| validate23/23b | 恐慌与利差阈值（动量有效水平无效） | 15.27 |
+
+## 注意
+
+- 脚本内的 `DB = ".../backend/dev.db"` 为绝对路径，换机器需改。
+- backfill 脚本会写库；battery/inventory 只读。
+- FRED 数据缺口：BAML 利差全史已转付费（见 15.27 节注记）。
