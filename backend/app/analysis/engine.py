@@ -817,6 +817,22 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=cur_m1 < 5, severity="warn",
         ))
 
+    # ---- v14 研究规则（检验 14.0 全球同步） ----
+    cli_m = {c: _month_map(cache, f"CLI_{c}") for c in ("US", "JP", "DE", "GB")}
+    if all(len(m) >= 4 for m in cli_m.values()):
+        nsync, names = 0, []
+        for c, m in cli_m.items():
+            keys = sorted(m)[-4:]
+            if m[keys[-1]] < 100 and m[keys[-1]] < m[keys[0]]:
+                nsync += 1
+                names.append(c)
+        rules.append(ScorecardRule(
+            id="global_sync", label="全球 CLI 同步转空（≥3 国）",
+            current=f"{nsync}/4 国（{'/'.join(names) if names else '无'}）",
+            detail="四国 CLI<100 且 3m 下行：4 国→美国 12 月衰退 66%、3 国→43% vs 基准 21%（1961+）；价值在美国未转空时的提前量",
+            triggered=nsync >= 3, severity="critical",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
