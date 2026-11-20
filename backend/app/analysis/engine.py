@@ -833,6 +833,21 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=nsync >= 3, severity="critical",
         ))
 
+    # ---- v15 研究规则（检验 15.0 财富与估值的不对称定律） ----
+    nw_m = _month_map(cache, "HH_NET_WORTH")
+    if len(nw_m) >= 5:
+        k = max(nw_m)
+        k_prev = (k[0] - 1, k[1])
+        if k_prev in nw_m:
+            yoy_nw = (nw_m[k] / nw_m[k_prev] - 1) * 100
+            rules.append(ScorecardRule(
+                id="nw_shock", label="家庭净资产 4 季同比 <0（资产负债表冲击）",
+                current=f"{yoy_nw:+.1f}%",
+                detail="财富侧唯一有效规则：缩水→8 季衰退 53% vs 25%、实际消费 +0.4% vs +2.5%；"
+                       "膨胀偏离>+10% 衰退 0%、Buffett>170% 后 SPX 反而 +16.7%（不对称定律）",
+                triggered=yoy_nw < 0, severity="critical",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
