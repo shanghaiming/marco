@@ -345,6 +345,16 @@ _CATALOG = [
         "US",
         description="FGEXPND−FGRECPT（SAAR，十亿美元）。逆周期赤字扩张=自动稳定器启动。",
     ),
+    IndicatorDef(
+        "QUALITY_SPREAD",
+        "QUALITY_SPREAD",
+        "信用质量利差（穆迪 BAA−AAA）",
+        "M",
+        "%",
+        "credit",
+        "US",
+        description="BAA_SPREAD−AAA_SPREAD（1953+）。低评级与高评级利差之差=市场对脆弱借款人的定价，长史衰退经典信号。",
+    ),
 ]
 
 
@@ -444,6 +454,11 @@ _SPECS: dict[str, dict] = {
         "inputs": ("FED_OUTLAYS_M", "FED_RECEIPTS_M"),
         "join": "date",
         "fn": _fed_deficit,
+    },
+    "QUALITY_SPREAD": {
+        "inputs": ("BAA_SPREAD", "AAA_SPREAD"),
+        "join": "date",
+        "fn": _diff,
     },
 }
 
