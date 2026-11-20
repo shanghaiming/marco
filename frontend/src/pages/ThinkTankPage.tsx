@@ -1411,6 +1411,14 @@ function CNActivationCard() {
   // v31：中美 10Y 利差（两日频序列末端对齐作差）
   const us10 = obsToNums(useIndicatorSeries("US_YIELD_10Y", { limit: 260 }).data?.observations);
   const cn10 = obsToNums(useIndicatorSeries("CN_YIELD_10Y", { limit: 260 }).data?.observations);
+  // v33：银行间流动性体制（Shibor 3M 月末，日频取月内最后值）
+  const shiborObs = useIndicatorSeries("CN_SHIBOR_3M", { limit: 40 }).data?.observations;
+  const shiborMonthMap = new Map<string, number>();
+  (shiborObs ?? []).forEach((o) => {
+    if (o.value !== null) shiborMonthMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const shibor = Array.from(shiborMonthMap.keys()).sort().map((k) => shiborMonthMap.get(k) as number);
+  const shiborLast = shibor.length ? shibor[shibor.length - 1] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1452,7 +1460,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1692,6 +1700,23 @@ function CNActivationCard() {
           note={`v31：当前 ${spreadLast !== null ? spreadLast.toFixed(2) + "pp" : ""} = 2002 年以来 99% 分位极值。诚实否定——利差动量对人民币几乎无传导（3 月变化 vs USDCNY 3 月变化 Spearman 仅 +0.16，利率平价在中国失效：结汇盘/中间价管理主导）。但极值正利差（&gt;2pp）体制本身值得盯：该体制下人民币 12 月中位 −3.2% vs 中间区间 −0.0%（n=24，高度聚集 2024-25 属体制样本非独立观测）；同期上证 +12.4%（宽松伴生牛市）。`}
           color={spreadLast !== null && spreadLast > 2 ? "#fbbf24" : spreadLast !== null && spreadLast < 0 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="Shibor 3M（银行间流动性）"
+          values={shibor}
+          current={shiborLast}
+          fmt={(v) => `${v.toFixed(2)}%`}
+          status={
+            shiborLast === null
+              ? { label: "加载中", tone: "warn" }
+              : shiborLast > 3
+                ? { label: "偏紧体制·上证逆风", tone: "danger" }
+                : shiborLast <= 2
+                  ? { label: "极松体制·上证顺风", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v33 体制规则（记分卡第 30 条）：Shibor 3M 水平对上证 12 月前瞻呈单调梯度——&gt;4.5% → −5.9%、[3,4.5] → −5.4%、[2,3] → +4.8%、&lt;2% → +7.2%（2006+，n=44/62/79/45）；但 3 月动量 ρ 仅 +0.05 无信号（与 v23 美债利差相反：此处水平有效动量无效）。当前 ${shiborLast !== null ? shiborLast.toFixed(2) + "%" : ""} = 2006 年以来 2% 分位极松（2009/2020/2024-25 政策对冲期同框），与 M1 低位、乘数 98% 分位并读 =「宽货币未传导宽信用」。`}
+          color={shiborLast !== null && shiborLast > 3 ? "#f87171" : shiborLast !== null && shiborLast <= 2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1715,7 +1740,11 @@ function CNActivationCard() {
         US10Y−CN10Y +3.46pp = 2002 年以来 99% 分位极值正利差（美债远高于中债）；
         诚实否定——利差动量对人民币几乎无传导（Spearman +0.16，利率平价失效，
         结汇与中间价管理主导）；但极值体制本身值得盯：&gt;2pp 体制下人民币 12 月
-        中位 −3.2% vs 中间区间 −0.0%（n=24 聚集于 2024-25，体制样本定性）。
+        中位 −3.2% vs 中间区间 −0.0%（n=24 聚集于 2024-25，体制样本定性）。v33 银行
+        间流动性：Shibor 3M 水平对上证 12 月前瞻完美单调（&gt;4.5% → −5.9%、&lt;2% →
+        +7.2%，跨 13pp），记分卡第 30 条；当前 1.40% = 2% 分位极松体制——与 M1 低
+        位、乘数 98% 分位并读即「宽货币未传导宽信用」，宽货币不再是增量利好，
+        等的是宽信用（财政/主动投放已在接棒）。
       </p>
     </div>
   );
@@ -1943,7 +1972,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v31 因子检验成果（31 族 · 29 条记分卡规则）
+        研究仪表盘 · v4–v33 因子检验成果（33 族 · 30 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

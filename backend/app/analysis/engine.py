@@ -998,6 +998,19 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=ppi_chg3 > 1.5, severity="warn",
         ))
 
+    # ---- v33 研究规则（检验 33.0 银行间流动性体制） ----
+    shibor_m = _month_map(cache, "CN_SHIBOR_3M")
+    if shibor_m:
+        cur_shibor = shibor_m[max(shibor_m)]
+        rules.append(ScorecardRule(
+            id="cn_liquidity_regime", label="银行间流动性偏紧（Shibor 3M >3%）",
+            current=f"{cur_shibor:.2f}%",
+            detail="体制规则（水平有效、动量无效）：Shibor 3M >4.5% 后上证 12 月中位 −5.9%、"
+                   "[3,4.5] −5.4%、[2,3] +4.8%、<2% +7.2%（2006+ 单调梯度，n=44/62/79/45）；"
+                   "3 月动量 ρ 仅 +0.05 无信号。极松期（2009/2020/2024-25）= 政策对冲期",
+            triggered=cur_shibor > 3, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
