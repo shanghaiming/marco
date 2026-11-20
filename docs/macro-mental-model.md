@@ -1564,7 +1564,7 @@ long_end_inversion 1977+），本族做三组对照（1978+ 公共样本）：
 | v14 全球同步与跨资产体制（第 15.18 节） | 纯复算无新增：CLI_US/JP/DE/GB（1955-61 起各国）、DGS10（1962 起）、^GSPC（2004 起）、IMF_COPPER/IMF_GOLD（2017 起）——同步度/股债相关/铜金比均客户端与检验脚本复算 | 指标 · 全球/市场 |
 | v15 财富与估值的不对称定律（第 15.19 节） | 纯复算无新增：HH_NET_WORTH（1987 起）、EARNINGS_YIELD/BUFFETT/INTEREST_BURDEN（1947 起）、GDP、REAL_PCE——`nw_shock` 记分卡规则直接读 HH_NET_WORTH | 指标 · 财富/估值 |
 | v16 美元体制与商品冲击（第 15.20 节） | 纯复算无新增：BROAD_DOLLAR（2006 起）、BRENT（1987 起）、VIX（1990 起）、T10YIE（2003 起）、^GSPC——`oil_shock` 记分卡规则直接读 BRENT | 指标 · 全球/商品 |
-| v17 记分卡元验证（第 15.21 节） | 纯复算无新增：9 条长史规则按引擎同定义逐月复算红数（1978 起 573 月），/tmp/validate17.py 可复算 | 指标 · 综合 |
+| v17 记分卡元验证（第 15.21 节） | 纯复算无新增：9 条长史规则按引擎同定义逐月复算红数（1978 起 573 月），research/batteries/validate17.py 可复算 | 指标 · 综合 |
 | v18 中国政策传导族（第 15.22 节） | 新增：CN_POLICY_RATE_1Y（1991 起 1578 点，基准+LPR 拼接）、CN_SHCOMP 上证综指（1990-12 起 8768 点）、CN_HH_DEPOSIT_YOY 居民存款（30 月监控）；CN_RRR_LARGE_BANKS 补全至 2008-10 起 26 次降准 | 指标 · 中国政策/股市 |
 | v19 劳动动量与 Sahm（第 15.23 节） | 纯复算无新增：UNRATE（1948 起）、PAYEMS（1939 起）、ICSA（1967 起）——`sahm` 记分卡规则直接读 UNRATE | 指标 · 劳动 |
 | v20 曲线形态族 II（第 15.24 节） | 纯复算无新增：DGS2/5/10、US_2Y10Y_SPREAD（1976 起）、US_30Y10Y/30Y_5Y_SPREAD（1977 起）、CN_10Y_2Y_SPREAD——`bull_steepener`/`long_end_inversion` 记分卡规则 | 指标 · 利率 |
