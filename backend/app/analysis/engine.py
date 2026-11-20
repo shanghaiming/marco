@@ -744,6 +744,29 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=dd < -0.2, severity="critical",
         ))
 
+    # ---- v9 研究规则（检验 9.0 消费与住房资产负债表） ----
+    mort_m = _month_map(cache, "MORTGAGE30")
+    if len(mort_m) >= 13:
+        keys = sorted(mort_m)[-13:]
+        d12 = mort_m[keys[-1]] - mort_m[keys[0]]
+        rules.append(ScorecardRule(
+            id="mortgage_shock", label="房贷利率 12 个月上行 >1pp",
+            current=f"{d12:+.2f}pp（{mort_m[keys[-1]]:.2f}%）",
+            detail="最锐的单一利率传导链：冲击后 12 月衰退 51% vs 18%、开工 −4.1%；高利率不杀房价（锁定效应）",
+            triggered=d12 > 1, severity="critical",
+        ))
+
+    dl_m = _month_map(cache, "CC_DELINQ")
+    if len(dl_m) >= 36:
+        keys = sorted(dl_m)
+        rise = dl_m[keys[-1]] - min(dl_m[k] for k in keys[-36:])
+        rules.append(ScorecardRule(
+            id="cc_delinq_rise", label="信用卡拖欠较 3 年低点回升 >0.5pp",
+            current=f"+{rise:.2f}pp（拖欠率 {dl_m[keys[-1]]:.2f}%）",
+            detail="家庭资产负债表压力仪表：回升后 12 月衰退 25% vs 12%、实际零售减速一半",
+            triggered=rise > 0.5, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
