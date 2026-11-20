@@ -1359,17 +1359,25 @@ function CostShockCard() {
 
 /** v13/v15 研究成果：中国货币活化（M1/剪刀差/CLI）+ 美国财富侧唯一有效规则（净资产缩水）。 */
 function CNActivationCard() {
-  const m1 = obsToNums(useIndicatorSeries("CN_M1_YOY", { limit: 240 }).data?.observations);
-  const m2 = obsToNums(useIndicatorSeries("CN_M2_YOY", { limit: 240 }).data?.observations);
+  // v22：剪刀差按月对齐——M1/M2 数据端点不同步（M2 停更早），尾部对齐会把相隔
+  // 数月的值相减。这里按 "YYYY-MM" 键对齐后再作差。
+  const m1Obs = useIndicatorSeries("CN_M1_YOY", { limit: 240 }).data?.observations;
+  const m2Obs = useIndicatorSeries("CN_M2_YOY", { limit: 240 }).data?.observations;
+  const m1Map = new Map<string, number>();
+  (m1Obs ?? []).forEach((o) => {
+    if (o.value !== null) m1Map.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const m2Map = new Map<string, number>();
+  (m2Obs ?? []).forEach((o) => {
+    if (o.value !== null) m2Map.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const scMonths = Array.from(m1Map.keys()).filter((k) => m2Map.has(k)).sort();
+  const m1 = scMonths.map((k) => m1Map.get(k) as number);
+  const scissors = scMonths.map((k) => (m1Map.get(k) as number) - (m2Map.get(k) as number));
   const cli = obsToNums(useIndicatorSeries("CLI_CN", { limit: 240 }).data?.observations);
   // HH_NET_WORTH 为季度序列：每个观测点即一季度，同比 = 4 步回看
   const nw = obsToNums(useIndicatorSeries("HH_NET_WORTH", { limit: 200 }).data?.observations);
 
-  const diffTail = (a: number[], b: number[]): number[] => {
-    const n = Math.min(a.length, b.length);
-    return n ? a.slice(-n).map((x, i) => x - b.slice(-n)[i]) : [];
-  };
-  const scissors = diffTail(m1, m2);
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -1401,7 +1409,7 @@ function CNActivationCard() {
                   ? { label: "偏弱", tone: "warn" }
                   : { label: "活化", tone: "ok" }
           }
-          note="<5% → 此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）；资金活化度是中国周期最锐的单一读数。"
+          note="<5% → 此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）；但股市反而偏多：失速后 12 月上证 +5.6% vs +3.9%——失速是增长危险，不是股市危险。"
           color={m1Last !== null && m1Last < 5 ? "#f87171" : m1Last !== null && m1Last < 8 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
@@ -1413,13 +1421,15 @@ function CNActivationCard() {
             scLast === null
               ? { label: "加载中", tone: "warn" }
               : scLast < -5
-                ? { label: "深冻区", tone: "danger" }
+                ? { label: "深冻·反向买点", tone: "ok" }
                 : scLast < -3
                   ? { label: "贴近深冻", tone: "warn" }
-                  : { label: "正常", tone: "ok" }
+                  : scLast >= 0
+                    ? { label: "正区·过热", tone: "warn" }
+                    : { label: "负区过渡", tone: "ok" }
           }
-          note="<−5pp → PPI 必通缩（−2.6% vs +3.1%）：存款定期化=企业与居民都不花钱，中国版资产负债表冻结仪。"
-          color={scLast !== null && scLast < -5 ? "#f87171" : scLast !== null && scLast < -3 ? "#fbbf24" : "#5eead4"}
+          note="v22 反向定律：深冻 <−5 → 此后 12 月上证 +12.1% vs 正区 −7.4%（2008+，中位 +7.9%/−5.2%；剔 2014-16 牛市段仍 +8.4%/−9.6%）——资金冻结最深处=政策底（2024-07 深冻 −13.7 后 9·24 转向暴涨）。顺增长：正区 → 6 月 PMI 51.3 vs 50.3、IP 9.6% vs 7.3%。卖点 2016 后失效（中位 +0.5%），买点两期存活。"
+          color={scLast === null ? "#fbbf24" : scLast < -5 ? "#5eead4" : scLast >= 0 ? "#fbbf24" : scLast < -3 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
           title="中国 CLI 领先指数"
@@ -1458,8 +1468,9 @@ function CNActivationCard() {
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
-        （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速 + 剪刀差贴近深冻，美国净资产
-        +11.9% 安全区；若美国侧转负，叠加中国冻结，将是全球需求的同步收缩。
+        （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速、剪刀差按月对齐后 −2.8pp
+        负区过渡（M2 停更于 2025-08），美国净资产 +11.9% 安全区。剪刀差深冻是上证
+        反向买点（12 月 +12.1%）、正区是过热卖点（2016 后半衰）——当前既非买点也非过热。
       </p>
     </div>
   );
