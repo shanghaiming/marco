@@ -103,6 +103,45 @@ def _sum(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]
 
 
 # ---------------------------------------------------------------------------
+# v4 transformers — richer than diff/sum; receive full joined history so
+# they can build YoY maps or rescale units internally.
+# ---------------------------------------------------------------------------
+def _real_policy_rate(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=政策利率水平, b=CPI 指数水平 → 事后实际政策利率 = a − CPI同比%。"""
+    cpi: dict[tuple[int, int], Decimal] = {}
+    for d, _fed, c in rows:
+        cpi[(d.year, d.month)] = c
+    out: list[tuple[date, Decimal]] = []
+    for d, fed, c in rows:
+        prev = cpi.get((d.year - 1, d.month))
+        if prev in (None, 0):
+            continue
+        yoy = (c / prev - 1) * 100
+        out.append((d, fed - yoy))
+    return out
+
+
+def _buffett(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=非金融企业股权市值(M$), b=名义GDP(B$) → 市值/GDP ×100（Buffett 指标）。"""
+    return [(d, (a / 1000) / b * 100) for d, a, b in rows if b]
+
+
+def _output_gap(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=实际GDP, b=潜在GDP → 产出缺口 %。"""
+    return [(d, (a / b - 1) * 100) for d, a, b in rows if b]
+
+
+def _credit_to_gdp(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=银行信贷(B$), b=名义GDP(B$) → 信贷/GDP %。"""
+    return [(d, a / b * 100) for d, a, b in rows if b]
+
+
+def _earnings_yield(rows: list[tuple[date, Decimal, Decimal]]) -> list[tuple[date, Decimal]]:
+    """a=企业税后利润(B$), b=股权市值(M$) → 盈利收益率 %（ERP 的分子）。"""
+    return [(d, a * 1000 / b * 100) for d, a, b in rows if b]
+
+
+# ---------------------------------------------------------------------------
 # Catalog — each entry is a derived indicator with a compute fn
 # ---------------------------------------------------------------------------
 _CATALOG = [
@@ -186,6 +225,76 @@ _CATALOG = [
         "US",
         description="DGS10 (monthly avg proxy via DE_10Y) - DE_10Y. Drives EUR/USD long-end carry.",
     ),
+    IndicatorDef(
+        "US_CN_10Y_SPREAD",
+        "US_CN_10Y_SPREAD",
+        "中美 10 年期国债利差",
+        "D",
+        "%",
+        "yield_curve",
+        "US",
+        description="DGS10 - 中债 10Y。倒挂（<0）=资本外流与人民币贬值压力。",
+    ),
+    IndicatorDef(
+        "REAL_POLICY_RATE",
+        "REAL_POLICY_RATE",
+        "事后实际政策利率",
+        "M",
+        "%",
+        "real_rates",
+        "US",
+        description="联邦基金利率 - CPI 同比。>0 才是真紧缩；2022 假阳性衰退信号的解药。",
+    ),
+    IndicatorDef(
+        "IMPLIED_POLICY_1Y",
+        "IMPLIED_POLICY_1Y",
+        "市场隐含未来 1 年政策利率变化",
+        "M",
+        "%",
+        "rates",
+        "US",
+        description="DGS1 - FEDFUNDS：1 年国债 - 当期政策利率 ≈ 市场定价的净降息/加息幅度。",
+    ),
+    IndicatorDef(
+        "BUFFETT",
+        "BUFFETT",
+        "Buffett 指标（非金融企业股权市值/GDP）",
+        "Q",
+        "%",
+        "valuation",
+        "US",
+        description="CORP_EQUITY_MV/GDP。历史极值区=长期回报反噬。",
+    ),
+    IndicatorDef(
+        "CREDIT_TO_GDP",
+        "CREDIT_TO_GDP",
+        "银行信贷/GDP",
+        "Q",
+        "%",
+        "credit",
+        "US",
+        description="BANK_CREDIT/GDP。杠杆周期的水平读数。",
+    ),
+    IndicatorDef(
+        "OUTPUT_GAP",
+        "OUTPUT_GAP",
+        "产出缺口（实际/潜在 GDP）",
+        "Q",
+        "%",
+        "gdp",
+        "US",
+        description="GDPC1/GDPPOT-1。正缺口=过热，负缺口=萧条。",
+    ),
+    IndicatorDef(
+        "EARNINGS_YIELD",
+        "EARNINGS_YIELD",
+        "企业盈利收益率（利润/股权市值）",
+        "Q",
+        "%",
+        "valuation",
+        "US",
+        description="CORP_PROFITS/CORP_EQUITY_MV。与 10Y 国债之差即股权风险溢价代理。",
+    ),
 ]
 
 
@@ -230,6 +339,41 @@ _SPECS: dict[str, dict] = {
         "inputs": ("DGS10", "DE_10Y"),
         "join": "month",
         "fn": _diff,
+    },
+    "US_CN_10Y_SPREAD": {
+        "inputs": ("DGS10", "CN_YIELD_10Y"),
+        "join": "date",
+        "fn": _diff,
+    },
+    "REAL_POLICY_RATE": {
+        "inputs": ("FEDFUNDS", "CPIAUCSL"),
+        "join": "month",
+        "fn": _real_policy_rate,
+    },
+    "IMPLIED_POLICY_1Y": {
+        "inputs": ("DGS1", "FEDFUNDS"),
+        "join": "month",
+        "fn": _diff,
+    },
+    "BUFFETT": {
+        "inputs": ("CORP_EQUITY_MV", "GDP"),
+        "join": "month",
+        "fn": _buffett,
+    },
+    "CREDIT_TO_GDP": {
+        "inputs": ("BANK_CREDIT", "GDP"),
+        "join": "month",
+        "fn": _credit_to_gdp,
+    },
+    "OUTPUT_GAP": {
+        "inputs": ("GDPC1", "GDP_POTENTIAL"),
+        "join": "month",
+        "fn": _output_gap,
+    },
+    "EARNINGS_YIELD": {
+        "inputs": ("CORP_PROFITS", "CORP_EQUITY_MV"),
+        "join": "month",
+        "fn": _earnings_yield,
     },
 }
 

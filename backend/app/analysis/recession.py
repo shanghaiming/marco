@@ -54,6 +54,11 @@ FEATURE_LABELS: dict[str, str] = {
     "nfci": "金融条件指数 NFCI",
     "umcsent": "密歇根消费者信心",
     "psavert": "个人储蓄率",
+    # v2 新增：实际利率/CLI/许可/粘性 CPI（均可得于面板起点之前）
+    "real_rate": "实际政策利率（FF−CPI 同比）",
+    "cli": "OECD 综合领先指标（美国）",
+    "permits_yoy": "建筑许可同比",
+    "sticky": "粘性核心 CPI 同比",
 }
 
 
@@ -109,8 +114,11 @@ def build_panel(session: Session) -> pd.DataFrame | None:
         if got is None:
             return None
         m[code] = got
-    if len(m) != 15:
-        return None
+    # v2 扩展特征 best-effort：缺失时回退 14 特征集（面板仍可用）
+    for code in ["CLI_US", "PERMITS", "STICKY_CORE_CPI"]:
+        got = _monthly(session, code)
+        if got is not None:
+            m[code] = got
 
     feat = pd.DataFrame(index=pd.date_range(PANEL_START, m["USREC"].index[-1], freq="MS"))
 
@@ -133,12 +141,22 @@ def build_panel(session: Session) -> pd.DataFrame | None:
     feat["nfci"] = take("NFCI")
     feat["umcsent"] = take("UMCSENT")
     feat["psavert"] = take("PSAVERT")
+    # v2 特征：实际利率（区分衰退型收紧与通胀型收紧）、CLI、许可、粘性通胀
+    cpi_yoy = _yoy(take("CPIAUCSL"))
+    feat["real_rate"] = take("FEDFUNDS") - cpi_yoy
+    if "CLI_US" in m:
+        feat["cli"] = take("CLI_US")
+    if "PERMITS" in m:
+        feat["permits_yoy"] = _yoy(take("PERMITS"))
+    if "STICKY_CORE_CPI" in m:
+        feat["sticky"] = take("STICKY_CORE_CPI")
 
     # rec=当月是否衰退（保留用于计数与画阴影）；target=未来 HORIZON 个月内衰退
     feat["rec"] = take("USREC").fillna(0.0)
     feat["target"] = feat["rec"].rolling(HORIZON).max().shift(-HORIZON)
 
-    return feat.dropna(subset=list(FEATURE_LABELS))
+    present = [c for c in FEATURE_LABELS if c in feat.columns]
+    return feat.dropna(subset=present)
 
 
 def _make_models():
@@ -175,12 +193,12 @@ def build_recession_model(session: Session) -> RecessionResult | None:
     if feat["target"].sum() < MIN_RECESSION_MONTHS:
         return None
 
-    cache_key = f"{len(feat)}:{feat.index[0].strftime('%Y-%m')}:{feat.index[-1].strftime('%Y-%m')}"
+    cache_key = f"v2:{len(feat)}:{len([c for c in FEATURE_LABELS if c in feat.columns])}:{feat.index[0].strftime('%Y-%m')}:{feat.index[-1].strftime('%Y-%m')}"
     cached = _MODEL_CACHE.get(cache_key)
     if cached is not None:
         return cached
 
-    feature_cols = list(FEATURE_LABELS)
+    feature_cols = [c for c in FEATURE_LABELS if c in feat.columns]
     X_all = feat[feature_cols]
     rec_all = feat["rec"].fillna(0.0).astype(int)
     target = feat["target"]

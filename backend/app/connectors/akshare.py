@@ -173,6 +173,67 @@ def _lpr_adapter(df: pd.DataFrame) -> list[Observation]:
 
 
 # ---------------------------------------------------------------------------
+# v4 adapters — China credit / retail / real-estate cycle
+# ---------------------------------------------------------------------------
+def _shrzgm_adapter(df: pd.DataFrame) -> list[Observation]:
+    """社会融资规模增量（月，亿元）：月份为 '202603' 六位数字。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        m = re.fullmatch(r"(\d{4})(\d{2})", str(row.get("月份", "")))
+        if not m:
+            continue
+        ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+        value = _safe_decimal(row.get("社会融资规模增量"))
+        if value is None:
+            continue
+        obs.append(Observation("CN_SOCIAL_FINANCING", ts, value))
+    return obs
+
+
+def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
+    """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_month(str(row.get("月份", "")))
+        value = _safe_decimal(row.get("同比增长"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_RETAIL_YOY", ts, value))
+    return obs
+
+
+def _realestate_adapter(df: pd.DataFrame) -> list[Observation]:
+    """国房景气指数（月，1998 年起）。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("日期"))
+        value = _safe_decimal(row.get("最新值"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_REALESTATE_INDEX", ts, value))
+    return obs
+
+
+def _house_price_adapter(df: pd.DataFrame) -> list[Observation]:
+    """70 城新房价格（北上两市，2011+）：同比指数均值−100 → 同比 %。"""
+    by_month: dict[tuple[int, int], list[float]] = {}
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("日期"))
+        v = row.get("新建商品住宅价格指数-同比")
+        if ts is None or v is None:
+            continue
+        f = float(v) if _safe_decimal(v) is not None else None
+        if f is None or f != f:
+            continue
+        by_month.setdefault((ts.year, ts.month), []).append(f)
+    obs = [
+        Observation("CN_HOUSE_PRICE_1C", datetime(y, mo, 1, tzinfo=UTC), Decimal(str(round(sum(vs) / len(vs) - 100.0, 3))))
+        for (y, mo), vs in sorted(by_month.items())
+    ]
+    return obs
+
+
+# ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
 _CATALOG = [
@@ -206,6 +267,14 @@ _CATALOG = [
     ),
     IndicatorDef("CN_FX_RESERVES", "CN_FX_RESERVES", "外汇储备", "M", "bn_usd", "fx", "CN"),
     IndicatorDef("CN_LPR_1Y", "CN_LPR_1Y", "贷款市场报价利率 LPR 1Y", "D", "%", "rates", "CN"),
+    # v4 — 中国信用/消费/地产周期
+    IndicatorDef("CN_SOCIAL_FINANCING", "CN_SOCIAL_FINANCING", "社会融资规模增量", "M", "100M CNY", "credit", "CN",
+                 description="中国信贷脉冲之母：社融 TTM/名义 GDP 领先 PPI 与全球工业 6-9 个月。"),
+    IndicatorDef("CN_RETAIL_YOY", "CN_RETAIL_YOY", "社会消费品零售总额同比", "M", "%", "consumer", "CN"),
+    IndicatorDef("CN_REALESTATE_INDEX", "CN_REALESTATE_INDEX", "国房景气指数", "M", "index", "housing", "CN",
+                 description="1998 年起房地产开发综合景气度——地产长周期的官方温度计。"),
+    IndicatorDef("CN_HOUSE_PRICE_1C", "CN_HOUSE_PRICE_1C", "一线城市新房价格同比（北上均值）", "M", "%", "housing", "CN",
+                 description="70 城调查中北京+上海新建商品住宅同比均值，2011 年起。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -239,6 +308,10 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_non_man_pmi", _make_jin10_adapter("CN_PMI_NON_MANUFACTURING")),
     "CN_FX_RESERVES": ("simple", "macro_china_fx_reserves_yearly", _make_jin10_adapter("CN_FX_RESERVES")),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
+    "CN_SOCIAL_FINANCING": ("simple", "macro_china_shrzgm", _shrzgm_adapter),
+    "CN_RETAIL_YOY": ("simple", "macro_china_consumer_goods_retail", _retail_adapter),
+    "CN_REALESTATE_INDEX": ("simple", "macro_china_real_estate", _realestate_adapter),
+    "CN_HOUSE_PRICE_1C": ("simple", "macro_china_new_house_price", _house_price_adapter),
     "US_SPX": ("sina_index", ".INX", _make_us_index_adapter("US_SPX")),
     "US_IXIC": ("sina_index", ".IXIC", _make_us_index_adapter("US_IXIC")),
     "US_DJI": ("sina_index", ".DJI", _make_us_index_adapter("US_DJI")),

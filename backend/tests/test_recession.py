@@ -95,6 +95,10 @@ def _synthetic(n: int = 600) -> dict[str, list[float]]:
     vals["M2"] = list(1000 * 1.006 ** np.arange(n))
     vals["UMCSENT"] = [60.0 if i in during else 95.0 for i in range(n)]
     vals["PSAVERT"] = [7.0] * n
+    # v2 特征：CLI 在衰退前走弱、许可同步放缓、粘性 CPI 缓行
+    vals["CLI_US"] = [98.5 if i in pre else (97.0 if i in during else 100.5) for i in range(n)]
+    vals["PERMITS"] = [1100.0 if i in pre else (900.0 if i in during else 1400.0) for i in range(n)]
+    vals["STICKY_CORE_CPI"] = [3.2 if i in pre else (2.0 if i in during else 2.5) for i in range(n)]
     return vals
 
 

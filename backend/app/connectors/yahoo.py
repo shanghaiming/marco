@@ -33,6 +33,7 @@ _CATALOG = [
     IndicatorDef("^N225", "^N225", "Nikkei 225", "D", "index", "equity_index", "JP"),
     IndicatorDef("^HSI", "^HSI", "Hang Seng Index", "D", "index", "equity_index", "HK"),
     IndicatorDef("000001.SS", "000001.SS", "Shanghai Composite", "D", "index", "equity_index", "CN"),
+    IndicatorDef("000300.SS", "000300.SS", "CSI 300 (沪深300)", "D", "index", "equity_index", "CN"),
     IndicatorDef("^STOXX50E", "^STOXX50E", "Euro Stoxx 50", "D", "index", "equity_index", "EU"),
     # FX
     IndicatorDef("DX-Y.NYB", "DX-Y.NYB", "US Dollar Index", "D", "index", "fx", "US"),
