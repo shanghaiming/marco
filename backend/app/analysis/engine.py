@@ -848,6 +848,19 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=yoy_nw < 0, severity="critical",
             ))
 
+    # ---- v16 研究规则（检验 16.0 美元体制与商品冲击） ----
+    brent_m = _month_map(cache, "BRENT")
+    if len(brent_m) >= 13:
+        keys = sorted(brent_m)
+        b12 = (brent_m[keys[-1]] / brent_m[keys[-13]] - 1) * 100
+        rules.append(ScorecardRule(
+            id="oil_shock", label="Brent 12 个月 >+40%（油价冲击）",
+            current=f"{b12:+.1f}%",
+            detail="Hamilton 冲击 → 12 月衰退 26% vs 15%（n=96，1987+）；传导走衰退渠道不走"
+                   "核心通胀（+0.14pp vs −0.08pp）；暴跌 <−40% 反而是消费红利（ISM 54.6 vs 52.0）",
+            triggered=b12 > 40, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
