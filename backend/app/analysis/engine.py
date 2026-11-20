@@ -967,6 +967,23 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=cur_vix > 30, severity="warn",
         ))
 
+    # ---- v25 研究规则（检验 25.0 货币量族） ----
+    m2_m = _month_map(cache, "M2")
+    cpi_m2 = _month_map(cache, "CPIAUCSL")
+    common = sorted(set(m2_m) & set(cpi_m2))
+    if len(common) >= 13:
+        rm2_now = m2_m[common[-1]] / cpi_m2[common[-1]]
+        rm2_12 = m2_m[common[-13]] / cpi_m2[common[-13]]
+        rm2_yoy = (rm2_now / rm2_12 - 1) * 100
+        rules.append(ScorecardRule(
+            id="real_m2", label="实际 M2 同比（购买力余额）",
+            current=f"{rm2_yoy:+.1f}%",
+            detail="<0 → 12 月衰退 40% vs 24%（1959+，n=171）——名义 M2 无信号（负增长后衰退率 0%，"
+                   "2022-24 唯一一段负增长无衰退）；数量论状态依赖：常规区间 ρ≈0，M2>10% 极端注入才传导通胀"
+                   "（2020-26 段 ρ=+0.91）",
+            triggered=rm2_yoy < 0, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
