@@ -905,6 +905,42 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=cur_le < 0, severity="critical",
         ))
 
+    # ---- v21 研究规则（检验 21.0 衰退深度/长度：入场时刻定性） ----
+    ip_m = _month_map(cache, "INDPRO")
+    fed_m = _month_map(cache, "FEDFUNDS")
+    core_m = _month_map(cache, "CPILFESL")
+    rec_m = _month_map(cache, "USREC")
+    if len(ip_m) >= 13 and len(fed_m) >= 1 and len(core_m) >= 13 and rec_m:
+        ki = sorted(ip_m)
+        ip12 = (ip_m[ki[-1]] / ip_m[ki[-13]] - 1) * 100
+        kf, kc = sorted(fed_m), sorted(core_m)
+        cyoy = (core_m[kc[-1]] / core_m[kc[-12]] - 1) * 100
+        real_in = fed_m[kf[-1]] - cyoy
+        kr = sorted(rec_m)
+        in_rec_now = rec_m[kr[-1]] > 0.5
+        last_rec_keys = [k for k in kr if rec_m[k] > 0.5]
+        age = (
+            (kr[-1][0] - last_rec_keys[-1][0]) * 12 + kr[-1][1] - last_rec_keys[-1][1]
+            if last_rec_keys else 999
+        )
+        bias = []
+        if ip12 > 5:
+            bias.append("动能高位 → 长衰退先验（>5% 入场 6/6 段超 10 月）")
+        elif ip12 < 0:
+            bias.append("动能已负 → 衰退大半已被消化")
+        else:
+            bias.append("动能温和 → 短衰退先验")
+        if real_in > 4:
+            bias.append(f"实际利率 {real_in:+.1f}pp 偏高 → 深+长（deep 均值 +4.3 vs +2.4，n=8 小样本）")
+        if age > 60:
+            bias.append(f"周期年龄 {age} 月偏老 → 反而偏短（ρ=−0.71, n=22）")
+        rules.append(ScorecardRule(
+            id="depth_context", label="衰退深度先验（若本月开启）",
+            current=f"IP 12m {ip12:+.1f}% / 入场实际利率 {real_in:+.1f}pp / 周期年龄 {age} 月",
+            detail="；".join(bias) + "。倒挂深度无幅度信息（曲线 min24 与深度 ρ≈0，2008 几乎未倒挂）",
+            triggered=in_rec_now, severity="critical",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
