@@ -861,6 +861,22 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=b12 > 40, severity="warn",
         ))
 
+    # ---- v19 研究规则（检验 19.0 劳动动量与 Sahm） ----
+    un_m = _month_map(cache, "UNRATE")
+    if len(un_m) >= 14:
+        keys = sorted(un_m)
+        vals = [un_m[k] for k in keys]
+        u3 = [sum(vals[i - 2:i + 1]) / 3 for i in range(2, len(vals))]
+        if len(u3) >= 12:
+            sahm = u3[-1] - min(u3[-12:])
+            rules.append(ScorecardRule(
+                id="sahm", label="Sahm 规则（失业率 3m 均值较 12m 低点 +0.5pp）",
+                current=f"{sahm:+.2f}pp",
+                detail="首触事件 6 月内衰退 79%（11/14，1948+）；2024-08 曾触 0.53 后自行熄灭"
+                       "（77 年第 2 次假信号，疫情后供给回流噪音）",
+                triggered=sahm >= 0.5, severity="critical",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
