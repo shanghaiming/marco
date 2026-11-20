@@ -802,6 +802,21 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=cur_mich > 4.5, severity="critical",
         ))
 
+    # ---- v13 研究规则（检验 13.0 中国传导族） ----
+    m1_m, m2_m = _month_map(cache, "CN_M1_YOY"), _month_map(cache, "CN_M2_YOY")
+    if m1_m:
+        cur_m1 = m1_m[max(m1_m)]
+        extra = ""
+        if m2_m:
+            sciss = cur_m1 - m2_m[max(m2_m)]
+            extra = f"（M1−M2 剪刀差 {sciss:+.1f}pp，<-5 时 PPI 必通缩）"
+        rules.append(ScorecardRule(
+            id="cn_m1", label="中国 M1 同比 <5%（资金活化度失速）",
+            current=f"{cur_m1:.1f}%",
+            detail=f"此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）{extra}",
+            triggered=cur_m1 < 5, severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

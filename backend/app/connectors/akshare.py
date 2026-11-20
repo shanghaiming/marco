@@ -159,6 +159,23 @@ def _make_jin10_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observa
 
 
 # ---------------------------------------------------------------------------
+# Money-supply adapter — eastmoney table: 月份("2008年03月份") | 货币(M1)-同比增长
+# ---------------------------------------------------------------------------
+def _money_supply_m1_adapter(df: pd.DataFrame) -> list[Observation]:
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        m = re.fullmatch(r"(\d{4})年(\d{2})月份?", str(row.get("月份", "")))
+        if not m:
+            continue
+        ts = datetime(int(m.group(1)), int(m.group(2)), 1, tzinfo=UTC)
+        value = _safe_decimal(row.get("货币(M1)-同比增长"))
+        if value is None:
+            continue
+        obs.append(Observation("CN_M1_YOY", ts, value))
+    return obs
+
+
+# ---------------------------------------------------------------------------
 # LPR adapter — eastmoney schema: TRADE_DATE | LPR1Y | LPR5Y
 # ---------------------------------------------------------------------------
 def _lpr_adapter(df: pd.DataFrame) -> list[Observation]:
@@ -302,6 +319,16 @@ _CATALOG = [
     IndicatorDef("CN_TRADE_BALANCE_USD", "CN_TRADE_BALANCE_USD", "贸易差额（美元）", "M", "bn_usd", "trade", "CN"),
     IndicatorDef("CN_M2_YOY", "CN_M2_YOY", "M2货币供应同比", "M", "%", "monetary", "CN"),
     IndicatorDef(
+        "CN_M1_YOY",
+        "CN_M1_YOY",
+        "M1货币供应同比",
+        "M",
+        "%",
+        "monetary",
+        "CN",
+        description="资金活化度（现金+活期）；M1−M2 剪刀差是经典中国领先指标。东财货币供应表，2008 起。",
+    ),
+    IndicatorDef(
         "CN_PMI_NON_MANUFACTURING",
         "CN_PMI_NON_MANUFACTURING",
         "非制造业PMI",
@@ -366,6 +393,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_IMPORTS_YOY_USD": ("simple", "macro_china_imports_yoy", _make_jin10_adapter("CN_IMPORTS_YOY_USD")),
     "CN_TRADE_BALANCE_USD": ("simple", "macro_china_trade_balance", _make_jin10_adapter("CN_TRADE_BALANCE_USD")),
     "CN_M2_YOY": ("simple", "macro_china_m2_yearly", _make_jin10_adapter("CN_M2_YOY")),
+    "CN_M1_YOY": ("simple", "macro_china_money_supply", _money_supply_m1_adapter),
     "CN_PMI_NON_MANUFACTURING": ("simple", "macro_china_non_man_pmi", _make_jin10_adapter("CN_PMI_NON_MANUFACTURING")),
     "CN_FX_RESERVES": ("simple", "macro_china_fx_reserves_yearly", _make_jin10_adapter("CN_FX_RESERVES")),
     "CN_LPR_1Y": ("simple", "macro_china_lpr", _lpr_adapter),
