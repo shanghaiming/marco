@@ -2699,6 +2699,30 @@ function CNActivationCard() {
     ? impLast - expLast
     : null;
 
+  // v74 密歇根消费者信心（1952+ 888 行，1977 前季频缺口自动跳 NULL；分位仅 1978+ 月频段）
+  const mcObs = useIndicatorSeries("UMCSENT", { limit: 1000 }).data?.observations ?? [];
+  const mcM = new Map<string, number>();
+  mcObs.forEach((o) => {
+    if (o.value === null) return;
+    mcM.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const mcKeys = Array.from(mcM.keys()).sort();
+  const mcVals = mcKeys.map((k) => mcM.get(k) as number);
+  const mcStart = mcKeys.findIndex((k) => k >= "1978");
+  const mcPctOf = (i: number) => {
+    if (mcStart < 0 || i < mcStart + 59) return null;
+    const v = mcVals[i];
+    let c = 0;
+    for (let j = mcStart; j <= i; j++) if (mcVals[j] <= v) c++;
+    return c / (i - mcStart + 1);
+  };
+  const mcLastIdx = mcVals.length - 1;
+  const mcLast = mcLastIdx >= 0 ? mcVals[mcLastIdx] : null;
+  const mcPct = mcPctOf(mcLastIdx);
+  const mcMom12 = mcLastIdx - 12 >= 0 ? mcVals[mcLastIdx] - mcVals[mcLastIdx - 12] : null;
+  let mcColdRun = 0;
+  for (let i = mcLastIdx; i >= 0 && mcVals[i] < 60; i--) mcColdRun++;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2753,7 +2777,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3704,6 +3728,28 @@ function CNActivationCard() {
           note={`v73 进口同比（美元计价，月频 1996+ 369 行，零新数据）：进口 = 内需的「外购」腿（大宗原料+资本品+高端消费），比社零少价格补贴扭曲、比 GDP 高频。**主信号（记分卡第 40 条，风险侧）**：expanding 分位 >80% → 上证 12 月 **−6.1%/正比例仅 20%**（n=41），半样本 −6.8%/25% 与 −7.8%/11% 两半同向，4 段 episode 3 段兑现（2003 段尾后 −6.5%、2004 段 **−29.9%**、2021 段 −7.8%，唯 2010 复苏段 +6.2% 反例）——进口极高分位 = 内需外购量价双热顶。机制：进口 vs 能源 12 月动量 ρ=+0.72（大宗通道，名义值含价格成分，分位口径自动扣除）、**vs PPI 领先 3 月 ρ=+0.69 = 量先于价**（进口是 PPI 的领先腿）、vs 工业 +0.57、vs 人民币动量 −0.30（升值伴随进口强）。诚实项：绝对水平深负 <-10% 两半翻转（+7.4% → −2.7%，2008-09 单段）不立买点；进口−出口剪刀差（内外需求差）内需深弱两半翻转（+10.7%/83% → −1.3%/47%）era 锁定归档；出口自身动量中性（v28 复认，出口深负水平带的 +13.2% 全是 2009 反弹单段）。年代中枢 19.1%→5.3% 结构性下移 = 分位口径必需。当前进口 ${impLast !== null ? (impLast >= 0 ? "+" : "") + impLast.toFixed(1) + "%" : ""}（expanding ${impPct !== null ? Math.round(impPct * 100) + "% 分位" : ""}）**触发第 40 条**——2025-10 +0.9% → 2026-01 +26.9% → 2026-10 +41.6% 急加速（关税抢购/补库或真内需），出口 ${expLast !== null ? (expLast >= 0 ? "+" : "") + expLast.toFixed(1) + "%" : ""}、剪刀差 ${impScis !== null ? (impScis >= 0 ? "+" : "") + impScis.toFixed(1) + "pp" : ""}（进口跑赢出口）× PPI ${ppiLast !== null ? (ppiLast >= 0 ? "+" : "") + ppiLast.toFixed(1) + "%" : ""} 上行 × 上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——量价双热而股市已跌 = 第 40 条的活体现场，唯 2010 反例提示复苏段可豁免：盯分位跌破 80%（警报解除）与 PPI 见顶顺序（量先于价，价顶后 3 月 = 进口顶）。`}
           color={impPct !== null && impPct > 0.8 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="消费者信心温度计（家庭预期计）"
+          subtitle="信心反向定律"
+          values={mcVals.slice(-60)}
+          current={mcLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            mcPct === null
+              ? { label: "加载中", tone: "warn" }
+              : mcLast !== null && mcLast < 60
+                ? { label: "冰点·反向买点带", tone: "ok" }
+                : mcPct <= 0.2
+                  ? { label: "极低·买点带", tone: "ok" }
+                  : mcPct <= 0.4
+                    ? { label: "偏低", tone: "ok" }
+                    : mcPct > 0.8
+                      ? { label: "极高位·平庸带", tone: "warn" }
+                      : { label: "中高带", tone: "ok" }
+          }
+          note={`v74 密歇根消费者信心（1952-11 起 888 行，1977 前季频、1978+ 月频，dropna 678 读数，全库最长未用样本，零新数据）：信心 = 家庭部门的预期聚合器，行为金融经典「信心冰点 = 买点」的正面检验。**主定律（信心反向，正向买点带）**：冰点 <60 → 标普 12 月 **+15.4%/正比例 88%**（n=25），半样本 +18.8%/75% 与 +14.4%/94% 两半同向；绝对带全单调：冰点 +15.4% → 低位 +14.0% → 中带 +14.2% → 高位 +9.7% → 极高位 ≥95 仅 +7.5%（两端差 7.9pp，信心是美股少数单调的买侧轴）；无前视 expanding 版极低 <20% +14.0%/79% vs 极高 >80% +6.6%/79%，两半同向（极低前半 +8.0/后半 +17.0）。episode 4 段 3 大兑现：2008-09 段尾后 **+46.6%**、2011 +27.3%、2022 +26.3%，唯 2025-03 段仅 +4.8%（弱）。机制：**vs EPU ρ=−0.59 全场最强交叉 = v69 补偿定律的镜像面**（不确定性高 ⟺ 信心低，双温度计同源）、vs 失业率 −0.31、vs CPI 同比 −0.37（70s 滞胀：CPI>6%×信心<60 全史 15 月集中在 1974/1975/1980/2022）、vs 工业 +0.40。诚实三件：① 动量无分辨（6 月急降 +13.9%/64% vs 急升 +11.4%/85%，水平有效动量无效，v23/v33/v69 同构第四证）；② **信心的实体含金量低**：vs 零售同比 ρ仅 +0.18 且领先 3/6/12 月不增强（+0.13/+0.12/+0.11）——信心的信息含量在不确定性（EPU −0.59）不在消费计划，「问消费者买不买」不如「看不确定性高不高」；③ 极高位对照 episode 段尾选点脆弱（2016-12→2020-02 段尾恰停在疫情崩盘前夜 → +29%，非定律证据）。当前信心 ${mcLast !== null ? mcLast.toFixed(1) : ""}（expanding ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""}，12 月 Δ ${mcMom12 !== null ? (mcMom12 >= 0 ? "+" : "") + mcMom12.toFixed(1) : ""}）——2026-05 谷 44.8 **全史最低**，2025-08 起连续 ${mcColdRun} 月 <60 = **全史最长冰点段** × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} 镜像同框 × CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""}（非滞胀型冰点：通胀不到 70s 双位数）× 标普 12 月 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""}——与 v69 同款弱兑现分歧（双温度计同指未来 12 月上行，本轮至今只 +4.8%）：按定律是 +15%/88% 顺风带，历史唯二弱段（2025）都在关税时代——盯信心回升穿 60（买点带结束）与 EPU 分位回落（镜像确认），而非把信心当消费前瞻（ρ+0.18 传导弱）。`}
+          color={mcLast !== null && mcLast < 60 ? "#34d399" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4092,7 +4138,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v73 因子检验成果（73 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v74 因子检验成果（74 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
