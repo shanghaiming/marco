@@ -3107,6 +3107,50 @@ function CNActivationCard() {
   const cvFfLast = cvFf.vals.length ? cvFf.vals[cvFf.vals.length - 1] : null;
   const cvWasInv = cvSp.vals.length >= 13 ? cvSp.vals[cvSp.vals.length - 13] < 0 : false;
 
+  // v86 住房族（HOUST/PERMITS 月末 + MORTGAGE30 周频月均 → 利率传导计）
+  const hsMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const hsH = hsMonthLast(useIndicatorSeries("HOUST", { limit: 900 }).data?.observations ?? []);
+  const hsP = hsMonthLast(useIndicatorSeries("PERMITS", { limit: 900 }).data?.observations ?? []);
+  const hsMMean = (obs: { timestamp: string; value: string | null }[]) => {
+    const sum = new Map<string, number>();
+    const cnt = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      const k = o.timestamp.slice(0, 7);
+      sum.set(k, (sum.get(k) ?? 0) + Number(o.value));
+      cnt.set(k, (cnt.get(k) ?? 0) + 1);
+    });
+    const keys = Array.from(cnt.keys()).sort();
+    const m = new Map<string, number>();
+    keys.forEach((k) => m.set(k, (sum.get(k) as number) / (cnt.get(k) as number)));
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const hsM = hsMMean(useIndicatorSeries("MORTGAGE30", { limit: 3000 }).data?.observations ?? []);
+  const hsYoyOf = (vals: number[], keys: string[], i: number) => {
+    const pk = String(Number(keys[i].slice(0, 4)) - 1) + keys[i].slice(4);
+    const j = keys.indexOf(pk);
+    return j >= 0 && vals[j] !== 0 ? (vals[i] / vals[j] - 1) * 100 : null;
+  };
+  const hsKeys = hsH.keys.filter((k) => hsP.m.has(k) && hsM.m.has(k) && hsH.keys.indexOf(String(Number(k.slice(0, 4)) - 1) + k.slice(4)) >= 0);
+  const hsK = hsKeys.length ? hsKeys[hsKeys.length - 1] : null;
+  const hsHy = hsK ? hsYoyOf(hsH.vals, hsH.keys, hsH.keys.indexOf(hsK)) : null;
+  const hsPy = hsK ? hsYoyOf(hsP.vals, hsP.keys, hsP.keys.indexOf(hsK)) : null;
+  const hsMLast = hsK ? (hsM.m.get(hsK) as number) : null;
+  const hsMD12 = (() => {
+    if (!hsK) return null;
+    const pk = String(Number(hsK.slice(0, 4)) - 1) + hsK.slice(4);
+    if (!hsM.m.has(pk)) return null;
+    return (hsM.m.get(hsK) as number) - (hsM.m.get(pk) as number);
+  })();
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3160,7 +3204,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4361,6 +4405,26 @@ function CNActivationCard() {
           note={`v85 曲线倒挂族（US_2Y10S_SPREAD 1976+ 12614 日 0 null 月均化 + DGS2/10/30 + FEDFUNDS，零新数据）：史上最著名衰退领先器的 2022-26 悬案解剖。**主发现一（倒挂悖论大诚实否定）**：倒挂月标普后 6 月 **+7.9%/95%** vs 正挂月 +5.1%/72%——倒挂期股市反而更强；浅倒挂带 12 月 +14.3%/90% 全带最好——「倒挂=卖股」证伪（与 v78 放水叙事否定同款），倒挂是债市事件不是股市卖信号。**主发现二（un-inversion 计时器 + 首个失败案例）**：真倒挂（≥10 月）回正后衰退 lag 中位 6–9 月（1989-90 组 12/9/3、2000 组 1、2006-07 组 20/8/6；双谷型 1980/81 衰退先到）；**2022-07→2024-08 倒挂 26 月史上最长**（超 1978 的 20 月）最深 −0.93pp，回正后至今 26 月无衰退 = 真倒挂组**首个失败案例**，且同期标普 12 月 +16.1% 市场也未定价——解释腿与 v82/v84 对话：贝弗里奇软着陆（空缺 −39% 失业不升）+ V 回补囤积解除 + 缺口仅 +1.7% 未过热 = 「无衰退倒挂」，倒挂指标从必然领先器降级为概率抬升器。**主发现三（bear steepener = 2008 一役记忆，判读级）**：12 月陡峭化 >+1pp 全样本 −5.4%/38%（n=21）但 **19/21 集中 2007-12 段**（GFC），2013/2021 复现时 +6~+20% 反转——急陡警报是 2008 的记忆不是稳态规律；FF>GS10 政策倒挂 +20.3%/100%（n=13 买恐慌同构：激进救市=底部区）；两条倒挂计 ρ−0.89 共线留一条即可。**诚实否定**：slope 水平 vs 标普前瞻 ρ−0.07；butterfly 曲率带区分度弱（高曲率 +10.3%/100% n=18 era 锁定）。**当前画像**：2s10s ${cvSpLast !== null ? (cvSpLast >= 0 ? "+" : "") + cvSpLast.toFixed(2) + "pp" : ""}（2024-08 回正后缓陡，12 月 Δ ${cvD12 !== null ? (cvD12 >= 0 ? "+" : "") + cvD12.toFixed(2) + "pp" : ""} 无急陡警报）× 2s ${cvG2 !== null ? cvG2.toFixed(2) + "%" : ""}/10s ${cvG10 !== null ? cvG10.toFixed(2) + "%" : ""}/30s ${cvG30 !== null ? cvG30.toFixed(2) + "%" : ""} × butterfly ${cvBf !== null ? (cvBf >= 0 ? "+" : "") + cvBf.toFixed(2) : ""} 中性 × FF ${cvFfLast !== null ? cvFfLast.toFixed(2) + "%" : ""} 政策正常化——回正已 26 月、无急陡，曲线侧衰退警报解除（与 v80 萨姆安静、v82 慢降温一致）；盯 12 月急陡 >+1pp（2008 型 bear steepener 复现）与再倒挂。`}
           color={cvD12 !== null && cvD12 > 1 ? "#f87171" : cvSpLast !== null && cvSpLast < 0 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="住房温度计（利率传导计）"
+          subtitle="开工 × 许可 × 房贷利率"
+          values={hsH.vals.slice(-120)}
+          current={hsH.m.get(hsK ?? "") ?? null}
+          fmt={(v) => Math.round(v).toString() + "k"}
+          status={
+            hsHy === null
+              ? { label: "加载中", tone: "warn" }
+              : hsHy < -20
+                ? { label: "住房衰退带", tone: "danger" }
+                : hsPy !== null && hsPy < -15 && hsHy < 0
+                  ? { label: "双降·预警带", tone: "warn" }
+                  : hsHy > 15
+                    ? { label: "景气带", tone: "ok" }
+                    : { label: "平稳带", tone: "ok" }
+          }
+          note={`v86 住房族（HOUST 1959+ 814 月 0 null + PERMITS 1960+ 802 月 + MORTGAGE30 1971+ 2904 周 0 null，零新数据）：利率传导最敏感部门 × 最大乘数部门。**主发现一（住房是衰退放大器非触发器）**：8 场衰退中 6 场衰退内开工最深跌 **−38%~−55%**（1969 −38.7 / 1973 −48.4 / 1980 −50.6 / 1981 −45.5 / 1990 −48.5 / 2007 −54.8）；例外两场：2001 仅 −0.9%（科技衰退住房旁观）、2020 −26.4%（封锁机械效应）；2007 是唯一住房先触发（前 12 月已 −17.3%）——住房崩通常与衰退同爆而非领先。**主发现二（升息压住房不压股市）**：房贷利率 12 月升 >+1pp → 开工 YoY 中位 **−8.2%**（n=24）但标普 12 月 **+18.0%/96%**——利率传导到实体住房而不传导到股市（2004-06/2013-14/2021 温和升息期股市皆强）；利率敏感度年代减半：开工 vs GS10 ρ 1980s **−0.40** → 2010s+ **−0.20**（供给约束年代住房钝化）；实际房贷利率 vs 开工 ρ+0.04 无信号（名义利率动量才是传导腿）。**主发现三（衰败带前坏后好翻转，不进引擎）**：开工 YoY<−20% 住房衰退带前半 −0.7%/50%（n=34，GFC 段）→ 后半 +24.2%/100%（n=3 仅疫情 V）；许可崩 <−15% 同款翻转（前半 −0.7%/50% n=42 → 后半 +22.7%/100% n=7）——半样本不一致，判读级；许可 vs 开工同期 ρ+0.88 领先性 0 月（现代供应链下纸面与开工同步，许可不是领先腿）；开工景气带 >+15% 两半都好（+14.5%/97% & +13.5%/75% 顺流确认器）。**当前画像**：开工 ${hsK && hsH.m.get(hsK) !== undefined ? Math.round(hsH.m.get(hsK) as number) + "k" : ""}（YoY ${hsHy !== null ? (hsHy >= 0 ? "+" : "") + hsHy.toFixed(1) + "%" : ""}，**vs 2019 均值 1292k 缺口 +1%——7.19% 高利率下开工竟回到疫情前水平，「住房冻结」叙事未兑现**）× 许可 ${hsK && hsP.m.get(hsK) !== undefined ? Math.round(hsP.m.get(hsK) as number) + "k" : ""}（YoY ${hsPy !== null ? (hsPy >= 0 ? "+" : "") + hsPy.toFixed(1) + "%" : ""} 转降 = 短周期暗线）× 房贷利率 ${hsMLast !== null ? hsMLast.toFixed(2) + "%" : ""}（12 月 Δ ${hsMD12 !== null ? (hsMD12 >= 0 ? "+" : "") + hsMD12.toFixed(2) + "pp" : ""}）× 实际房贷利率 +3.1%（vs 1983 峰 +11.4%）——与 v82 慢降温一致：住房不冷不热；盯开工 YoY 破 −20%（住房衰退带）与许可 YoY 破 −15% 且开工转负（双降预警）。`}
+          color={hsHy !== null && hsHy < -20 ? "#f87171" : hsPy !== null && hsPy < -15 && hsHy !== null && hsHy < 0 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4749,7 +4813,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v85 因子检验成果（85 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v86 因子检验成果（86 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
