@@ -1264,6 +1264,63 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=(e_chg > 0.2), severity="warn",
         ))
 
+    # ---- v66 研究规则（检验 66 实体过热指数·大反向元验证） ----
+    # 6 成分（PMI−50/工业/社零/用电/PPI/出口）滚动 60 月 z 合成 >0 = 实体温热
+    # → 上证 12 月 −8.0%（n=56，正比例 25%；半样本 −12.7%/−5.4% 同向 n=20/36；
+    # 温冷 −1~0σ 甜区 +7.4%/68% 两半样本同向）。滚动 z 消除了单指标体制下移
+    # （v63/v64/v65 水平带锁定的病因），是首个跨体制稳健的实体温度计。
+    # 与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立信息轨。镜像滞胀象限
+    # （实体热·货币冻 → −11.2%，n=12 正比例 0%）。
+    _oh_defs = (
+        ("PMI", "CN_PMI_MANUFACTURING", 50.0),
+        ("工业", "CN_IP_YOY", 0.0),
+        ("社零", "CN_RETAIL_YOY", 0.0),
+        ("用电", "CN_ELECTRICITY_YOY", 0.0),
+        ("PPI", "CN_PPI_YOY", 0.0),
+        ("出口", "CN_EXPORTS_YOY_USD", 0.0),
+    )
+    _oh_series: dict[str, dict[tuple[int, int], float]] = {}
+    for _nm, _code, _off in _oh_defs:
+        _m = _month_map(cache, _code)
+        if len(_m) >= 36:
+            _oh_series[_nm] = {k: v - _off for k, v in _m.items()}
+    if len(_oh_series) >= 4:
+        _oh_keys = sorted(set().union(*[set(s) for s in _oh_series.values()]))
+        _heat_last: float | None = None
+        _heat_key_last: tuple[int, int] | None = None
+        _oh_n_last = 0
+        for _k in _oh_keys:
+            # 每成分取 ≤k 的最近 60 个值近似滚动窗（月度序列无缺格时等价）
+            _zs: list[float] = []
+            for _nm, _s in _oh_series.items():
+                if _k not in _s:
+                    continue
+                _hist = [v for kk, v in _s.items() if kk <= _k][-60:]
+                if len(_hist) >= 36:
+                    _mu = sum(_hist) / len(_hist)
+                    _sd = (sum((x - _mu) ** 2 for x in _hist) / len(_hist)) ** 0.5
+                    if _sd > 1e-9:
+                        _zs.append((_s[_k] - _mu) / _sd)
+            if len(_zs) >= 4:
+                _h = sum(_zs) / len(_zs)
+                _heat_last, _heat_key_last = _h, _k
+                _oh_n_last = len(_zs)
+        if _heat_last is not None and _heat_key_last is not None:
+            rules.append(ScorecardRule(
+                id="cn_real_overheat", label="实体过热（6 成分温度计 z > 0）",
+                current=f"过热指数 {_heat_last:+.2f}σ（{_heat_key_last[0]}-{_heat_key_last[1]:02d}，"
+                        f"{_oh_n_last} 成分在册）",
+                detail="实体过热规则（检验 66 大反向元验证，PMI−50/工业/社零/用电/PPI/出口 滚动"
+                       " 60 月 z 合成，2008+ 197 月）：合成 >0 = 实体温热 → 上证 12 月 −8.0%"
+                       "（n=56，正比例 25%；半样本 −12.7%/−5.4% 同向 n=20/36；v44 PMI/v62 盈利顶/"
+                       "v64 消费/v65 GDP 四次独立发现的统一形态——实体热 = 股市前瞻冷）。滚动 z"
+                       " 消除体制下移（v63/v64/v65 水平带锁定病因）= 首个跨体制稳健实体温度计；"
+                       "温冷 −1~0σ 甜区 +7.4%/68% 两半样本同向（正向确认不进记分卡）；深冷 <-1σ"
+                       " 半样本翻转（前 −1.6%/后 +20.5%）不立买点。滞胀象限：实体热·货币冻 →"
+                       " −11.2%（n=12 正比例 0%）；与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立轨。",
+                triggered=(_heat_last > 0), severity="warn",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

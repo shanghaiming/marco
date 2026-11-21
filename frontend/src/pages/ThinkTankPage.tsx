@@ -2179,6 +2179,104 @@ function CNActivationCard() {
   const gdp4 =
     gdpArr.length >= 5 ? gdpArr[gdpArr.length - 1] - gdpArr[gdpArr.length - 5] : null;
 
+  // v66：实体过热指数（6 成分滚动 60 月 z 合成 → 大反向元验证，记分卡第 39 条）
+  const OH_W = 60;
+  const OH_MIN = 36;
+  const ohSpecs: Array<[string, string, number]> = [
+    ["PMI", "CN_PMI_MANUFACTURING", 50],
+    ["工业", "CN_IP_YOY", 0],
+    ["社零", "CN_RETAIL_YOY", 0],
+    ["用电", "CN_ELECTRICITY_YOY", 0],
+    ["PPI", "CN_PPI_YOY", 0],
+    ["出口", "CN_EXPORTS_YOY_USD", 0],
+  ];
+  // 每成分：排序数组 + 前缀和（O(n log n) 一次建好，查询 O(log n)）
+  const ohComps = ohSpecs.map(([nm, code, off]) => {
+    const obs = useIndicatorSeries(code, { limit: 500 }).data?.observations ?? [];
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value !== null) m.set(o.timestamp.slice(0, 7), Number(o.value) - off);
+    });
+    const ks = Array.from(m.keys()).sort();
+    const kh = ks.map((k) => {
+      const p = k.split("-").map(Number);
+      return p[0] * 12 + p[1];
+    });
+    const vs = ks.map((k) => m.get(k) as number);
+    const S: number[] = [0];
+    const S2: number[] = [0];
+    vs.forEach((v, i) => {
+      S.push(S[i] + v);
+      S2.push(S2[i] + v * v);
+    });
+    return { nm, ks, kh, vs, S, S2 };
+  });
+  const ohZAt = (
+    c: { kh: number[]; vs: number[]; S: number[]; S2: number[] },
+    target: number,
+  ): number | null => {
+    // ≤ target 的最大下标（二分）
+    let lo = 0;
+    let hi = c.kh.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (c.kh[mid] <= target) {
+        idx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (idx < 0) return null;
+    if (c.kh[idx] !== target) return null; // 该月无读数则跳过（不做前值填充，与 battery 口径一致）
+    const a = Math.max(0, idx - OH_W + 1);
+    const w = idx - a + 1;
+    if (w < OH_MIN) return null;
+    const mu = (c.S[idx + 1] - c.S[a]) / w;
+    const variance = (c.S2[idx + 1] - c.S2[a]) / w - mu * mu;
+    const sd = Math.sqrt(Math.max(0, variance));
+    if (sd < 1e-9) return null;
+    return (c.vs[idx] - mu) / sd;
+  };
+  const ohAllKeys = new Set<string>();
+  ohComps.forEach((c) => c.ks.forEach((k) => ohAllKeys.add(k)));
+  const ohKeys = Array.from(ohAllKeys).sort();
+  const ohHeat: number[] = [];
+  const ohCompZ: Record<string, number> = {};
+  ohKeys.forEach((k, ki) => {
+    const p = k.split("-").map(Number);
+    const target = p[0] * 12 + p[1];
+    const zsRaw = ohComps.map((c) => ohZAt(c, target));
+    const zs = zsRaw.filter((z): z is number => z !== null);
+    if (zs.length >= 4) {
+      ohHeat.push(zs.reduce((a, b) => a + b, 0) / zs.length);
+      if (ki === ohKeys.length - 1) {
+        ohComps.forEach((c, ci) => {
+          const z = zsRaw[ci];
+          if (z !== null) ohCompZ[c.nm] = z;
+        });
+      }
+    }
+  });
+  const ohLast = ohHeat.length ? ohHeat[ohHeat.length - 1] : null;
+  // M1 z（象限用）
+  const ohM1Obs = useIndicatorSeries("CN_M1_YOY", { limit: 500 }).data?.observations ?? [];
+  let ohM1Z: number | null = null;
+  {
+    const m = new Map<string, number>();
+    ohM1Obs.forEach((o) => {
+      if (o.value !== null) m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const arr = Array.from(m.keys()).sort().map((k) => m.get(k) as number);
+    if (arr.length >= OH_MIN) {
+      const h = arr.slice(-OH_W);
+      const mu = h.reduce((a, b) => a + b, 0) / h.length;
+      const sd = Math.sqrt(h.reduce((a, b) => a + (b - mu) ** 2, 0) / h.length);
+      if (sd > 1e-9) ohM1Z = (arr[arr.length - 1] - mu) / sd;
+    }
+  }
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2232,7 +2330,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3019,6 +3117,25 @@ function CNActivationCard() {
           note={`v65 增速悖论（GDP 同比 2006+ 83 季，零新数据）：终极问题——增长为什么不等于回报？同期共动仅 ρ=+0.21（GDP 几乎解释不了上证），而 GDP 自身是社零 +0.87 / 工业增加值 +0.78 / 用电 +0.69 / M2 +0.67 的和——**地产与股市都不在 GDP 的同步轨道上**（vs 一线房价仅 +0.06、vs 股市 +0.21，与 v64 财富效应双向皆无互证）。前瞻是反向的（中国大反向第三证，与 v44 PMI、v62 盈利顶同族）：过热 >10% → 上证 4 季 −5.5%（n=19）、中速 5~7% → +5.6%、低速 <5% → +4.8%（正比例 69%）——但水平带跨体制锁定（>10% 前半 +1.2 后半 −5.5 翻转，与 v64 同病），不进记分卡；动能口径更干净：GDP 4 季动能改善 >+1pp → 上证 4 季 −7.3%（正比例 27%，半样本 −16.4%/−5.5% 同向但 n=8/7 太薄）——加速带全在刺激后峰（2010 四万亿、2020-21 疫情修复），不是通胀-紧缩通道（加速后 CPI 仅 +0.4pp、利率仍降息）。换挡 episode：破 10%/7%/6% 后 4 季上证 +80%/+31%/+25%（n=3 危机 V 反弹，画像级）。体制速写：双位数 11.1% → 破 10 保 7.5 → 保 6 → 5 时代 5.1%。当前 GDP ${gdpLast !== null ? gdpLast.toFixed(1) + "%" : ""}（全史 ${gdpPct !== null ? Math.round(gdpPct * 100) + "% 分位" : ""}，2026 路径 5.0→4.7→4.6 温和放缓），动能 ${gdp4 !== null ? (gdp4 >= 0 ? "+" : "") + gdp4.toFixed(1) + "pp" : ""} 未到加速带；同期上证 4 季回报 −11% = 悖论活体现场（5% 增长 + 负回报）。`}
           color={gdp4 !== null && gdp4 > 1 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="实体过热温度计（大反向指数）"
+          values={ohHeat.slice(-60)}
+          current={ohLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
+          status={
+            ohLast === null
+              ? { label: "加载中", tone: "warn" }
+              : ohLast > 1
+                ? { label: "深热带·前瞻预警", tone: "warn" }
+                : ohLast > 0
+                  ? { label: "温热带·前瞻预警", tone: "warn" }
+                  : ohLast > -1
+                    ? { label: "温冷带·历史甜区", tone: "ok" }
+                    : { label: "深冷带·方向不定", tone: "warn" }
+          }
+          note={`v66 实体过热指数（大反向元验证，6 成分滚动 60 月 z 合成，2008+ 197 月，零新数据）：PMI−50/工业/社零/用电/PPI/出口 六项各自 z 化后取均值——滚动 z 消除了单指标体制下移（v63 外占/v64 社零/v65 GDP 水平带锁定的共同病因），是首个跨体制半样本稳健的实体温度计。核心结果（记分卡第 39 条）：合成 >0 温热带 → 上证 12 月 −8.0%（n=56，正比例 25%，半样本 −12.7%/−5.4% 同向 n=20/36）；温冷 −1~0σ 甜区 → +7.4%（n=109，正比例 68%，两半样本 +7.3%/+8.5% 同向）；深冷 <-1σ 半样本翻转（前半 −1.6%/后半 +20.5%）不立买点——反向不对称：温冷是甜区、深冷是危机延长带。元增益（诚实）：极端档单项 PPI z>+1σ −9.6%（n=67）强于合成深热档，但合成在温热带的跨体制一致性是单项没有的；且合成与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立信息轨。滞胀象限：实体热·货币冻 → −11.2%（n=12，正比例 0% 全灭）。当前指数 ${ohLast !== null ? (ohLast >= 0 ? "+" : "") + ohLast.toFixed(2) + "σ" : ""} = 温热带（第 39 条已触发）：出口 ${ohCompZ["出口"] !== undefined ? "+" + ohCompZ["出口"].toFixed(1) + "σ" : ""} + PPI ${ohCompZ["PPI"] !== undefined ? (ohCompZ["PPI"] >= 0 ? "+" : "") + ohCompZ["PPI"].toFixed(1) + "σ" : ""} 拉动、PMI/工业/社零偏冷 = 外需定价的温热；M1 z ${ohM1Z !== null ? (ohM1Z >= 0 ? "+" : "") + ohM1Z.toFixed(2) : ""} 中性偏活——未到实体热·货币冻的最凶象限。`}
+          color={ohLast !== null && ohLast > 0 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3407,7 +3524,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v65 因子检验成果（65 族 · 38 条记分卡规则）
+        研究仪表盘 · v4–v66 因子检验成果（66 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
