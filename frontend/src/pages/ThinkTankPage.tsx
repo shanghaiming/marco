@@ -2668,6 +2668,37 @@ function CNActivationCard() {
   const ncUsY2 = ncLatestVal(useIndicatorSeries("US_YIELD_2Y", { limit: 3 }).data?.observations ?? []);
   const ncCnY10 = ncLatestVal(useIndicatorSeries("CN_YIELD_10Y", { limit: 3 }).data?.observations ?? []);
 
+  // v73：进口同比——内需外购腿（月频 expanding 分位，风险侧进记分卡第 40 条）
+  const impObs = useIndicatorSeries("CN_IMPORTS_YOY_USD", { limit: 420 }).data?.observations ?? [];
+  const impM = new Map<string, number>();
+  impObs.forEach((o) => {
+    if (o.value === null) return;
+    impM.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const impKeys = Array.from(impM.keys()).sort();
+  const impVals = impKeys.map((k) => impM.get(k) as number);
+  const impPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = impVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (impVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const impLastIdx = impVals.length - 1;
+  const impLast = impLastIdx >= 0 ? impVals[impLastIdx] : null;
+  const impPct = impPctOf(impLastIdx);
+  const expObs = useIndicatorSeries("CN_EXPORTS_YOY_USD", { limit: 460 }).data?.observations ?? [];
+  const expM = new Map<string, number>();
+  expObs.forEach((o) => {
+    if (o.value === null) return;
+    expM.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const expKeys = Array.from(expM.keys()).sort();
+  const expLast = expKeys.length ? (expM.get(expKeys[expKeys.length - 1]) as number) : null;
+  const impScis = impLast !== null && expLast !== null && impKeys[impLastIdx] === expKeys[expKeys.length - 1]
+    ? impLast - expLast
+    : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2722,7 +2753,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3651,6 +3682,28 @@ function CNActivationCard() {
           note={`v72 中国 10Y−2Y 曲线（日频 2002+ 6215 行→299 月，零新数据）：美债曲线定律（v2/v20 倒挂=衰退 9/10）的中国版检验，三连否定一肯定。**① 从未倒挂（结构性发现）**：299 个月零倒挂，全史最平仅 2017-05 的 0.05pp——央行直接管理短端，美式倒挂信号在中国体制上不存在；年代中枢 1.07→0.43 结构性走平（2012 后利率市场化+增长下台阶）。极平段（<0.3pp）年表：2013 钱荒 0.18、2017-18 去杠杆 0.05、2025 0.17——极平=流动性紧缩段而非衰退前瞻。**② 股市不定价曲线（诚实否定）**：水平分档非单调（极平 +5.4%/59% vs 偏平 −4.2%/44% vs 极陡 −4.2%/40%），且极平两半翻转（前半 −7.0%/34% → 后半 +5.1%/59%）、极陡两半翻转（−1.5% → +13.9%）——两端皆 era 锁定，美债曲线→美股的映射移植失败；四象限动量（牛陡/熊平/熊陡/走平）前瞻全在 ±2% 内无分辨。**③ 实体同步器（肯定项）**：曲线 vs 工业增加值同期 ρ=+0.51、领先 6 月 +0.64、领先 12 月 +0.65——中国曲线携带的真实信息在实体不在股市（注意水平趋势主导：曲线与工业增速同下台阶，是同步器不是择时器）；vs PPI 领先 12 月仅 +0.32 弱。**④ 独立国产轴**：vs 美国曲线 ρ+0.20、vs 中美利差（v31）−0.23、vs 信用利差（v48）+0.21 皆近正交。当前 ${ncLast !== null ? ncLast.toFixed(2) + "pp" : ""}（expanding ${ncPct !== null ? Math.round(ncPct * 100) + "% 分位" : ""}，3 月动量 ${ncMom3 !== null ? (ncMom3 >= 0 ? "+" : "") + ncMom3.toFixed(2) + "pp" : ""}）——2025-02 谷 0.17 修复至 2026-04 0.49 后再度走平；对照美曲线 ${ncUsY10 !== null && ncUsY2 !== null ? (ncUsY10 - ncUsY2 >= 0 ? "+" : "") + (ncUsY10 - ncUsY2).toFixed(2) + "pp" : ""}（刚出倒挂）、中美 10Y ${ncCnY10 !== null && ncUsY10 !== null ? (ncCnY10 - ncUsY10 >= 0 ? "+" : "") + (ncCnY10 - ncUsY10).toFixed(2) + "pp" : ""} 深倒挂（v31/v50 轴）、上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——曲线极平而股市已跌 9% = 紧缩段后期的中国图景，盯 0.30pp 极平线（跌破=2025 式流动性挤压重演）与陡峭化启动（实体回暖确认，配合 v71 被动去库）。`}
           color={ncPct !== null && ncPct <= 0.4 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="进口内需温度计（外购腿）"
+          subtitle="记分卡第 40 条"
+          values={impVals.slice(-60)}
+          current={impLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1)}
+          status={
+            impPct === null
+              ? { label: "加载中", tone: "warn" }
+              : impPct > 0.8
+                ? { label: "极高·风险带（触发）", tone: "warn" }
+                : impPct > 0.6
+                  ? { label: "偏高", tone: "warn" }
+                  : impPct > 0.4
+                    ? { label: "中带", tone: "ok" }
+                    : impPct > 0.2
+                      ? { label: "偏低·修复带", tone: "ok" }
+                      : { label: "极低·深负带", tone: "warn" }
+          }
+          note={`v73 进口同比（美元计价，月频 1996+ 369 行，零新数据）：进口 = 内需的「外购」腿（大宗原料+资本品+高端消费），比社零少价格补贴扭曲、比 GDP 高频。**主信号（记分卡第 40 条，风险侧）**：expanding 分位 >80% → 上证 12 月 **−6.1%/正比例仅 20%**（n=41），半样本 −6.8%/25% 与 −7.8%/11% 两半同向，4 段 episode 3 段兑现（2003 段尾后 −6.5%、2004 段 **−29.9%**、2021 段 −7.8%，唯 2010 复苏段 +6.2% 反例）——进口极高分位 = 内需外购量价双热顶。机制：进口 vs 能源 12 月动量 ρ=+0.72（大宗通道，名义值含价格成分，分位口径自动扣除）、**vs PPI 领先 3 月 ρ=+0.69 = 量先于价**（进口是 PPI 的领先腿）、vs 工业 +0.57、vs 人民币动量 −0.30（升值伴随进口强）。诚实项：绝对水平深负 <-10% 两半翻转（+7.4% → −2.7%，2008-09 单段）不立买点；进口−出口剪刀差（内外需求差）内需深弱两半翻转（+10.7%/83% → −1.3%/47%）era 锁定归档；出口自身动量中性（v28 复认，出口深负水平带的 +13.2% 全是 2009 反弹单段）。年代中枢 19.1%→5.3% 结构性下移 = 分位口径必需。当前进口 ${impLast !== null ? (impLast >= 0 ? "+" : "") + impLast.toFixed(1) + "%" : ""}（expanding ${impPct !== null ? Math.round(impPct * 100) + "% 分位" : ""}）**触发第 40 条**——2025-10 +0.9% → 2026-01 +26.9% → 2026-10 +41.6% 急加速（关税抢购/补库或真内需），出口 ${expLast !== null ? (expLast >= 0 ? "+" : "") + expLast.toFixed(1) + "%" : ""}、剪刀差 ${impScis !== null ? (impScis >= 0 ? "+" : "") + impScis.toFixed(1) + "pp" : ""}（进口跑赢出口）× PPI ${ppiLast !== null ? (ppiLast >= 0 ? "+" : "") + ppiLast.toFixed(1) + "%" : ""} 上行 × 上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——量价双热而股市已跌 = 第 40 条的活体现场，唯 2010 反例提示复苏段可豁免：盯分位跌破 80%（警报解除）与 PPI 见顶顺序（量先于价，价顶后 3 月 = 进口顶）。`}
+          color={impPct !== null && impPct > 0.8 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4039,7 +4092,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v72 因子检验成果（72 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v73 因子检验成果（73 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

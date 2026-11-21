@@ -1321,6 +1321,40 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=(_heat_last > 0), severity="warn",
             ))
 
+    # ---- v73 研究规则（检验 73 进口内需·极高分位风险侧，记分卡第 40 条） ----
+    # 进口同比（美元计价 1996+ 369 月）expanding 分位 >80% = 内需外购腿量价双热顶
+    # → 上证 12 月 −6.1%（n=41，正比例仅 20%；半样本 −6.8%/25% 与 −7.8%/11%
+    # 两半同向；4 段 episode 3 段兑现——2003 段尾后 −6.5%、2004 段 −29.9%、
+    # 2021 段 −7.8%，唯 2010 复苏段 +6.2% 反例）。进口 vs PPI 领先 3 月
+    # ρ=+0.69 = 量先于价；vs 能源 12 月动量 ρ=+0.72（名义值含大宗价格
+    # 成分，expanding 分位口径自动扣除水平通胀）。出口动量中性（v28）、
+    # 进口−出口剪刀差 era 锁定，皆不立信号。
+    _imp_m = _month_map(cache, "CN_IMPORTS_YOY_USD")
+    if len(_imp_m) >= 60:
+        _imp_keys = sorted(_imp_m)
+        _imp_pct: float | None = None
+        _imp_last_k: tuple[int, int] | None = None
+        _imp_last_v = 0.0
+        for _i, _k in enumerate(_imp_keys):
+            if _i < 59:
+                continue
+            _v = _imp_m[_k]
+            _c = sum(1 for _j in _imp_keys[: _i + 1] if _imp_m[_j] <= _v)
+            _imp_pct, _imp_last_k, _imp_last_v = _c / (_i + 1), _k, _v
+        if _imp_pct is not None and _imp_last_k is not None:
+            rules.append(ScorecardRule(
+                id="cn_imports_extreme", label="进口过热（expanding 分位 >80%）",
+                current=f"进口同比 {_imp_last_v:+.1f}%（{_imp_last_k[0]}-{_imp_last_k[1]:02d}，"
+                        f"expanding {_imp_pct:.0%} 分位）",
+                detail="进口过热规则（检验 73，美元计价 1996+ 369 月）：expanding 分位 >80% → 上证"
+                       " 12 月 −6.1%（n=41，正比例仅 20%；半样本 −6.8%/25% 与 −7.8%/11% 两半同向；"
+                       "4 段 episode 3 段兑现——2003 段尾后 −6.5%、2004 段 −29.9%、2021 段 −7.8%，唯"
+                       " 2010 复苏段 +6.2% 反例）。机制：进口是内需的外购腿 + 大宗通道（vs 能源 12 月"
+                       "动量 ρ=+0.72、vs PPI 领先 3 月 ρ=+0.69 = 量先于价），极高分位 = 量价双热顶。"
+                       "出口动量中性（v28）、进口−出口剪刀差 era 锁定，皆不立信号。",
+                triggered=(_imp_pct > 0.8), severity="warn",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
