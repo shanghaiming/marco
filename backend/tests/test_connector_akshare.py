@@ -534,6 +534,35 @@ def test_fetch_cn_energy_index(monkeypatch):
     ]
 
 
+def test_fetch_cn_rebar_close(monkeypatch):
+    """v46：螺纹钢主连走新浪期货日线 schema（日期/收盘价），坏行与非正值过滤。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2010, 1, 4), date(2026, 11, 20), None, "2026-11-19"],
+            "收盘价": [4406, 2999, 3000, 0],
+        }
+    )
+
+    calls = {}
+
+    def fake_futures_main_sina(symbol, start_date, end_date):
+        calls["args"] = (symbol, start_date, end_date)
+        return fake_df
+
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.futures_main_sina", fake_futures_main_sina
+    )
+    obs = c.fetch_series("CN_REBAR_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    assert calls["args"] == ("RB0", "20100101", "20261121")
+    assert [(o.timestamp.year, o.value) for o in obs] == [
+        (2010, Decimal("4406")),
+        (2026, Decimal("2999")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

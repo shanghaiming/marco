@@ -1629,6 +1629,50 @@ function CNActivationCard() {
           return past.filter((x) => x < (enChgLast as number)).length / past.length;
         })()
       : null;
+  // v46：螺纹钢主连（日频 → 月频化；12 月变化滚动 60 月分位；与能源 spread = 需求−成本）
+  const rbMap = new Map<string, number>();
+  (useIndicatorSeries("CN_REBAR_CLOSE", { limit: 4500 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) rbMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const rbKeys = Array.from(rbMap.keys()).sort();
+  const rbArr = rbKeys.map((k) => rbMap.get(k) as number);
+  const rbChgArr: number[] = [];
+  rbArr.forEach((v, i) => {
+    if (i >= 12 && rbArr[i - 12] > 0) rbChgArr.push(v / rbArr[i - 12] - 1);
+  });
+  const rbChgLast = rbChgArr.length ? rbChgArr[rbChgArr.length - 1] : null;
+  const rbPct =
+    rbChgArr.length >= 61
+      ? (() => {
+          const past = rbChgArr.slice(-61, -1);
+          return past.filter((x) => x < (rbChgLast as number)).length / past.length;
+        })()
+      : null;
+  const rbPeak = rbArr.length ? Math.max(...rbArr) : null;
+  // spread：螺纹 12 月变化 − 能源 12 月变化（同月对齐）——需求相对成本的超额动量
+  const enChgMap = new Map<string, number>();
+  enArr.forEach((v, i) => {
+    if (i >= 12 && enArr[i - 12] > 0) enChgMap.set(enKeys[i], v / enArr[i - 12] - 1);
+  });
+  const rbChgMap = new Map<string, number>();
+  rbKeys.forEach((k, i) => {
+    if (i >= 12 && rbArr[i - 12] > 0) rbChgMap.set(k, rbArr[i] / rbArr[i - 12] - 1);
+  });
+  const spArr: number[] = [];
+  Array.from(rbChgMap.keys())
+    .sort()
+    .forEach((k) => {
+      const enC = enChgMap.get(k);
+      if (enC !== undefined) spArr.push((rbChgMap.get(k) as number) - enC);
+    });
+  const spLast = spArr.length ? spArr[spArr.length - 1] : null;
+  const spPct =
+    spArr.length >= 61
+      ? (() => {
+          const past = spArr.slice(-61, -1);
+          return past.filter((x) => x < (spLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1683,7 +1727,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2108,6 +2152,23 @@ function CNActivationCard() {
           note={`v45 能源成本冲击（生意社煤油气综合 2011-12+）：急涨 &gt;80% 滚动分位 → 上证 12 月中位 −8.0%（n=14，半样本 −2.3%/−7.0% 同向；2021 煤荒 +105% 后 −18.4% 为极值、2022 俄乌唯一正例外）= 记分卡第 36 条；镜像急跌 &lt;20% 分位 → +13.6%（半样本 +12.7%/+8.2%，正向确认器不进记分卡）；机制：能源 12 月变化 vs PPI 同比同期 ρ=+0.89——煤油气是 PPI 上游源头，与 v28 PPI 动量（+2.2pp → 6 月 −2.9%）独立互证。当前指数 ${enArr.length ? enArr[enArr.length - 1].toFixed(0) : ""}、12 月 ${enChgLast !== null ? (enChgLast >= 0 ? "+" : "") + (enChgLast * 100).toFixed(1) + "%" : ""}、滚动 ${enPct !== null ? Math.round(enPct * 100) + "%" : ""} 分位——正处成本冲击区（距 2021 煤荒峰 −17%）。`}
           color={enPct !== null && enPct > 0.8 ? "#fbbf24" : enPct !== null && enPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="建筑周期温度计（螺纹钢主连）"
+          values={rbArr.slice(-60)}
+          current={rbArr.length ? rbArr[rbArr.length - 1] : null}
+          fmt={(v) => v.toFixed(0)}
+          status={
+            rbChgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : spPct !== null && spPct < 0.2
+                ? { label: "成本挤压·需求缺席", tone: "warn" }
+                : rbPct !== null && rbPct > 0.8
+                  ? { label: "建筑过热区", tone: "warn" }
+                  : { label: "中带·寒暑正常", tone: "ok" }
+          }
+          note={`v46 螺纹钢主连（2010+，元/吨）：地产/基建需求的商品寒暑表——与国房景气 12 月变化同期 ρ=+0.47、与上证同期仅 +0.09（罕见不跟股市走的实体温度计）。诚实否定：急涨 &gt;80% 分位前瞻 6 月 +3.6% → 12 月 −1.3% 衰减、急跌 &lt;20% → +1.2%（跌不动=已定价），均不够记分卡；但「螺纹跑输能源」spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本 −1.7%/−2.9% 同向，n=20）= 成本挤压无需求共振。当前 ${rbArr.length ? rbArr[rbArr.length - 1].toFixed(0) : ""} 元/吨、12 月 ${rbChgLast !== null ? (rbChgLast >= 0 ? "+" : "") + (rbChgLast * 100).toFixed(1) + "%" : ""}、${rbPct !== null ? Math.round(rbPct * 100) + "%" : ""} 分位中带；距 2021 顶 ${rbPeak !== null ? rbPeak.toFixed(0) : ""} 为 ${rbPeak && rbArr.length ? ((rbArr[rbArr.length - 1] / rbPeak - 1) * 100).toFixed(1) + "%" : ""}；spread vs 能源 ${spLast !== null ? (spLast >= 0 ? "+" : "") + (spLast * 100).toFixed(0) + "pp" : ""} = ${spPct !== null ? Math.round(spPct * 100) + "%" : ""} 分位——纯成本冲击无需求共振，与 v45 互证。`}
+          color={spPct !== null && spPct < 0.2 ? "#fbbf24" : rbPct !== null && rbPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2168,7 +2229,12 @@ function CNActivationCard() {
         煤油气综合 12 月急涨 &gt;80% 分位 → 上证 12 月 −8.0%（半样本
         同向、2021 煤荒极值 −18.4%、与 v28 PPI 动量互证 ρ=+0.89）
         = 记分卡第 36 条；镜像能源急跌 → +13.6% 不进记分卡；当前
-        12 月 +37.7% = 93% 分位正处成本冲击区（已触发）。
+        12 月 +37.7% = 93% 分位正处成本冲击区（已触发）。v46 螺纹钢
+        建筑温度计：与国房景气同期 ρ=+0.47、与上证仅 +0.09 的实体
+        温度计；急涨/急跌前瞻均衰减不够记分卡，但「螺纹跑输能源」
+        spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本同向）= 成本
+        挤压无需求共振；当前 2999 元/吨（距 2021 顶 −47.7%）、
+        spread 7% 分位——纯成本冲击无需求共振，与 v45 互证。
       </p>
     </div>
   );
@@ -2416,7 +2482,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v45 因子检验成果（45 族 · 36 条记分卡规则）
+        研究仪表盘 · v4–v46 因子检验成果（46 族 · 36 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

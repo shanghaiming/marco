@@ -432,6 +432,21 @@ def _margin_adapter_factory(code: str, col: str):
     return adapter
 
 
+def _futures_close_adapter(series_id: str):
+    """期货主连日线（新浪）：日期 | 收盘价。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get("收盘价"))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
     """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
     obs: list[Observation] = []
@@ -614,6 +629,9 @@ _CATALOG = [
     # v45 — 中国能源指数
     IndicatorDef("CN_ENERGY_INDEX", "CN_ENERGY_INDEX", "中国能源指数（生意社）", "D", "index", "commodities", "CN",
                  description="2011-12 起周更：煤油气能源综合价格——成本冲击与再通胀的国产温度计。"),
+    # v46 — 螺纹钢主连（建筑周期温度计）
+    IndicatorDef("CN_REBAR_CLOSE", "CN_REBAR_CLOSE", "螺纹钢主连收盘价", "D", "cny_per_ton", "commodities", "CN",
+                 description="2010 起日频（元/吨）：地产/基建需求最灵敏的商品温度计——建筑周期寒暑表。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -715,6 +733,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_MARGIN_MAINT": ("margin_account", None, _margin_adapter_factory("CN_MARGIN_MAINT", "平均维持担保比例")),
     # v45 — 中国能源指数（金十 日期/最新值 schema，复用 latest_value 适配器）
     "CN_ENERGY_INDEX": ("simple", "macro_china_energy_index", _latest_value_adapter("CN_ENERGY_INDEX")),
+    # v46 — 螺纹钢主连（新浪期货日线）
+    "CN_REBAR_CLOSE": ("futures_main_sina", "RB0", _futures_close_adapter("CN_REBAR_CLOSE")),
 }
 
 
@@ -789,6 +809,12 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_pbo_cbs()
             elif kind == "margin_account":
                 df = _fetch_margin_account()
+            elif kind == "futures_main_sina":
+                end_str = (end or date.today()).strftime("%Y%m%d")
+                start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")
+                df = ak.futures_main_sina(
+                    symbol=payload, start_date=start_str, end_date=end_str
+                )
             elif kind == "shibor":
                 df = ak.rate_interbank(
                     market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload
