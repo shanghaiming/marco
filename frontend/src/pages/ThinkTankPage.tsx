@@ -2752,6 +2752,57 @@ function CNActivationCard() {
     ? Number(nfciObs[nfciObs.length - 1].value)
     : null;
 
+  // v76 平均时薪 AHE（月频 1964+ 754 行无 NULL；YoY 同日历月配对，核心 CPI 同法）
+  const whObs = useIndicatorSeries("AHE", { limit: 800 }).data?.observations ?? [];
+  const whM = new Map<string, number>();
+  whObs.forEach((o) => {
+    if (o.value === null) return;
+    whM.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const whKeys = Array.from(whM.keys()).sort();
+  const whYoY = (i: number) => {
+    const k = whKeys[i];
+    const y = Number(k.slice(0, 4)) - 1;
+    const pk = `${y}${k.slice(4)}`;
+    const pv = whM.get(pk);
+    return pv !== undefined ? (whM.get(k) as number / pv - 1) * 100 : null;
+  };
+  const whVals = whKeys.map((_, i) => whYoY(i));
+  const whPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = whVals[i];
+    if (v === null) return null;
+    let c = 0;
+    let n = 0;
+    for (let j = 0; j <= i; j++) {
+      if (whVals[j] !== null) {
+        n++;
+        if ((whVals[j] as number) <= v) c++;
+      }
+    }
+    return n >= 60 ? c / n : null;
+  };
+  const whLastIdx = whVals.length - 1;
+  const whLast = whLastIdx >= 0 ? whVals[whLastIdx] : null;
+  const whPct = whPctOf(whLastIdx);
+  const whCoreObs = useIndicatorSeries("CPILFESL", { limit: 900 }).data?.observations ?? [];
+  const whCoreM = new Map<string, number>();
+  whCoreObs.forEach((o) => {
+    if (o.value === null) return;
+    whCoreM.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const whCoreKeys = Array.from(whCoreM.keys()).sort();
+  let whCoreYoY: number | null = null;
+  for (let i = whCoreKeys.length - 1; i >= 12; i--) {
+    const k = whCoreKeys[i];
+    const y = Number(k.slice(0, 4)) - 1;
+    const pv = whCoreM.get(`${y}${k.slice(4)}`);
+    if (pv !== undefined) {
+      whCoreYoY = ((whCoreM.get(k) as number) / pv - 1) * 100;
+      break;
+    }
+  }
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2806,7 +2857,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3801,6 +3852,28 @@ function CNActivationCard() {
           note={`v75 金融条件指数 ANFCI（芝加哥联储增长调整版，周频 1971+ 2915 行→671 月，零新数据）：105 个金融价格（利差/曲线/波动率/量）的加权综合，正=紧、负=松——美联储视角的「一切金融价格」，是政策与市场之间的中介目标。**主信号（动量买恐慌总开关，正向买点带）**：条件 6 月急松（Δ<分位 20）→ 标普 12 月 **+14.2%/正比例 96%**（n=53，两半 95%/100% 全同向——全研究最干净的正比例族之一）vs 急紧 +6.8%/58%——金融条件急松 = 联储救市响应 = 跨资产买恐慌（v36 VIX/v39 汇率/v69 EPU）的综合版总开关；缓动量无差（缓松 +13.2% vs 缓紧 +11.6%），信号全在尾部。**水平前瞻 era 锁定（诚实否定）**：绝对带极松 <-0.6 两半翻转（前半 +10.3%/92% → 后半 −0.7%/48%）——QE 时代极松不再等于未来收益，归档；无前视极紧 >80% −9.4%/48% 但 n=21 全是 2008-09 单段（单一事件污染）不立规则。**综合指数的独立增量（定性发现）**：条件极紧月中 76% 质量利差同极紧、41% 曲线倒挂——但 ANFCI 独有极紧（利差曲线皆不显）n=8 月后 12 月标普 **−39.3%**——条件先于单指标喊狼来了 = 综合指数的存在意义（n 薄只做判读）。**实体传导（增长调整的代价）**：条件极紧（n=103）后 12 月失业 **+1.01pp** vs 极松（n=157）−0.45pp；vs 联邦基金 ρ+0.52（政策传导硬）、vs VIX +0.54、vs 质量利差 +0.52、vs 曲线 −0.35。**体制（时代级发现）**：紧缩峰（>1.0）全史 14 段全部在 1971–1987 大通胀/沃尔克时代与 2008-09——**2009 后 18 年零紧缩峰**（Fed put 时代条件被托底），峰谱 1974 5.15 / 1982 4.28 / 2008 3.83。当前 ANFCI ${fcLast !== null ? (fcLast >= 0 ? "+" : "") + fcLast.toFixed(2) : ""}（expanding ${fcPct !== null ? Math.round(fcPct * 100) + "% 分位" : ""}，6 月 Δ ${fcMom6 !== null ? (fcMom6 >= 0 ? "+" : "") + fcMom6.toFixed(2) : ""}）× NFCI ${nfciLast !== null ? (nfciLast >= 0 ? "+" : "") + nfciLast.toFixed(2) : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} × 信心 ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""} 的三重恶化下金融条件仍偏松（38% 分位偏松带）= **政策叙事与实际条件的背离活体**：若 70s 规律（通胀 4%+ → 条件紧到 >1.0）在今天兑现，当前 -0.50 距离紧缩峰还有一个沃尔克级距离——盯 6 月 Δ 转急紧（>+0.14）与分位穿 60%（条件转紧确认），急松重现则是买恐慌开关（96% 前例）。`}
           color={fcMom6 !== null && fcMom6 < -0.15 ? "#34d399" : "#94a3b8"}
         />
+        <GaugeCard
+          title="工资温度计（螺旋计）"
+          subtitle="通胀之人腿 · 三部曲终章"
+          values={whVals.slice(-60).map((v) => (v === null ? 0 : v))}
+          current={whLast}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            whPct === null
+              ? { label: "加载中", tone: "warn" }
+              : whPct > 0.8
+                ? { label: "极高·螺旋警报带", tone: "warn" }
+                : whPct > 0.6
+                  ? { label: "偏高", tone: "warn" }
+                  : whPct > 0.4
+                    ? { label: "中带", tone: "ok" }
+                    : whPct > 0.2
+                      ? { label: "偏低·降速带", tone: "ok" }
+                      : { label: "极低", tone: "warn" }
+          }
+          note={`v76 平均时薪 AHE（私人部门，月频 1964+ 754 行无 NULL，YoY 同日历月配对法，零新数据）：工资 = 通胀的「人腿」——供给侧三部曲终章（机器腿产能 v70 已死、货腿库存 v71 已死、人腿本族）。**工资→通胀传导同样死亡（era 检验）**：工资 expanding >80% 分位后 12 月 CPI 前半 **+0.60pp**（螺旋活）→ 后半 **−1.61pp**（n=12 全是 2021-22 段，工资高 = 通胀已见顶）——工资跟通胀走、不领通胀走；同期 ρ 仍 +0.40~+0.75（共存不因果）。**工资菲利普斯曲线三段完整叙事**：1964–85 大通胀 ρ=+0.14 **正斜率**（滞胀期失业高工资也高，螺旋自我实现、曲线失灵）→ 1986–2007 大缓和 ρ=−0.74（最陡最标准）→ 2008+ 平化 −0.38→−0.21。**美联储反应函数三部落齐（最硬）**：工资高分位后 12 月 FEDFUNDS **+2.05pp** vs 产能 +1.49pp（v70）vs 通胀本身 −0.56pp（v70）——**盯工资 > 盯产能 >> 盯通胀**：工资是联储就业使命的真实代理变量，通胀顶=政策顶而工资顶=加息计。股市前瞻弱：无前视极高 >80% 仅 −4.2%/50%（n=12 单段污染不立规则）、极低 <20% +11.4%/89%（n=118 但零界 era 集中，判读级）。机制：vs T5YIE 盈亏平衡 ρ+0.38（与交易通胀预期弱耦合）、vs 产能 ρ+0.34（人腿机器腿松耦合）。当前工资 YoY ${whLast !== null ? whLast.toFixed(1) + "%" : ""}（expanding ${whPct !== null ? Math.round(whPct * 100) + "% 分位" : ""}）——2025-10 4.0% → 2026-10 ${whLast !== null ? whLast.toFixed(1) + "%" : ""} **降速中**，低于 CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} = **实际工资负增长**（${whLast !== null && cpiYoY !== null ? (whLast - cpiYoY).toFixed(1) + "pp" : ""}）：70s 螺旋的必要条件（工资追通胀）不存在 × 核心 CPI ${whCoreYoY !== null ? whCoreYoY.toFixed(1) + "%" : ""} vs 头条裂口（供给侧而非工资驱动）× 信心 0% 分位——工资降速 = 联储加息计（+2.05pp 前例）解除，与 v75 条件偏松互证；盯工资回升穿 4.5%（螺旋警报）与 CPI−工资裂口收敛（供给冲击消退）。`}
+          color={whPct !== null && whPct > 0.8 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4189,7 +4262,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v75 因子检验成果（75 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v76 因子检验成果（76 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
