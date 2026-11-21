@@ -1528,6 +1528,50 @@ function CNActivationCard() {
     .map((k) => auMap.get(k))
     .filter((v): v is number => v !== undefined);
   const au12v = auArr.length >= 13 ? (auArr[auArr.length - 1] / auArr[auArr.length - 13] - 1) * 100 : null;
+  // v42：量能体制（CN_SHCOMP_VOLUME 日频 → 月均日成交量 → 量比 = 月均 / 12 月均值 → 滚动 60 月分位 + 量价四象限）
+  const volMonthAgg = new Map<string, [number, number]>(); // 月 → [sum, count]
+  (useIndicatorSeries("CN_SHCOMP_VOLUME", { limit: 1700 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null && Number(o.value) > 0) {
+      const k = o.timestamp.slice(0, 7);
+      const agg = volMonthAgg.get(k) ?? [0, 0];
+      agg[0] += Number(o.value);
+      agg[1] += 1;
+      volMonthAgg.set(k, agg);
+    }
+  });
+  const volKeys = Array.from(volMonthAgg.keys())
+    .filter((k) => (volMonthAgg.get(k) as [number, number])[1] >= 15)
+    .sort();
+  const volArr = volKeys.map((k) => {
+    const [s, c] = volMonthAgg.get(k) as [number, number];
+    return s / c;
+  });
+  const vrArr: number[] = [];
+  volArr.forEach((v, i) => {
+    if (i >= 12) {
+      const base = volArr.slice(i - 12, i).reduce((a, b) => a + b, 0) / 12;
+      if (base > 0) vrArr.push(v / base);
+    }
+  });
+  const vrLast = vrArr.length ? vrArr[vrArr.length - 1] : null;
+  const vrPct =
+    vrArr.length >= 61
+      ? (() => {
+          const past = vrArr.slice(-61, -1);
+          return past.filter((x) => x < (vrLast as number)).length / past.length;
+        })()
+      : null;
+  // 价 12 月：用 shcompDaily 取各月末收盘（与 v35 同源）
+  const shMonthMap = new Map<string, number>();
+  shcompDaily.forEach((o) => shMonthMap.set(o.d.slice(0, 7), o.v));
+  const shKeys = Array.from(shMonthMap.keys()).sort();
+  const prc12 =
+    shKeys.length >= 13
+      ? ((shMonthMap.get(shKeys[shKeys.length - 1]) as number) /
+          (shMonthMap.get(shKeys[shKeys.length - 13]) as number) -
+          1) *
+        100
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1582,7 +1626,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1937,6 +1981,25 @@ function CNActivationCard() {
           note={`v40 反教科书（2003+）：同期负相关真实且强（ρ=−0.45；2022+ 反而更紧 −0.81 vs −0.52——「实际利率-金价失效」是日线观感、月频 12 月变化口径不成立，只是 beta 从 −0.19 减半至 −0.08，官方买盘垫底，中国储备 2023-24 +14.7%/+13.4%）；但前瞻正号——实际利率 12 月急升后金价 12 月 +12.3%、水平 &gt;80% 分位 → +21.5%（n=54；剔除 2022+ 仍 +14.0%）：金价是「被利率压制的修复」不是「利率的朋友」，利率急降时涨幅已同期兑现（+26.9%）前瞻只剩 +1.6%。当前 10Y 实际利率 ${rrLast !== null ? (rrLast >= 0 ? "+" : "") + rrLast.toFixed(2) + "%" : ""}、12 月 ${rr12 !== null ? (rr12 >= 0 ? "+" : "") + rr12.toFixed(2) + "pp" : ""}、滚动 ${rrPct !== null ? Math.round(rrPct * 100) + "%" : ""} 分位 = 极高位买点形态；金价 12 月 ${au12v !== null ? (au12v >= 0 ? "+" : "") + au12v.toFixed(1) + "%" : ""} 同期被压（与 v38 恐慌期不兑现、v26 购金潮三重印证）。`}
           color={rrPct !== null && rrPct > 0.8 ? "#5eead4" : rrPct !== null && rrPct < 0.2 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="量能体制（量价四象限）"
+          values={vrArr.slice(-60)}
+          current={vrLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            vrLast === null || prc12 === null
+              ? { label: "加载中", tone: "warn" }
+              : prc12 > 10 && vrLast < 0.9
+                ? { label: "价升量缩背离", tone: "warn" }
+                : prc12 < -10 && vrLast < 0.9
+                  ? { label: "条件地量·卖压衰竭", tone: "ok" }
+                  : prc12 > 10 && vrLast > 1.1
+                    ? { label: "价升量增·健康", tone: "ok" }
+                    : { label: "中性", tone: "ok" }
+          }
+          note={`v42 量能体制（1990-12+）：成交量是确认器不是择时器——「天量见顶/地量见底」单列分位双双被否（天量 &gt;80% 分位后 12 月 +6.7%、地量 &lt;20% −4.8%，ρ=+0.14 动量向；半样本翻转）。成立的是量价四象限：价升量缩（背离）→ 上证 12 月 −4.8%（n=45，胜率 42%）vs 价升量增 +3.8%，半样本 −7.2%/−1.1% 同向 = 记分卡第 33 条（风险侧）；镜像「价跌量缩」= 条件版地量见底 +3.2%（胜率 64%）。当前量比 ${vrLast !== null ? vrLast.toFixed(2) : ""}（滚动 ${vrPct !== null ? Math.round(vrPct * 100) + "%" : ""} 分位）、价 12 月 ${prc12 !== null ? (prc12 >= 0 ? "+" : "") + prc12.toFixed(1) + "%" : ""}——量能地量区、价贴 −10% 跌幅线未入象限（若跌破即进卖压衰竭象限，弱确认与 v36 买恐慌/VIX 93% 分位同向）。`}
+          color={prc12 !== null && prc12 > 10 && vrLast !== null && vrLast < 0.9 ? "#fbbf24" : vrLast !== null && vrLast < 0.9 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1980,7 +2043,12 @@ function CNActivationCard() {
         v38 铜金比：比值恐慌底（滚动分位 &lt;20%）→ SPX 12 月 +16.1%
         vs 增长顶 +6.4%（ρ=−0.53，两半+趋势免疫三重稳健，与 v36 买恐
         慌互证）；对上证翻转不稳定不落地；2026-03 曾创历史最低 2.58
-        后修复（当前 39% 分位中低区）。
+        后修复（当前 39% 分位中低区）。v42 量能体制：「天量见顶/地量
+        见底」单列分位双双被否（天量后 12 月 +6.7%、地量 −4.8% 且半
+        样本翻转——量是确认器非择时器）；成立的是四象限：价升量缩
+        背离 −4.8%（胜率 42%）= 记分卡第 33 条，镜像「价跌量缩」卖压
+        衰竭 +3.2%（胜率 64%）；当前量比 0.81 地量区 × 价 12 月 −9.1%
+        贴线未入象限（跌破 −10% 即入卖压衰竭象限）。
       </p>
     </div>
   );
@@ -2228,7 +2296,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v41 因子检验成果（41 族 · 32 条记分卡规则）
+        研究仪表盘 · v4–v42 因子检验成果（42 族 · 33 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

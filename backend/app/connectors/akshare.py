@@ -404,6 +404,18 @@ def _shcomp_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _shcomp_volume_adapter(df: pd.DataFrame) -> list[Observation]:
+    """上证综指成交量（日，1990-12 起）：date | volume（股）——量能体制原料。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("date"))
+        value = _safe_decimal(row.get("volume"))
+        if ts is None or value is None or value <= 0:
+            continue
+        obs.append(Observation("CN_SHCOMP_VOLUME", ts, value))
+    return obs
+
+
 def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
     """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
     obs: list[Observation] = []
@@ -576,6 +588,8 @@ _CATALOG = [
                  description="居民预防性储蓄监控（东财源仅近 30 月，短窗参考）。"),
     IndicatorDef("CN_SHCOMP", "CN_SHCOMP", "上证综指", "D", "index", "equity_index", "CN",
                  description="1990-12 起，中国股市主代理。"),
+    IndicatorDef("CN_SHCOMP_VOLUME", "CN_SHCOMP_VOLUME", "上证综指成交量", "D", "shares", "equity_index", "CN",
+                 description="1990-12 起日频（股）：天量见顶/地量见底的情绪温度计——量价背离与量能体制原料。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -671,6 +685,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_POLICY_RATE_1Y": ("simple", "macro_china_lpr", _policy_rate_adapter),
     "CN_HH_DEPOSIT_YOY": ("simple", "macro_rmb_deposit", _hh_deposit_adapter),
     "CN_SHCOMP": ("cn_index_daily", "sh000001", _shcomp_adapter),
+    "CN_SHCOMP_VOLUME": ("cn_index_daily", "sh000001", _shcomp_volume_adapter),
 }
 
 

@@ -1067,6 +1067,51 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=(rv_pct < 0.4 and cur_rv > rv_ma6), severity="warn",
             ))
 
+    # ---- v42 研究规则（检验 42 量能体制：量价背离风险侧） ----
+    # 天量见顶/地量见底单列分位半样本翻转（诚实否定），成立的只有条件版：
+    # 价 12 月 >+10% 且量比 <0.9 = 价升量缩背离 → 上证 12 月 −4.8%（n=45，胜率 42%）
+    vol_got = cache.get("CN_SHCOMP_VOLUME")
+    if sh_got and vol_got and len(vol_got[1]) > 550 and len(sh_got[1]) > 550:
+        vol_sum: dict[tuple[int, int], list[float]] = {}
+        for d, v in zip(*vol_got):
+            dd = _as_date(d)
+            if v > 0:
+                vol_sum.setdefault((dd.year, dd.month), [0.0, 0.0])
+                vol_sum[(dd.year, dd.month)][0] += v
+                vol_sum[(dd.year, dd.month)][1] += 1
+        sh_last: dict[tuple[int, int], float] = {}
+        for d, v in zip(*sh_got):
+            dd = _as_date(d)
+            sh_last[(dd.year, dd.month)] = v
+        vol_months = sorted(k for k, c in vol_sum.items() if k in sh_last and c[1] >= 15)
+        if len(vol_months) >= 25:
+            cur_m = vol_months[-1]
+            prior12 = [m for m in vol_months[:-1][-12:]]
+            if len(prior12) == 12:
+                base = sum(vol_sum[m][0] / vol_sum[m][1] for m in prior12) / 12
+                vr = (vol_sum[cur_m][0] / vol_sum[cur_m][1]) / base if base > 0 else None
+                # 价 12 月：同月上年最末可得月
+                keys = sorted(sh_last)
+                try:
+                    idx = keys.index(cur_m)
+                except ValueError:
+                    idx = None
+                if vr is not None and idx is not None and idx >= 12 and keys[idx - 12] == (
+                    cur_m[0] - 1, cur_m[1]
+                ):
+                    prc12 = sh_last[cur_m] / sh_last[keys[idx - 12]] - 1
+                    tag = "地量" if vr < 0.9 else ("天量" if vr > 1.1 else "量能平稳")
+                    rules.append(ScorecardRule(
+                        id="cn_volprice_diverge", label="量价背离（价 12 月 >+10% 且量比 <0.9）",
+                        current=f"量比 {vr:.2f}（{tag}），价 12 月 {prc12:+.1%}",
+                        detail="量能体制规则（检验 42）：成交量是确认器而非独立择时器——"
+                               "天量/地量单列分位无前瞻力（半样本翻转，天量 >80% 分位后 12 月反而 +6.7%）。"
+                               "成立的是条件版背离：价升 >10% 且量比 <0.9（价升量缩）→ 上证 12 月中位 −4.8%"
+                               "（n=45，胜率 42%）vs 价升量增 +3.8%，半样本 −7.2%/−1.1% 同向；"
+                               "镜像成立：价跌量缩（卖压衰竭）+3.2%（胜率 64%）= 条件地量见底",
+                        triggered=(prc12 > 0.10 and vr < 0.9), severity="warn",
+                    ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

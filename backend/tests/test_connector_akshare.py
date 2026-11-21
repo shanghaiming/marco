@@ -460,6 +460,26 @@ def test_fetch_cn_shcomp_pe(monkeypatch):
     ]
 
 
+def test_fetch_cn_shcomp_volume(monkeypatch):
+    """v42：上证成交量复用新浪指数日线的 volume 列（坏行/零量剔除）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "date": [date(2026, 11, 19), date(2026, 11, 20), date(2026, 11, 21), "坏行"],
+            "close": [3000.0, 3010.0, 3005.0, None],
+            "volume": [48000000000, 49971172700, 0, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.stock_zh_index_daily", lambda symbol: fake_df)
+    obs = c.fetch_series("CN_SHCOMP_VOLUME")
+    assert [(o.timestamp.day, o.value) for o in obs] == [
+        (19, Decimal("48000000000")),
+        (20, Decimal("49971172700")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()
