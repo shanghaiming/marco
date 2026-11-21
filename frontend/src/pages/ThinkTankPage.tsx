@@ -1871,6 +1871,24 @@ function CNActivationCard() {
         })()
       : null;
   const hogMin = hogArr.length ? Math.min(...hogArr) : null;
+  // v54：PPI−CPI 剪刀差（上下游利润分配温度计：PPI 月 map 已有，补 CPI 腿按月对齐 → 滚动 60 月分位）
+  const cpiObs = useIndicatorSeries("CN_CPI_YOY", { limit: 260 }).data?.observations;
+  const cpiMap = new Map<string, number>();
+  (cpiObs ?? []).forEach((o) => {
+    if (o.value !== null) cpiMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const pscMonths = ppiMonths.filter((m) => cpiMap.has(m));
+  const pscArr = pscMonths.map((m) => (ppiMap.get(m) as number) - (cpiMap.get(m) as number));
+  const pscLast = pscArr.length ? pscArr[pscArr.length - 1] : null;
+  const pscPct =
+    pscArr.length >= 61
+      ? (() => {
+          const past = pscArr.slice(-61, -1);
+          return past.filter((x) => x < (pscLast as number)).length / past.length;
+        })()
+      : null;
+  const ppiL = ppi.length ? ppi[ppi.length - 1] : null;
+  const cpiL = cpiMap.size ? (cpiMap.get(Array.from(cpiMap.keys()).sort().slice(-1)[0]) as number) : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1925,7 +1943,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2486,6 +2504,23 @@ function CNActivationCard() {
           note={`v53 猪周期（现货成交均价 2015+ 周频月均）：猪价=CPI 食品之王（vs CPI 同期 ρ=+0.51），能繁母猪 10 个月生物学时滞自成周期。四轮峰逐级降低：2016-05 20.8 → 2020-02 38.7（非瘟超级周期）→ 2022-10 26.6 → 2024-08 20.5（规模场化+产能韧性）。诚实否定：猪价急涨桶上证 12 月 +10.4%/深跌桶 −4.8%（ρ=+0.51）看似信号，但 2025-26 现场反例——猪价深跌至今而上证 12 月 +26.7%，且后半样本猪价→CPI 传导减弱（急涨桶 CPI 前半 +2.7% → 后半 +0.5%，权重调整+核心通胀弱化）——降格画像不进记分卡。机制：猪急涨+PPI 负的结构性两难月（n=21）CPI +2.5% 而上证 12 月后 +12.9%（宽松对冲压过通胀约束）。当前 ${hogLast !== null ? hogLast.toFixed(1) : ""} 元/公斤 = ${hogPct !== null ? Math.round(hogPct * 100) + "%" : "全史"} 分位${hogMin !== null && hogLast !== null && hogLast <= hogMin + 0.05 ? "、全史最低" : ""}——距成本线 13 约 −31%，2024 以来 40% 月份深亏 = 能繁去化燃料（10 个月时滞的 2027 反转与 CPI 上行期权）；与 PPI ${ppiLast !== null ? ppiLast.toFixed(1) : ""}%（v45 能源 92% 分位）构成「工业通胀+食品通缩」的 CPI 结构分裂：政策空间被 PPI 约束而 CPI 无虞。`}
           color={hogLast !== null && hogLast < 13 ? "#5eead4" : hogPct !== null && hogPct > 0.8 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="PPI−CPI 剪刀差（上下游利润分配）"
+          values={pscArr.slice(-60)}
+          current={pscLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "pp"}
+          status={
+            pscLast === null
+              ? { label: "加载中", tone: "warn" }
+              : pscLast > 4
+                ? { label: "上游挤压·涨价停在中间", tone: "warn" }
+                : pscLast < -2
+                  ? { label: "需求通缩·两端皆弱", tone: "warn" }
+                  : { label: "中带", tone: "ok" }
+          }
+          note={`v54 PPI−CPI 剪刀差（1995+ 月度，零新数据）：涨价是否传导到终端 = 上下游利润再分配。体制：中位 −1.6pp（CPI 常年略高），极值 2015-08 通缩底 −7.9 vs 2021-10 煤电危机 +12.0；年代剧变 2012-15 产能过剩 −4~−6.7 → 2017 供改 +4.8 → 2021 +7.2 → 2023-25 需求弱负区 → 2026 急转正。机制（v45/v46/v53 汇合点）：vs 能源 ρ=+0.86、vs 螺纹 +0.68、vs 猪价 −0.68（猪涨压 CPI 缩剪刀差——猪是剪刀差的对手盘）、vs PPI +0.81 而 vs CPI 仅 −0.01 = 剪刀差几乎完全由 PPI 驱动。前瞻（诚实否定）：分位两端皆弱（>80% −2.7% / &lt;20% −3.8% / 中间 +2.7%，ρ=+0.01 无单调），水平 &gt;+4pp 后上证 12 月 −5.3%（n=30）但半样本前半 +1.4%/后半 −5.3% 翻转、事件结局混杂（2005-06 +54.7% vs 2021-04 −11.6%）——降格画像不进记分卡。当前 PPI ${ppiL !== null ? (ppiL >= 0 ? "+" : "") + ppiL.toFixed(1) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""} = ${pscLast !== null ? (pscLast >= 0 ? "+" : "") + pscLast.toFixed(1) + "pp" : ""}（${pscPct !== null ? Math.round(pscPct * 100) + "%" : ""} 分位）——90% 分位上游挤压：涨价停在中间环节，下游利润率承压，与能源 92% 分位（v45）、猪 0% 分位（v53）构成完整的「成本推进型非均衡通胀」画像。`}
+          color={pscLast !== null && (pscLast > 4 || pscLast < -2) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2582,7 +2617,11 @@ function CNActivationCard() {
         = 全史最低、距成本线 −31%，深亏即能繁去化燃料 = 2027 猪价
         反转与 CPI 上行期权；猪急涨/深跌桶的股市前瞻被 2025-26 现场
         反例否定（猪崩而上证 +26.7%）降格画像；与 PPI 高通胀构成
-        「工业通胀+食品通缩」CPI 结构分裂。
+        「工业通胀+食品通缩」CPI 结构分裂。v54 PPI−CPI 剪刀差：
+        v45/v46/v53 的汇合点（vs 能源 +0.86、vs 螺纹 +0.68、vs 猪
+        −0.68，几乎完全由 PPI 驱动）；前瞻两端皆弱且半样本翻转
+        诚实归档；当前 +5.0pp = 90% 分位 = 涨价停在中间环节的
+        上游挤压，下游利润率承压——成本推进型非均衡通胀的完整画像。
       </p>
     </div>
   );
@@ -2830,7 +2869,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v53 因子检验成果（53 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v54 因子检验成果（54 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
