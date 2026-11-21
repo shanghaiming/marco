@@ -622,6 +622,21 @@ def _futures_close_adapter(series_id: str):
     return _adapter
 
 
+def _futures_oi_adapter(series_id: str):
+    """期货主连日线（新浪）：日期 | 持仓量——配置/对冲盘的仓位维度。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get("持仓量"))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
     """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
     obs: list[Observation] = []
@@ -838,6 +853,11 @@ _CATALOG = [
                  description="2003-12 起月频：克强指数成分——用电量不会说谎的实体经济硬温度计。"),
     IndicatorDef("CN_ELECTRICITY_SEC2_YOY", "CN_ELECTRICITY_SEC2_YOY", "第二产业用电量同比", "M", "%", "activity", "CN",
                  description="2003-12 起月频：工业用电=工业活动最硬的 proxies（比 PMI 更少主观）。"),
+    # v56 — 国债期货（债市微观结构：价格=久期需求、持仓=配置盘仓位）
+    IndicatorDef("CN_T_FUTURES_CLOSE", "CN_T_FUTURES_CLOSE", "10年期国债期货主连收盘价", "D", "cny", "rates", "CN",
+                 description="2017-01 起日频（新浪主连 T0）：债市价格温度计——与现券 10Y 收益率互为镜像，动量即债牛/债熊体制。"),
+    IndicatorDef("CN_T_FUTURES_OI", "CN_T_FUTURES_OI", "10年期国债期货主连持仓量", "D", "contracts", "rates", "CN",
+                 description="2017-01 起日频（手）：T 持仓=配置/对冲盘真实仓位——增仓上行的债牛才配仓、减仓上行是空头回补。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -960,6 +980,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     # v55 — 全社会用电量（克强指数成分）
     "CN_ELECTRICITY_YOY": ("electricity", None, _electricity_yoy_adapter_factory("CN_ELECTRICITY_YOY", "全社会用电量同比")),
     "CN_ELECTRICITY_SEC2_YOY": ("electricity", None, _electricity_yoy_adapter_factory("CN_ELECTRICITY_SEC2_YOY", "第二产业用电量同比")),
+    "CN_T_FUTURES_CLOSE": ("futures_main_sina", "T0", _futures_close_adapter("CN_T_FUTURES_CLOSE")),
+    "CN_T_FUTURES_OI": ("futures_main_sina", "T0", _futures_oi_adapter("CN_T_FUTURES_OI")),
 }
 
 

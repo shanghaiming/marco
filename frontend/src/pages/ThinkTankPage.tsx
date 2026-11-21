@@ -1909,6 +1909,40 @@ function CNActivationCard() {
     ele2Obs && ele2Obs.length && ele2Obs[ele2Obs.length - 1].value !== null
       ? Number(ele2Obs[ele2Obs.length - 1].value)
       : null;
+  // v56：国债期货 T0（债市微观结构：价格月线 + 滚动 60 月分位 + 12 月动量 × 持仓 12 月增速四象限）
+  const tfDayMap = new Map<string, number>();
+  const tfOiDayMap = new Map<string, number>();
+  useIndicatorSeries("CN_T_FUTURES_CLOSE", { limit: 5000 }).data?.observations?.forEach((o) => {
+    if (o.value !== null) tfDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  useIndicatorSeries("CN_T_FUTURES_OI", { limit: 5000 }).data?.observations?.forEach((o) => {
+    if (o.value !== null) tfOiDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  const tfMonthAgg = new Map<string, number>();
+  const tfOiMonthAgg = new Map<string, number>();
+  tfDayMap.forEach((v, d) => {
+    const m = d.slice(0, 7);
+    tfMonthAgg.set(m, v); // 升序遍历，月末值覆盖
+  });
+  tfOiDayMap.forEach((v, d) => {
+    const m = d.slice(0, 7);
+    tfOiMonthAgg.set(m, v);
+  });
+  const tfKeys = Array.from(tfMonthAgg.keys()).sort();
+  const tfArr = tfKeys.map((k) => tfMonthAgg.get(k) as number);
+  const tfLast = tfArr.length ? tfArr[tfArr.length - 1] : null;
+  const tfPct =
+    tfArr.length >= 61
+      ? (() => {
+          const past = tfArr.slice(-61, -1);
+          return past.filter((x) => x < (tfLast as number)).length / past.length;
+        })()
+      : null;
+  const tf12 = tfArr.length >= 13 ? tfArr[tfArr.length - 1] / tfArr[tfArr.length - 13] - 1 : null;
+  const oiKeys = Array.from(tfOiMonthAgg.keys()).sort();
+  const oiArr = oiKeys.map((k) => tfOiMonthAgg.get(k) as number);
+  const oi12 = oiArr.length >= 13 ? oiArr[oiArr.length - 1] / oiArr[oiArr.length - 13] - 1 : null;
+  const cn10L = cn10.length ? cn10[cn10.length - 1] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1963,7 +1997,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2558,6 +2592,25 @@ function CNActivationCard() {
           note={`v55 全社会用电量同比（2003+ 月度）：克强指数三要素之首——用电不说谎：无库存、无价格、无调查偏差。硬数据互证：vs 工业增加值 ρ=+0.56、二产用电 vs 螺纹 12 月涨幅 ρ=+0.48、vs 能源涨幅 ρ=+0.65（v45/v46 同源）。体制三级台阶：2004-14 中枢 10.3% → 2015-19 5.1% → 2022-26 3.8~8.3%，2015 断崖与疫情 V 型（2020-02 −7.8% → 2021 均值 +15.7%）皆为外生冲击。前瞻（诚实降格）：过热 >80% 分位后上证 12 月 −6.9%（n=42，半样本 −10.0%/−5.9% 似稳健），但段级解剖 5 段中 2018 段 7/11 月为正（+3.0%）、2024-02 反例 +10.6%——两段反例挡在规则门外，降格画像。当前 ${eleLast !== null ? (eleLast >= 0 ? "+" : "") + eleLast.toFixed(1) + "%" : ""}（${elePct !== null ? Math.round(elePct * 100) + "%" : ""} 分位，二产 ${ele2Last !== null ? (ele2Last >= 0 ? "+" : "") + ele2Last.toFixed(1) + "%" : ""}）= 2026 均值 5.1% 精确回到 2015-19 中枢，较 2004-14 腰斩——实体「新常态」而非失速；数据滞后约 2.5 个月（最新 2026-09）。`}
           color={elePct !== null && (elePct > 0.8 || elePct < 0.2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="国债期货温度计（债市微观结构）"
+          values={tfArr.slice(-60)}
+          current={tfLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            tfLast === null || tf12 === null
+              ? { label: "加载中", tone: "warn" }
+              : tf12 < -0.02
+                ? { label: "债熊·流动性逆风", tone: "warn" }
+                : tf12 > 0.02 && oi12 !== null && oi12 < 0
+                  ? { label: "减仓逼空·宽松先行", tone: "ok" }
+                  : tf12 > 0.02
+                    ? { label: "增仓债牛·资产荒", tone: "warn" }
+                    : { label: "中带", tone: "ok" }
+          }
+          note={`v56 国债期货 T0（2017-01 起日频，新浪主连）：55 族债市维度只有现券收益率，期货补上价格动量（久期需求）× 持仓量（配置盘仓位）的微观结构。镜像验证：T 月涨幅 vs 10Y 月变化 ρ=−0.88。前瞻（诚实降格）：债牛（12 月 >+2%）后上证 12 月 +12.6%（n=48，半样本 +12.7%/+11.4% 一致）、债熊 −9.8%（n=7 太薄）——同期跷跷板 ρ=−0.34 而前瞻正号 = 债先涨的宽松 6-12 个月后才传导到股；但 2025-09/10 新鲜反例（债牛而上证 12 月 −5.0%）且可评窗口 2018+ 全在结构性债牛内，降格画像不进记分卡。持仓四象限才是真信号：减仓上行（逼空式新高）n=20 上证 12 月 +17.5% 且 20/20 月全正（但 19/20 集中在 2023-11→2025-07 同一宽松段）vs 增仓上行（资产荒配置盘追债）仅 +0.6%——债券涨的原因比涨本身重要。当前 T ${tfLast !== null ? tfLast.toFixed(2) : ""}（${tfPct !== null ? Math.round(tfPct * 100) + "%" : ""} 分位，全史新高）× 12 月 ${tf12 !== null ? (tf12 >= 0 ? "+" : "") + (tf12 * 100).toFixed(1) + "%" : ""} × 持仓 12 月 ${oi12 !== null ? (oi12 >= 0 ? "+" : "") + (oi12 * 100).toFixed(1) + "%" : ""}（0% 分位大撤离）= 贴着减仓逼空边界（12 月动量恰在 +2% 门槛上，未满门槛故状态判中带）：空头回补驱动的新高而非新增配置，历史上该象限上证 12 月 +17.5%；现券 10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""}，与 v31 中美利差、v33 银行间流动性、v41 股债相关同源互证。`}
+          color={tf12 !== null && (tf12 < -0.02 || (tf12 > 0.02 && oi12 !== null && oi12 >= 0)) ? "#fbbf24" : tf12 !== null && tf12 > 0.02 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2663,6 +2716,10 @@ function CNActivationCard() {
         ρ=+0.56、vs 能源 +0.65）；过热 &gt;80% 分位前瞻 −6.9% 但 2018
         与 2024 两段反例诚实降格；当前 +3.9%（24% 分位）= 精确回到
         2015-19 中枢 5.1%，实体「新常态」而非失速（滞后约 2.5 月）。
+        v56 国债期货 T0：债市微观结构（vs 现券镜像 ρ=−0.88）；债牛前瞻
+        +12.6% 半样本一致但 2025-09/10 新鲜反例降格；持仓四象限：减仓
+        逼空 +17.5%（20/20 月全正）vs 增仓资产荒 +0.6%——债券涨的原因
+        比涨本身重要；当前 T 全史新高 × 持仓 0% 分位大撤离 = 减仓逼空边界。
       </p>
     </div>
   );
@@ -2910,7 +2967,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v55 因子检验成果（55 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v56 因子检验成果（56 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

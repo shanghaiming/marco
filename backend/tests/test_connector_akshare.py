@@ -595,6 +595,39 @@ def test_fetch_cn_csi300_and_if(monkeypatch):
     ]
 
 
+def test_fetch_cn_t_futures(monkeypatch):
+    """v56：国债期货 T0 双腿——收盘价（日期|收盘价）与持仓量（日期|持仓量）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    t_df = pd.DataFrame(
+        {"日期": [date(2017, 1, 17), date(2026, 11, 20), "坏行", date(2026, 11, 19)],
+         "收盘价": [94.75, 110.075, 100.0, 0],
+         "持仓量": [65000, 210000, 0, 208000]}
+    )
+    calls = {}
+
+    def fake_futures(symbol, start_date, end_date):
+        calls.setdefault("args", []).append((symbol, start_date, end_date))
+        return t_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.futures_main_sina", fake_futures)
+    obs_close = c.fetch_series("CN_T_FUTURES_CLOSE", start=date(2017, 1, 1), end=date(2026, 11, 21))
+    obs_oi = c.fetch_series("CN_T_FUTURES_OI", start=date(2017, 1, 1), end=date(2026, 11, 21))
+    assert calls["args"][0] == ("T0", "20170101", "20261121")
+    # 收盘价腿：坏行与 0 值被过滤
+    assert [(o.timestamp.year, o.value) for o in obs_close] == [
+        (2017, Decimal("94.75")),
+        (2026, Decimal("110.075")),
+    ]
+    # 持仓量腿：同样按列名取数，0 值过滤
+    assert [(o.timestamp.year, o.value) for o in obs_oi] == [
+        (2017, Decimal("65000")),
+        (2026, Decimal("210000")),
+        (2026, Decimal("208000")),
+    ]
+
+
 def test_fetch_cn_credit_spread(monkeypatch):
     """v48：信用利差 = AAA 中票 3Y − 国债 3Y（中债曲线同表双曲线，lru_cache 跨年块单次抓取）。"""
     from datetime import date
