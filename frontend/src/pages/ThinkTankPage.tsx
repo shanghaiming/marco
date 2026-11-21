@@ -2133,6 +2133,35 @@ function CNActivationCard() {
   const fxaShare =
     fxaLast !== null && fxaBaseLast !== undefined && fxaBaseLast > 0 ? fxaLast / fxaBaseLast : null;
 
+  // v64：消费温度计（社零同比 → 实际增速 + 冰点段长度）
+  const csrObs = useIndicatorSeries("CN_RETAIL_YOY", { limit: 400 }).data?.observations ?? [];
+  const csrMonth = new Map<string, number>();
+  csrObs.forEach((o) => {
+    if (o.value !== null) csrMonth.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const csrCpiObs = useIndicatorSeries("CN_CPI_YOY", { limit: 400 }).data?.observations ?? [];
+  const csrCpiMonth = new Map<string, number>();
+  csrCpiObs.forEach((o) => {
+    if (o.value !== null) csrCpiMonth.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const csrKeys = Array.from(csrMonth.keys()).sort();
+  const csrArr = csrKeys.map((k) => csrMonth.get(k) as number);
+  const csrLast = csrArr.length ? csrArr[csrArr.length - 1] : null;
+  const csrCpiLast = csrCpiMonth.get(csrKeys[csrKeys.length - 1]);
+  const csrReal = csrLast !== null && csrCpiLast !== undefined ? csrLast - csrCpiLast : null;
+  const csrPct =
+    csrArr.length > 24
+      ? csrArr.slice(0, -1).filter((v) => v < (csrLast as number)).length / (csrArr.length - 1)
+      : null;
+  // 冰点段：连续 <4% 的月数（从尾部倒数）
+  let csrIce = 0;
+  for (let i = csrArr.length - 1; i >= 0; i -= 1) {
+    if (csrArr[i] < 4) csrIce += 1;
+    else break;
+  }
+  const csr12 =
+    csrArr.length >= 13 ? csrArr[csrArr.length - 1] - csrArr[csrArr.length - 13] : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2186,7 +2215,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2647,20 +2676,20 @@ function CNActivationCard() {
         />
         <GaugeCard
           title="信用利差（AAA 中票 3Y−国债 3Y）"
-          values={csArr.slice(-60)}
-          current={csLast}
+          values={csrArr.slice(-60)}
+          current={csrLast}
           fmt={(v) => v.toFixed(2) + "pp"}
           status={
-            csLast === null
+            csrLast === null
               ? { label: "加载中", tone: "warn" }
-              : csPct !== null && csPct < 0.2
+              : csrPct !== null && csrPct < 0.2
                 ? { label: "极窄·资产荒", tone: "ok" }
-                : csPct !== null && csPct > 0.8
+                : csrPct !== null && csrPct > 0.8
                   ? { label: "急扩·信用恐慌", tone: "warn" }
                   : { label: "中带偏窄", tone: "ok" }
           }
-          note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 <20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 >80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csLast !== null ? csLast.toFixed(2) + "pp" : ""}、60 月 ${csPct !== null ? Math.round(csPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
-          color={csPct !== null && csPct > 0.8 ? "#fbbf24" : csPct !== null && csPct < 0.2 ? "#5eead4" : "#94a3b8"}
+          note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 <20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 >80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csrLast !== null ? csrLast.toFixed(2) + "pp" : ""}、60 月 ${csrPct !== null ? Math.round(csrPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
+          color={csrPct !== null && csrPct > 0.8 ? "#fbbf24" : csrPct !== null && csrPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
         <GaugeCard
           title="全球航运温度计（BDI）"
@@ -2930,6 +2959,27 @@ function CNActivationCard() {
           }
           note={`v63 外汇占款（央行国外资产 1993+ 348 月，零新数据）：价格信号（汇率/溢价）之下的资金量暗河，三段体制完整——双顺差印钞机 2002-13（+1368%、峰 27.3 万亿、外占/基础货币 >100% 的被动投放时代）→ 汇改外逃 2014-16（−18%，2015-11→2017-09 连续 23 月深流出 = 保汇率消耗战）→ 后干预平台 2017+（21-22 万亿横盘，MLF/降准接棒，与 v30 投放体制切换互证）。前瞻（era-dependent 诚实否定）：大流入 >+20% → 上证 +5.2%（n=108）但全部在 1996-2011、后半零样本；深流出 <-5% → +4.3%（n=24，2015-17 外逃后是 2017-18 蓝筹牛）且前半零样本——极端各只存在于一个半样本，无法半样本验证，不进记分卡。机制：外占 12 月变化 vs 基础货币 ρ=+0.81（双胞胎通道——2014 前外占就是基础货币的主泵）；vs 上证同期仅 −0.04（热钱不是 A 股同步器，诚实否定热钱定价叙事）；vs M1 +0.16 弱。当前 ${fxaLast !== null ? (fxaLast / 10000).toFixed(1) + " 万亿" : ""}（12 月 ${fxa12 !== null ? (fxa12 >= 0 ? "+" : "") + (fxa12 * 100).toFixed(1) + "%" : ""}）= 2014 峰的 −20%、2017+ 平台 52% 位置；外占/基础货币 ${fxaShare !== null ? Math.round(fxaShare * 100) + "%" : ""}（旧常态 >100%）；年度动量 2025 −2.7% → 2026 转正 = 2014 年来罕见的回流迹象，与 v50 中间价 3% 深倒挂（升值压力）、v51 沪金溢价构成资本回流三重信号。`}
           color={fxa12 !== null && fxa12 <= -0.05 ? "#fbbf24" : "#94a3b8"}
+        />
+        <GaugeCard
+          title="消费温度计（社零——内需的体温）"
+          values={csrArr.slice(-60)}
+          current={csrLast}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            csrLast === null
+              ? { label: "加载中", tone: "warn" }
+              : csrLast < 0
+                ? { label: "冰点带·名义负增长", tone: "warn" }
+                : csrLast < 4
+                  ? { label: "冰点带·政策倒逼区", tone: "warn" }
+                  : csrLast < 8
+                    ? { label: "温带", tone: "ok" }
+                    : csrLast < 12
+                      ? { label: "热带", tone: "ok" }
+                      : { label: "过热带·前瞻转弱", tone: "warn" }
+          }
+          note={`v64 消费（社零同比 2008+ 196 月，零新数据）：体制单调下台阶——四万亿消费潮 2008-11 均值 18.2% → 电商降温 13.1% → L 型 9.7% → 消费降级 2022-26 均值 2.9%；2026 均值 0.6% = 全史最低正常年份。水平前瞻是反向的（实体热股市冷，与 v44 PMI 同构）：过热 >12% → 上证 12 月 −4.6%（n=76，半样本 −2.9%/−6.0% 同向）但 >12% 全部集中在 2008-15、后半仅 6 月——体制锁定，不进记分卡；4~8% 温带 +10.0%（n=20）却全在后半，同样锁定——水平带无法跨体制检验（诚实否定，与 v63 同结论）。真正的发现是机制：社零 vs M1 ρ=+0.61（消费是货币/收入现象）、vs 工业增加值 +0.85、vs 服务业 PMI +0.75（实体一致指标核心）；而中国版财富效应双向皆无——vs 房价仅 +0.12 且领先 12 月内衰减到零、vs 股市同期 −0.14（对照美国 v5：房价↔PCE r=+0.49 同步共动；中国的房价涨跌不驱动消费，收入与活钱才驱动）。冰点段（连续 <4%）= 政策倒逼买点：全史 5 段，段后 12 月上证 4/5 为正（2020-03 段 +25.1%、2024-03 段 +9.7%）。当前社零 ${csrLast !== null ? csrLast.toFixed(1) + "%" : ""}（实际 ≈${csrReal !== null ? csrReal.toFixed(1) + "%" : ""}，全史 ${csrPct !== null ? Math.round(csrPct * 100) + "% 分位" : ""}），已连续 ${csrIce} 个月 <4% = 全史最长冰点段（超过 2020 疫情段的 7 个月），12 月动能 ${csr12 !== null ? (csr12 >= 0 ? "+" : "") + csr12.toFixed(1) + "pp" : ""} 仍在恶化——消费冰点倒逼与 v62 盈利双杀带、v63 资本回流三重信号同处 2026 底部叙事带。`}
+          color={csrLast !== null && csrLast < 4 ? "#fbbf24" : "#94a3b8"}
         />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
@@ -3319,7 +3369,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v63 因子检验成果（63 族 · 38 条记分卡规则）
+        研究仪表盘 · v4–v64 因子检验成果（64 族 · 38 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
