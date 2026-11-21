@@ -2277,6 +2277,110 @@ function CNActivationCard() {
     }
   }
 
+  // v67：货币宽松指数（政策腿×传导腿 5 成分滚动 60 月 z，宽松钝化画像；买侧 era 翻转不进记分卡，判读用）
+  const ME_W = 60;
+  const ME_MIN = 36;
+  // [名, code, 符号, 拉取条数]：符号 −1 = 值低为松（利率/RRR/SHIBOR），+1 = 值高为松（M1/M2）
+  const meSpecs: Array<[string, string, number, number]> = [
+    ["政策利率", "CN_POLICY_RATE_1Y", -1, 2000],
+    ["RRR", "CN_RRR_LARGE_BANKS", -1, 100],
+    ["M1", "CN_M1_YOY", 1, 400],
+    ["M2", "CN_M2_YOY", 1, 800],
+    ["SHIBOR3M", "CN_SHIBOR_3M", -1, 6000],
+  ];
+  const meComps = meSpecs.map(([nm, code, sg, lim]) => {
+    const obs = useIndicatorSeries(code, { limit: lim }).data?.observations ?? [];
+    const m = new Map<string, number>();
+    const tm = new Map<string, string>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      const k = o.timestamp.slice(0, 7);
+      // API 按时间降序返回：月内取时间戳最大者（= 月末值，与 battery resample last 对齐）
+      if (!tm.has(k) || o.timestamp > (tm.get(k) as string)) {
+        tm.set(k, o.timestamp);
+        m.set(k, sg * Number(o.value)); // 符号吸收进值：统一「越大越松」
+      }
+    });
+    const ks = Array.from(m.keys()).sort();
+    const kh = ks.map((k) => {
+      const p = k.split("-").map(Number);
+      return p[0] * 12 + p[1];
+    });
+    const vs = ks.map((k) => m.get(k) as number);
+    const S: number[] = [0];
+    const S2: number[] = [0];
+    vs.forEach((v, i) => {
+      S.push(S[i] + v);
+      S2.push(S2[i] + v * v);
+    });
+    return { nm, ks, kh, vs, S, S2 };
+  });
+  const meZAt = (
+    c: { kh: number[]; vs: number[]; S: number[]; S2: number[] },
+    target: number,
+  ): number | null => {
+    let lo = 0;
+    let hi = c.kh.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (c.kh[mid] <= target) {
+        idx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (idx < 0) return null;
+    if (c.kh[idx] !== target) return null; // 该月无读数则跳过（与 battery 口径一致）
+    const a = Math.max(0, idx - ME_W + 1);
+    const w = idx - a + 1;
+    if (w < ME_MIN) return null;
+    const mu = (c.S[idx + 1] - c.S[a]) / w;
+    let variance = (c.S2[idx + 1] - c.S2[a]) / w - mu * mu;
+    variance *= w / (w - 1); // pandas rolling std 默认 ddof=1（样本方差），与 battery 对齐
+    const sd = Math.sqrt(Math.max(0, variance));
+    if (sd < 1e-9) return null;
+    return (c.vs[idx] - mu) / sd;
+  };
+  const meAllKeys = new Set<string>();
+  meComps.forEach((c) => c.ks.forEach((k) => meAllKeys.add(k)));
+  const meKeys = Array.from(meAllKeys).sort();
+  const meEase: number[] = [];
+  const meEaseKeys: string[] = [];
+  let meCompZ: Record<string, number> = {};
+  let mePol: number | null = null;
+  let meTra: number | null = null;
+  meKeys.forEach((k) => {
+    const p = k.split("-").map(Number);
+    const target = p[0] * 12 + p[1];
+    const zsRaw = meComps.map((c) => meZAt(c, target));
+    const zs = zsRaw.filter((z): z is number => z !== null);
+    if (zs.length >= 3) {
+      meEase.push(zs.reduce((a, b) => a + b, 0) / zs.length);
+      meEaseKeys.push(k);
+      const pz = [0, 1].map((i) => zsRaw[i]).filter((z): z is number => z !== null);
+      const tz = [2, 3, 4].map((i) => zsRaw[i]).filter((z): z is number => z !== null);
+      mePol = pz.length ? pz.reduce((a, b) => a + b, 0) / pz.length : null;
+      meTra = tz.length ? tz.reduce((a, b) => a + b, 0) / tz.length : null;
+      meCompZ = {};
+      meComps.forEach((c, ci) => {
+        const z = zsRaw[ci];
+        if (z !== null) meCompZ[c.nm] = z;
+      });
+    }
+  });
+  const meLast = meEase.length ? meEase[meEase.length - 1] : null;
+  const meLastKey = meEaseKeys.length ? meEaseKeys[meEaseKeys.length - 1] : null;
+  const mePct =
+    meLast !== null && meEase.length > 24
+      ? (meEase.filter((v) => v < meLast).length / meEase.length) * 100
+      : null;
+  const mePath = meEaseKeys
+    .slice(-6)
+    .map((k, i) => `${k.slice(2)}:${(meEase[meEase.length - Math.min(6, meEaseKeys.length) + i] >= 0 ? "+" : "") + meEase[meEase.length - Math.min(6, meEaseKeys.length) + i].toFixed(2)}`)
+    .join(" ");
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2330,7 +2434,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3136,6 +3240,27 @@ function CNActivationCard() {
           note={`v66 实体过热指数（大反向元验证，6 成分滚动 60 月 z 合成，2008+ 197 月，零新数据）：PMI−50/工业/社零/用电/PPI/出口 六项各自 z 化后取均值——滚动 z 消除了单指标体制下移（v63 外占/v64 社零/v65 GDP 水平带锁定的共同病因），是首个跨体制半样本稳健的实体温度计。核心结果（记分卡第 39 条）：合成 >0 温热带 → 上证 12 月 −8.0%（n=56，正比例 25%，半样本 −12.7%/−5.4% 同向 n=20/36）；温冷 −1~0σ 甜区 → +7.4%（n=109，正比例 68%，两半样本 +7.3%/+8.5% 同向）；深冷 <-1σ 半样本翻转（前半 −1.6%/后半 +20.5%）不立买点——反向不对称：温冷是甜区、深冷是危机延长带。元增益（诚实）：极端档单项 PPI z>+1σ −9.6%（n=67）强于合成深热档，但合成在温热带的跨体制一致性是单项没有的；且合成与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立信息轨。滞胀象限：实体热·货币冻 → −11.2%（n=12，正比例 0% 全灭）。当前指数 ${ohLast !== null ? (ohLast >= 0 ? "+" : "") + ohLast.toFixed(2) + "σ" : ""} = 温热带（第 39 条已触发）：出口 ${ohCompZ["出口"] !== undefined ? "+" + ohCompZ["出口"].toFixed(1) + "σ" : ""} + PPI ${ohCompZ["PPI"] !== undefined ? (ohCompZ["PPI"] >= 0 ? "+" : "") + ohCompZ["PPI"].toFixed(1) + "σ" : ""} 拉动、PMI/工业/社零偏冷 = 外需定价的温热；M1 z ${ohM1Z !== null ? (ohM1Z >= 0 ? "+" : "") + ohM1Z.toFixed(2) : ""} 中性偏活——未到实体热·货币冻的最凶象限。`}
           color={ohLast !== null && ohLast > 0 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="货币宽松温度计（放水钝化仪）"
+          values={meEase.slice(-60)}
+          current={meLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
+          status={
+            meLast === null
+              ? { label: "加载中", tone: "warn" }
+              : meLast <= -1
+                ? { label: "极紧·抗通胀区", tone: "warn" }
+                : meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5
+                  ? { label: "极松·钱未到位", tone: "warn" }
+                  : meLast > 1
+                    ? { label: "极松·传导回补", tone: "ok" }
+                    : meLast > 0
+                      ? { label: "偏松·政策先行", tone: "ok" }
+                      : { label: "中性区", tone: "ok" }
+          }
+          note={`v67 货币宽松指数（政策腿×传导腿 5 成分滚动 60 月 z，2010+ 191 月，零新数据）：政策利率/RRR/M1/M2/SHIBOR 3M 各自 z 化（利率类取负号统一「越大越松」）后取均值——核心发现是「**中国货币宽松钝化**」：极松 >+1σ 的 12 月前瞻发生 era 翻转，2011–18 放水是买点（极松 +7.4% 正比例 78% vs 其余月份 −2.8%），2018+ 放水失灵（极松 −0.7% 正比例 50% vs 其余 +4.8%）；episode 层面 2015-16/2020 两轮放水兑现（段尾后 12 月 +9.9%/+20.3%）、2022/2023 两轮失败（−3.9%/−7.1%）。机制三分解：① 传导衰减（政策腿→传导腿同期 ρ +0.59→+0.28 减半）；② 估值底座抬升（极松月上证 PE 分位 24%→68%——过去放水总踩在便宜处，如今放水踩在贵处）；③ 条件不可救（极松×低估值 n=9 与极松×高估值 n=12 零重叠各锁一个 era，交叉检验无解）。风险侧两条：极紧 <-1σ → −13.5% 正比例 13%（n=15，但 2011-01→2012-05 单段 era 锁定，不进记分卡）；实体热·货币紧象限 −10.3% 正比例 7%（n=14）= 独立货币度量复验 v66 滞胀象限（M1z 版 −11.2%/0%）。元增益（诚实）：M1 单项 z<-1σ → +6.6% 正比例 65%（n=48）仍优于合成极松——放水买点看 M1（v27）别看合成。当前指数 ${meLast !== null ? (meLast >= 0 ? "+" : "") + meLast.toFixed(2) + "σ" : ""}（${mePct !== null ? Math.round(mePct) + "% 分位" : ""}）：政策腿 ${mePol !== null ? (mePol >= 0 ? "+" : "") + mePol.toFixed(2) : ""}（利率/RRR 宽松极端）vs 传导腿 ${meTra !== null ? (meTra >= 0 ? "+" : "") + meTra.toFixed(2) : ""}——分腿 ${Object.entries(meCompZ).map(([k, v]) => `${k}${(v >= 0 ? "+" : "") + v.toFixed(2)}`).join(" ")}，M2 z 塌方 = **央行已松·钱未到位**活体；2026 路径 ${mePath}。钝化时代读数：别把放水当买点，等传导腿（M1/M2 回暖）跟上、或 v27 M1 极低/v64 消费冰点段出现才是买点信号。`}
+          color={meLast !== null && (meLast <= -1 || (meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5)) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3524,7 +3649,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v66 因子检验成果（66 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v67 因子检验成果（67 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
