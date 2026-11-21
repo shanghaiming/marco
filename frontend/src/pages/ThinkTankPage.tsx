@@ -2969,6 +2969,31 @@ function CNActivationCard() {
   const cePceY = ceP.vals.length > 12 ? ceYoYOf(ceP.vals, ceP.keys, ceP.vals.length - 1) : null;
   const ceGap = ceIncY !== null && cePceY !== null ? ceIncY - cePceY : null;
 
+  // v82 贝弗里奇族（JOLTS 空缺/离职 + 失业率复用 lbU + 劳动力 → V/U；MFG 每周工时）
+  const bvMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const bvJ = bvMonthLast(useIndicatorSeries("JOB_OPENINGS", { limit: 400 }).data?.observations ?? []);
+  const bvQ = bvMonthLast(useIndicatorSeries("QUITS_RATE", { limit: 400 }).data?.observations ?? []);
+  const bvL = bvMonthLast(useIndicatorSeries("LABOR_FORCE", { limit: 1000 }).data?.observations ?? []);
+  const bvH = bvMonthLast(useIndicatorSeries("MFG_WEEKLY_HOURS", { limit: 1200 }).data?.observations ?? []);
+  // V/U：空缺（千）/ 失业人数（失业率% × 劳动力千人）——按月对齐取三者共有最新月
+  const bvKeys = bvJ.keys.filter((k) => bvL.m.has(k) && lbU.m.has(k));
+  const bvVU = bvKeys.length
+    ? (bvJ.m.get(bvKeys[bvKeys.length - 1]) as number) /
+      (((lbU.m.get(bvKeys[bvKeys.length - 1]) as number) / 100) * (bvL.m.get(bvKeys[bvKeys.length - 1]) as number))
+    : null;
+  const bvJoLast = bvJ.vals.length ? bvJ.vals[bvJ.vals.length - 1] / 1000 : null;
+  const bvQuits = bvQ.vals.length ? bvQ.vals[bvQ.vals.length - 1] : null;
+  const bvHLast = bvH.vals.length ? bvH.vals[bvH.vals.length - 1] : null;
+  const bvH3 = bvH.vals.length >= 4 ? bvH.vals[bvH.vals.length - 1] - bvH.vals[bvH.vals.length - 4] : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -3023,7 +3048,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4144,6 +4169,26 @@ function CNActivationCard() {
           note={`v81 美国消费引擎（PSAVERT 储蓄率 1959+ 813 月全史 + REAL_DISP_INCOME 实际收入全史 + REAL_PCE 实际消费——⚠ 源数据仅 2007+ 非空，诚实披露；零新数据）：GDP 七成是消费，v74 检验了信心（说的），本族检验消费（做的）。**主发现（储蓄防御急升 = 买恐慌第 7 成员，两半稳）**：3 月均储蓄率 12 月升 >+1.5pp（防御模式启动）→ 标普 12 月 **+24.1%/91%**（n=46，前半 +20.4%/88%、后半 +25.7%/93%）vs 缓升带仅 +9.5%——居民集体囤垫子 = 恐慌顶点；储蓄率 >80% 分位 +28.6%/93%（n=14）同向。**耗储蓄带后半失效（翻转警报）**：12 月降 <−1.5pp（耗垫子）前半 +13.6%/100% → **后半 −0.4%/50%**——靠储蓄维持的消费在垫子变薄时失去股市顺风。**当前正处耗尽区（虚假消费韧性）**：储蓄率 ${ceSav !== null ? ceSav.toFixed(1) + "%" : ""}（vs 疫情前 2019 均值 7.3% = **−3.5pp**，12 月 Δ ${ceSav12 !== null ? (ceSav12 >= 0 ? "+" : "") + ceSav12.toFixed(1) + "pp" : ""} 仍在降）× 消费 YoY ${cePceY !== null ? (cePceY >= 0 ? "+" : "") + cePceY.toFixed(1) + "%" : ""} 稳 × 收入 YoY ${ceIncY !== null ? (ceIncY >= 0 ? "+" : "") + ceIncY.toFixed(1) + "%" : ""} 弱 × 缺口 ${ceGap !== null ? (ceGap >= 0 ? "+" : "") + ceGap.toFixed(1) + "pp" : ""}（消费远超收入）——**信心冰点（v74 说的）但没人多存钱（ρ−0.05 正交）**，消费稳靠垫子维持而垫子快没了：虚假韧性，收入回升或储蓄率触底是消费持续性的两个出口。**诚实否定**：消费是确认器不是领先器（vs GDP 同期 +0.68、GDP 领先 4 季 +0.69 > 消费领先 −0.14——投资先动消费后确认）；消费负增长衰退确认力弱（5/27，2020/2022 污染）vs 收入 YoY<0 稍强（14/93）；消费 >3% 过热带反而 +1.7%/55%（过热=顶部信号 n=49）；财富效应弱（vs 净资产 +0.35 同期、领先 −0.22 反号）。`}
           color={ceSav12 !== null && ceSav12 > 1.5 ? "#34d399" : ceSavPct !== null && ceSavPct <= 0.2 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="贝弗里奇温度计（匹配效率计）"
+          subtitle="空缺×失业曲线 · quits 微观信心"
+          values={bvQ.vals.slice(-60)}
+          current={bvQuits}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            bvQuits === null
+              ? { label: "加载中", tone: "warn" }
+              : bvQuits > 2.5
+                ? { label: "敢辞过热·顶带", tone: "warn" }
+                : bvQuits <= 2.0
+                  ? { label: "冰封带·降温", tone: "warn" }
+                  : bvVU !== null && bvVU > 1.5
+                    ? { label: "偏热带", tone: "warn" }
+                    : { label: "平衡带", tone: "ok" }
+          }
+          note={`v82 贝弗里奇族（JOLTS 空缺/离职/雇佣 2000-12+ 310 月 + MFG 每周工时 1138 月 + 失业率组 V/U，零新数据）：v80 检验了就业数量，本族检验匹配效率与边际调整——2022-23 软着陆大辩论的复盘。**主发现一（贝弗里奇软着陆实锤）**：空缺-失业曲线 ρ 2010-19 **−0.98**（教科书）→ 2020-22 −0.65（疫情外移混乱）→ 2023+ **−0.86 回归**；空缺从 12.3M 峰（2022-03）降 39% 至 ${bvJoLast !== null ? bvJoLast.toFixed(2) + "M" : ""} 而失业仅 3.4→4.1%——Figura-Powell「空缺先降失业不升」路径真实兑现（萨姆规则也未触发，两者相容）。**主发现二（quits 反向顶带，era 锁定）**：离职率 >2.5%（劳动者最敢辞 = 实体最热）→ 标普 12 月 **−1.4%/45%**（n=22，集中 2021-22 通胀顶）——与 v81 消费 >3% 过热带 +1.7%/55% 同构：实体过热 = 股市顶，⚠ 单事件集中判读级；正常带 2–2.5% 最好 +13.6%/87%（n=113）。**主发现三（当前 quits 逼冰封线 = 微观信心同步降温）**：quits ${bvQuits !== null ? bvQuits.toFixed(1) + "%" : ""}（2021 峰 3.0% → 冰封线 2.0% 边缘，vs 疫情前 ~2.3% 偏低）——微观信心实值版（敢辞）与 v74 宏观信心冰点终于同向（ρ+0.24 弱但方向同步）；quits vs 空缺 ρ+0.78 景气双簧、vs EPU −0.11。**诚实否定**：V/U 水平带无强信号（松带两半 +10.4%/80% 与 +15.4%/84% 平庸）；MFG 工时 3 月降 >0.3h 衰退捕捉 4/26 太弱（但增 >+0.2h 衰退 0/49 + 正比例 92% 平稳顺风）；失业持续 27.1 周偏高（错配）但失业率 4.1% 低——长失业占比与总量低并存 = 结构错配非周期弱。当前 V/U ${bvVU !== null ? bvVU.toFixed(2) : ""} 平衡 × 工时 ${bvHLast !== null ? bvHLast.toFixed(1) + "h" : ""}（3 月 ${bvH3 !== null ? (bvH3 >= 0 ? "+" : "") + bvH3.toFixed(1) + "h" : ""} 无裁员首信号）× 初请 3% 分位（v80）——慢降温不是衰退型；盯 quits 跌破 2.0% 冰封线（微观信心确认）与工时 3 月降 >0.3h（零裁员调整首信号，历史后 6 月衰退月 4/26 + 标普 +19.6% 买点前例）。`}
+          color={bvQuits !== null && bvQuits > 2.5 ? "#f87171" : bvQuits !== null && bvQuits <= 2.0 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4532,7 +4577,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v81 因子检验成果（81 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v82 因子检验成果（82 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
