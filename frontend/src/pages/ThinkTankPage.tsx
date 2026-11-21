@@ -1707,6 +1707,28 @@ function CNActivationCard() {
     const a = bMonthAgg.get(k) as number[];
     return a.reduce((s, x) => s + x, 0) / a.length;
   });
+  // v48：信用利差（AAA 中票 3Y − 国债 3Y，日频 → 月内日均 → 滚动 60 月分位）
+  const csMonthAgg = new Map<string, number[]>();
+  (useIndicatorSeries("CN_CREDIT_SPREAD", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value === null) return;
+    const m = o.timestamp.slice(0, 7);
+    const arr = csMonthAgg.get(m);
+    if (arr) arr.push(Number(o.value));
+    else csMonthAgg.set(m, [Number(o.value)]);
+  });
+  const csMonthKeys = Array.from(csMonthAgg.keys()).sort();
+  const csArr = csMonthKeys.map((k) => {
+    const a = csMonthAgg.get(k) as number[];
+    return a.reduce((s, x) => s + x, 0) / a.length;
+  });
+  const csLast = csArr.length ? csArr[csArr.length - 1] : null;
+  const csPct =
+    csArr.length >= 61
+      ? (() => {
+          const past = csArr.slice(-61, -1);
+          return past.filter((x) => x < (csLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1761,7 +1783,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2220,6 +2242,23 @@ function CNActivationCard() {
           note={`v47 股指期货基差（IF 主连 vs 沪深300，2017-01+）：机构端情绪温度计（与 v42 量能/v43 两融的散户端互补）——升水 &gt;80% 滚动分位 = 多头拥挤 → 沪深300 12 月 −5.0%（n=26，半样本 −3.7%/−8.5% 同向；2018-01 −25.1%、2021-12 −21.6% 极值，2024-09 政策脉冲 +15.5% 唯一大例外）= 记分卡第 37 条；镜像深贴水 &lt;20% = 对冲拥挤/恐慌 → +14.1%（半样本 +7.7%/+16.1%，2025-04 谷 4% 分位后 +27.5%，正向确认器不进记分卡）。分红 5-7 月结构贴水与主连换月跳价（月均基差抹平）已由滚动分位消化。当前基差 ${bLast !== null ? (bLast * 100).toFixed(2) + "%" : ""}、250 日 ${bPct !== null ? Math.round(bPct * 100) + "%" : ""} 分位、当月日均基差 ${bMonthMeans.length ? (bMonthMeans[bMonthMeans.length - 1] * 100).toFixed(2) + "%" : ""}（2025-26 中性策略套保让贴水中枢系统性加深）——深贴水区，反向买点形态。`}
           color={bPct !== null && bPct > 0.8 ? "#fbbf24" : bPct !== null && bPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="信用利差（AAA 中票 3Y−国债 3Y）"
+          values={csArr.slice(-60)}
+          current={csLast}
+          fmt={(v) => v.toFixed(2) + "pp"}
+          status={
+            csLast === null
+              ? { label: "加载中", tone: "warn" }
+              : csPct !== null && csPct < 0.2
+                ? { label: "极窄·资产荒", tone: "ok" }
+                : csPct !== null && csPct > 0.8
+                  ? { label: "急扩·信用恐慌", tone: "warn" }
+                  : { label: "中带偏窄", tone: "ok" }
+          }
+          note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 &gt;80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csLast !== null ? csLast.toFixed(2) + "pp" : ""}、60 月 ${csPct !== null ? Math.round(csPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
+          color={csPct !== null && csPct > 0.8 ? "#fbbf24" : csPct !== null && csPct < 0.2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2289,7 +2328,11 @@ function CNActivationCard() {
         期货基差：机构端情绪——升水 &gt;80% 分位 → 沪深300 12 月 −5.0%
         （半样本同向）= 记分卡第 37 条；镜像深贴水 &lt;20% → +14.1%
         （2025-04 谷后 +27.5%，正向确认器）；当前 250 日 6% 分位深贴水
-        ——对冲拥挤，反向买点形态。
+        ——对冲拥挤，反向买点形态。v48 信用利差：「信用泡沫顶」
+        假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66 半样本
+        同向）= 资产荒资金外溢的正向确认器；急扩信号 regime 依赖
+        （2013 钱荒疼、2014 宽松期最宽利差后是大牛市）降格画像；
+        当前 0.39pp = 24% 分位中带偏窄。
       </p>
     </div>
   );
@@ -2537,7 +2580,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v47 因子检验成果（47 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v48 因子检验成果（48 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

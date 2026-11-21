@@ -595,6 +595,38 @@ def test_fetch_cn_csi300_and_if(monkeypatch):
     ]
 
 
+def test_fetch_cn_credit_spread(monkeypatch):
+    """v48：信用利差 = AAA 中票 3Y − 国债 3Y（中债曲线同表双曲线，lru_cache 跨年块单次抓取）。"""
+    from datetime import date
+
+    from app.connectors.akshare import _fetch_bond_china_yield
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "曲线名称": ["中债中短期票据收益率曲线(AAA)", "中债国债收益率曲线"] * 3,
+            "日期": [date(2018, 1, 2), date(2018, 1, 2),
+                   date(2020, 11, 20), date(2020, 11, 20),
+                   "坏行", None],
+            "3年": [5.2778, 3.7778, 3.95, 3.15, None, 2.0],
+        }
+    )
+    calls = {"n": 0}
+
+    def fake_yield(start_date, end_date):
+        calls["n"] += 1
+        return fake_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.bond_china_yield", fake_yield)
+    obs = c.fetch_series("CN_CREDIT_SPREAD")
+    obs2 = c.fetch_series("CN_CREDIT_SPREAD")
+    assert calls["n"] == 21  # 2006-2026 每年一块；第二次 fetch_series 走缓存不再抓
+    got = [(o.timestamp.year, o.timestamp.month, round(float(o.value), 4)) for o in obs]
+    assert got == [(2018, 1, 1.5), (2020, 11, 0.8)]  # 同日双曲线求差、坏行剔除、跨年块去重
+    assert len(obs2) == len(obs)
+    _fetch_bond_china_yield.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

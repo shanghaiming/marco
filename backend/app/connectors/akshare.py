@@ -447,6 +447,46 @@ def _margin_adapter_factory(code: str, col: str):
     return adapter
 
 
+@lru_cache(maxsize=1)
+def _fetch_bond_china_yield() -> pd.DataFrame:
+    """中债收益率曲线（2006 起，按年分块抓取——接口对大区间返回空表）。"""
+    frames = []
+    for year in range(2006, datetime.now().year + 1):
+        try:
+            df = ak.bond_china_yield(
+                start_date=f"{year}0101", end_date=f"{year}1231"
+            )
+            if df is not None and not df.empty:
+                frames.append(df)
+        except Exception:
+            continue
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
+def _credit_spread_adapter(df: pd.DataFrame) -> list[Observation]:
+    """信用利差（日，%）：AAA 中短期票据 3Y − 国债 3Y = 信用风险偏好。"""
+    aaa: dict = {}
+    gov: dict = {}
+    for _, row in df.iterrows():
+        curve = row.get("曲线名称")
+        ts = _parse_date(row.get("日期"))
+        value = _safe_decimal(row.get("3年"))
+        if ts is None or value is None:
+            continue
+        if "票据" in str(curve):
+            aaa[ts] = value
+        elif "国债" in str(curve):
+            gov[ts] = value
+    obs: list[Observation] = []
+    for ts in sorted(set(aaa) & set(gov)):
+        spread = aaa[ts] - gov[ts]
+        if spread > 0:
+            obs.append(Observation("CN_CREDIT_SPREAD", ts, spread))
+    return obs
+
+
 def _futures_close_adapter(series_id: str):
     """期货主连日线（新浪）：日期 | 收盘价。"""
     def _adapter(df: pd.DataFrame) -> list[Observation]:
@@ -652,6 +692,9 @@ _CATALOG = [
                  description="2002 起日频：A 股机构定价基准指数——IF 股指期货基差的现货腿。"),
     IndicatorDef("CN_IF_CLOSE", "CN_IF_CLOSE", "沪深300股指期货主连", "D", "index", "sentiment", "CN",
                  description="2017-01 起日频（新浪主连）：IF 与现货的基差=机构对冲需求/贴水情绪温度计。"),
+    # v48 — 信用利差
+    IndicatorDef("CN_CREDIT_SPREAD", "CN_CREDIT_SPREAD", "信用利差（AAA 中票 3Y − 国债 3Y）", "D", "%", "credit", "CN",
+                 description="2006 起日频（百分点）：信用风险偏好温度计——利差急扩=risk-off、极致压缩=信用泡沫。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -758,6 +801,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     # v47 — 沪深300（新浪指数日线）与 IF 股指期货主连（基差双腿）
     "CN_CSI300": ("cn_index_daily", "sh000300", _index_close_adapter_factory("CN_CSI300")),
     "CN_IF_CLOSE": ("futures_main_sina", "IF0", _futures_close_adapter("CN_IF_CLOSE")),
+    # v48 — 信用利差（中债收益率曲线 AAA 中票 3Y − 国债 3Y）
+    "CN_CREDIT_SPREAD": ("bond_china_yield", None, _credit_spread_adapter),
 }
 
 
@@ -832,6 +877,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_pbo_cbs()
             elif kind == "margin_account":
                 df = _fetch_margin_account()
+            elif kind == "bond_china_yield":
+                df = _fetch_bond_china_yield()
             elif kind == "futures_main_sina":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")
