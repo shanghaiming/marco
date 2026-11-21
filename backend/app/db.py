@@ -1,10 +1,13 @@
 """Database engine and session factory."""
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings
+
+# SQLite 锁等待（秒）：读遇写锁时等待重试而非立刻 500（celery 同步写事务期间 API 可读）
+SQLITE_BUSY_TIMEOUT_S = 30
 
 
 def make_engine(settings: Settings | None = None):
@@ -13,12 +16,22 @@ def make_engine(settings: Settings | None = None):
     connect_args = {}
     if settings.database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    return create_engine(
+        connect_args["timeout"] = SQLITE_BUSY_TIMEOUT_S
+    engine = create_engine(
         settings.database_url,
         pool_pre_ping=True,
         connect_args=connect_args,
         future=True,
     )
+    if settings.database_url.startswith("sqlite"):
+        @event.listens_for(engine, "connect")
+        def _sqlite_pragma(dbapi_conn, _record):  # noqa: ANN001
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")     # 读写并发：写事务不再阻塞 API 读
+            cur.execute("PRAGMA synchronous=NORMAL")   # WAL 下安全且更快
+            cur.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_S * 1000}")
+            cur.close()
+    return engine
 
 
 def make_session_factory(engine) -> sessionmaker[Session]:
