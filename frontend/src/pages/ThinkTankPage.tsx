@@ -2114,6 +2114,24 @@ function CNActivationCard() {
           (edcPeMonth.get(edcKeys[edcKeys.length - 13]) as number) -
         1
       : null;
+  // v63：外汇占款（央行国外资产，资本流动暗河 → 12 月动量 + 占基础货币比）
+  const fxaObs = useIndicatorSeries("CN_PBOC_FX_ASSETS", { limit: 400 }).data?.observations ?? [];
+  const fxaMonth = new Map<string, number>();
+  fxaObs.forEach((o) => {
+    if (o.value !== null) fxaMonth.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const fxaKeys = Array.from(fxaMonth.keys()).sort();
+  const fxaArr = fxaKeys.map((k) => fxaMonth.get(k) as number);
+  const fxaLast = fxaArr.length ? fxaArr[fxaArr.length - 1] : null;
+  const fxa12 =
+    fxaArr.length >= 13 ? fxaArr[fxaArr.length - 1] / fxaArr[fxaArr.length - 13] - 1 : null;
+  const fxaBaseMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_PBOC_BASE_MONEY", { limit: 400 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) fxaBaseMonth.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const fxaBaseLast = fxaBaseMonth.get(fxaKeys[fxaKeys.length - 1]);
+  const fxaShare =
+    fxaLast !== null && fxaBaseLast !== undefined && fxaBaseLast > 0 ? fxaLast / fxaBaseLast : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2168,7 +2186,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2896,6 +2914,23 @@ function CNActivationCard() {
           note={`v62 盈利分解（E = 上价 ÷ PE，2005-04+ 260 月，零新数据）：价格动量 = 盈利动量 + 估值动量的恒等式解剖。盈利顶信号（记分卡第 38 条）：盈利 12 月动量 >+20% = 峰值盈利已定价 → 上证 12 月 −17.1%（n=37 正比例仅 19%，半样本 −17.8/−11.6 同向；episode 3 大段全负：2007-08 双击顶 −53.1%、2010-11 盈利牛顶 −16.8%、2021-08 盈利顶 −11.6%，35/37 月在负段，唯一大正例外 2008-12 危机底 +80%）。双击/双杀矩阵（年度尺度均值回归极强）：双击 −9.1% < 盈利牛 −2.3% < 估值牛 +3.5% < 双杀 +6.7%（正比例 75%，10/13 episode 为正）——涨上去的会跌、跌下来的会涨，A 股没有趋势延续只有均值回归。年代速写：2006/09/14/20 估值牛（盈利负贡献）、2007 双击、2008/18 估值杀、2021 盈利牛顶、2025 双击修复、2026 双杀。机制：盈利 vs PPI +0.32 / 工业增加值 +0.33 / 用电 +0.29（v55）= 量价各半函数，vs M1 +0.01（存款搬家不进盈利）。当前盈利 12 月动量 ${edcE12 !== null ? (edcE12 >= 0 ? "+" : "") + (edcE12 * 100).toFixed(1) + "%" : ""} × 估值动量 ${edcV12 !== null ? (edcV12 >= 0 ? "+" : "") + (edcV12 * 100).toFixed(1) + "%" : ""} = 双杀象限（PE ${edcPeLast !== null ? edcPeLast.toFixed(1) : ""}）——历史上双杀后 12 月 +6.7%（正比例 75%），与 v42 条件地量、v47 深贴水同族的反向买点带；盈利未到 +20% 预警线（第 38 条安静）。`}
           color={edcE12 !== null && edcE12 > 0.2 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="外汇占款温度计（资本流动暗河）"
+          values={fxaArr.slice(-60).map((v) => v / 10000)}
+          current={fxaLast !== null ? fxaLast / 10000 : null}
+          fmt={(v) => v.toFixed(1) + "万亿"}
+          status={
+            fxa12 === null
+              ? { label: "加载中", tone: "warn" }
+              : fxa12 > 0.05
+                ? { label: "流入·印钞机重启", tone: "ok" }
+                : fxa12 > -0.05
+                  ? { label: "平台带·后干预时代", tone: "ok" }
+                  : { label: "深流出·外逃预警", tone: "warn" }
+          }
+          note={`v63 外汇占款（央行国外资产 1993+ 348 月，零新数据）：价格信号（汇率/溢价）之下的资金量暗河，三段体制完整——双顺差印钞机 2002-13（+1368%、峰 27.3 万亿、外占/基础货币 >100% 的被动投放时代）→ 汇改外逃 2014-16（−18%，2015-11→2017-09 连续 23 月深流出 = 保汇率消耗战）→ 后干预平台 2017+（21-22 万亿横盘，MLF/降准接棒，与 v30 投放体制切换互证）。前瞻（era-dependent 诚实否定）：大流入 >+20% → 上证 +5.2%（n=108）但全部在 1996-2011、后半零样本；深流出 <-5% → +4.3%（n=24，2015-17 外逃后是 2017-18 蓝筹牛）且前半零样本——极端各只存在于一个半样本，无法半样本验证，不进记分卡。机制：外占 12 月变化 vs 基础货币 ρ=+0.81（双胞胎通道——2014 前外占就是基础货币的主泵）；vs 上证同期仅 −0.04（热钱不是 A 股同步器，诚实否定热钱定价叙事）；vs M1 +0.16 弱。当前 ${fxaLast !== null ? (fxaLast / 10000).toFixed(1) + " 万亿" : ""}（12 月 ${fxa12 !== null ? (fxa12 >= 0 ? "+" : "") + (fxa12 * 100).toFixed(1) + "%" : ""}）= 2014 峰的 −20%、2017+ 平台 52% 位置；外占/基础货币 ${fxaShare !== null ? Math.round(fxaShare * 100) + "%" : ""}（旧常态 >100%）；年度动量 2025 −2.7% → 2026 转正 = 2014 年来罕见的回流迹象，与 v50 中间价 3% 深倒挂（升值压力）、v51 沪金溢价构成资本回流三重信号。`}
+          color={fxa12 !== null && fxa12 <= -0.05 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3032,6 +3067,11 @@ function CNActivationCard() {
         → 上证 −17.1%（正比例仅 19%、episode 3 大段全负）；双杀象限
         （盈↓估↓）→ +6.7% 正比例 75% = 反向买点带；当前恰处双杀带
         （盈利 −7.0% × 估值 −2.3%，PE 12.7 中位附近）。
+        v63 外汇占款：三段体制（双顺差印钞机 +1368% → 汇改外逃
+        −18% 连续 23 月深流出 → 后干预平台）；前瞻 era-dependent
+        诚实否定（极端各只存于一个半样本）；vs 基础货币 +0.81 双胞胎
+        通道、vs 上证 −0.04 热钱非同步器；2026 动量转正 = 资本回流
+        三重信号（中间价深倒挂/溢价/外占）之一。
       </p>
     </div>
   );
@@ -3279,7 +3319,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v62 因子检验成果（62 族 · 38 条记分卡规则）
+        研究仪表盘 · v4–v63 因子检验成果（63 族 · 38 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
