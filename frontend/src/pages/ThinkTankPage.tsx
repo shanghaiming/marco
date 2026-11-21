@@ -1596,6 +1596,20 @@ function CNActivationCard() {
   const mgLast = mgArr.length ? mgArr[mgArr.length - 1] : null;
   const mg12 = mgArr.length >= 13 ? (mgArr[mgArr.length - 1] / mgArr[mgArr.length - 13] - 1) * 100 : null;
   const mgPeak = mgArr.length ? Math.max(...mgArr) : null;
+  // v44：中国官方 PMI（月频 2008+，反向温度计：过热=风险、深收缩=刺激预期但 episode 驱动）
+  const pmiMap = new Map<string, number>();
+  (useIndicatorSeries("CN_PMI_MANUFACTURING", { limit: 400 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) pmiMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const npmiMap = new Map<string, number>();
+  (useIndicatorSeries("CN_PMI_NON_MANUFACTURING", { limit: 400 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) npmiMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const pmiKeys = Array.from(pmiMap.keys()).sort();
+  const pmiArr = pmiKeys.map((k) => pmiMap.get(k) as number);
+  const pmiLast = pmiArr.length ? pmiArr[pmiArr.length - 1] : null;
+  const npmiLast = npmiMap.size ? (npmiMap.get(Array.from(npmiMap.keys()).sort().slice(-1)[0]) as number) : null;
+  const pmiMom3 = pmiArr.length >= 4 ? pmiArr[pmiArr.length - 1] - pmiArr[pmiArr.length - 4] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1650,7 +1664,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2041,6 +2055,23 @@ function CNActivationCard() {
           note={`v43 两融杠杆（2012-09+）：融资余额动量零前瞻（12 月变化 vs 随后 12 月 ρ=+0.04、同期追价 +0.74——杠杆只确认不领先，诚实否定）；有效的是维持担保比例反向：&gt;80% 滚动分位（安全垫厚=安逸满仓）→ 上证 12 月 −5.6%（n=22 散布 2017-2025，半样本 −4.8%/−7.4% 同向）= 记分卡第 34 条；镜像 &lt;20% 分位（强平疼过）→ +10.0%（4 个 episode 聚集、2018 后 16/16 期 12 月为正，正向确认器不进记分卡）。当前担保比例 ${mtLast !== null ? mtLast.toFixed(0) + "%" : ""}（滚动 ${mtPct !== null ? Math.round(mtPct * 100) + "%" : ""} 分位 = 疼过区间）；融资余额 ${mgLast !== null ? (mgLast / 10000).toFixed(2) + " 万亿" : ""}、12 月 ${mg12 !== null ? (mg12 >= 0 ? "+" : "") + mg12.toFixed(1) + "%" : ""}（距 2026-06 峰 ${mgPeak !== null && mgLast !== null ? ((mgLast / mgPeak - 1) * 100).toFixed(0) + "%" : ""}）——去杠杆已过半程。`}
           color={mtPct !== null && mtPct > 0.8 ? "#fbbf24" : mtPct !== null && mtPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="PMI 荣枯线（反向温度计）"
+          values={pmiArr.slice(-60)}
+          current={pmiLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            pmiLast === null
+              ? { label: "加载中", tone: "warn" }
+              : pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)
+                ? { label: "荣枯线过热·政策退坡风险", tone: "warn" }
+                : pmiLast < 49
+                  ? { label: "深收缩·刺激预期区", tone: "ok" }
+                  : { label: "收缩/中性区", tone: "ok" }
+          }
+          note={`v44 中国 PMI（2008+）：荣枯线在 A 股是反向温度计——制造业 ≥51（强扩张=刺激退坡+周期后段）→ 上证 12 月中位 −2.5%（n=82），阈值单调 ≥51.5 → −6.9%、≥52 → −11.2%，半样本 −2.7%/−2.3% 同向 = 记分卡第 35 条；非制造业 ≥55 同构（−6.2%）；水平 ρ=−0.33。诚实否定：PMI 动量零信号（3 月动量 ρ=−0.03，与 v28 PPI 动量相反）；深收缩 &lt;49 → +21.8% 看似买点但半样本翻转（2008-4万亿 +60.5% vs 后半 −3.7%）episode 驱动降格画像；史上 &lt;50 占比 31%——荣枯线以下在中国是常态。当前制造业 ${pmiLast !== null ? pmiLast.toFixed(1) : ""}（3 月动量 ${pmiMom3 !== null ? (pmiMom3 >= 0 ? "+" : "") + pmiMom3.toFixed(1) : ""}）、非制造业 ${npmiLast !== null ? npmiLast.toFixed(1) : ""}——收缩区安静。`}
+          color={pmiLast !== null && (pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)) ? "#fbbf24" : pmiLast !== null && pmiLast < 49 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2093,7 +2124,11 @@ function CNActivationCard() {
         余额动量零前瞻（追价确认器 ρ=+0.04）；维持担保比例反向——安逸
         区 &gt;80% 分位 −5.6% = 记分卡第 34 条，镜像「强平疼过」&lt;20%
         分位 +10.0%（episode 聚集画像级）；当前 8% 分位疼过区间 + 融资
-        余额距 2026-06 峰 −27% = 去杠杆过半程。
+        余额距 2026-06 峰 −27% = 去杠杆过半程。v44 中国 PMI：荣枯线
+        反向——制造业 ≥51 过热 −2.5%（阈值单调至 −11.2%，记分卡第
+        35 条）、非制造业 ≥55 同构；动量零信号（与 v28 PPI 相反）、
+        深收缩买点半样本翻转（4万亿 episode）降格画像；当前 49.3
+        收缩区安静、荣枯线以下占史上 31% 是常态。
       </p>
     </div>
   );
@@ -2341,7 +2376,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v43 因子检验成果（43 族 · 34 条记分卡规则）
+        研究仪表盘 · v4–v44 因子检验成果（44 族 · 35 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

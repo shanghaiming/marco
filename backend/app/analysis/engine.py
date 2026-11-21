@@ -1139,6 +1139,31 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=(mt_pct > 0.8), severity="warn",
             ))
 
+    # ---- v44 研究规则（检验 44 中国 PMI：荣枯线反向/过热风险侧） ----
+    # PMI 在 A 股是反向指标：强扩张（≥51）= 政策不会再松 + 周期末段 → 12 月 −2.5%；
+    # 阈值单调 ≥51/51.5/52 → −2.5%/−6.9%/−11.2%，半样本 −2.7%/−2.3% 同向。
+    # 动量零信号（ρ=−0.03，与 v28 PPI 相反）；深收缩 <49 买点前半 4万亿 +60.5% vs
+    # 后半 −3.7% 翻转（episode 驱动）——画像级，不进触发。
+    pm_got = cache.get("CN_PMI_MANUFACTURING")
+    np_got = cache.get("CN_PMI_NON_MANUFACTURING")
+    if pm_got and np_got:
+        pm_cur = pm_got[1][-1]
+        pm_dt = _as_date(pm_got[0][-1])
+        np_vals = np_got[1]
+        np_cur = np_vals[-1]
+        rules.append(ScorecardRule(
+            id="cn_pmi_overheat", label="PMI 荣枯线过热（制造业 ≥51 或非制造业 ≥55）",
+            current=f"制造业 {pm_cur:.1f} / 非制造业 {np_cur:.1f}（{pm_dt}）"
+                    f"——{'扩张' if pm_cur >= 50 else '收缩'}区",
+            detail="PMI 反向规则（检验 44，2008+ 226 月）：荣枯线在 A 股是反向温度计——制造业 ≥51"
+                   "（强扩张=刺激退坡+周期后段）→ 上证 12 月中位 −2.5%（n=82），阈值单调：≥51.5 → "
+                   "−6.9%、≥52 → −11.2%；半样本 −2.7%/−2.3% 同向稳健。非制造业 ≥55 同构（−6.2%，"
+                   "半样本 −9.1%/−5.5%）。诚实否定：PMI 动量零信号（3 月动量 ρ=−0.03，与 v28 PPI "
+                   "动量相反）；深收缩 <49 → +21.8% 看似买点但半样本翻转（前半 2008-4万亿 +60.5% vs "
+                   "后半 −3.7%），episode 驱动降格画像。史上 <50 占比 31%——荣枯线以下在中国是常态",
+            triggered=(pm_cur >= 51 or np_cur >= 55), severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)
