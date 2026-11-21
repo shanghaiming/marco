@@ -3176,6 +3176,56 @@ function CNActivationCard() {
     return a !== undefined && b !== undefined && b !== 0 ? (a / b - 1) * 100 : null;
   })();
 
+  // v88 信贷周期族（CONSUMER_CREDIT 月末 + BANK_CREDIT 周频月均 + CREDIT_TO_GDP 季频 → 金融化计）
+  const bkMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const bkMean = (obs: { timestamp: string; value: string | null }[]) => {
+    const sum = new Map<string, number>();
+    const cnt = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      const k = o.timestamp.slice(0, 7);
+      sum.set(k, (sum.get(k) ?? 0) + Number(o.value));
+      cnt.set(k, (cnt.get(k) ?? 0) + 1);
+    });
+    const keys = Array.from(cnt.keys()).sort();
+    const m = new Map<string, number>();
+    keys.forEach((k) => m.set(k, (sum.get(k) as number) / (cnt.get(k) as number)));
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const bkCc = bkMonthLast(useIndicatorSeries("CONSUMER_CREDIT", { limit: 900 }).data?.observations ?? []);
+  const bkBc = bkMean(useIndicatorSeries("BANK_CREDIT", { limit: 900 }).data?.observations ?? []);
+  const bkCg = bkMean(useIndicatorSeries("CREDIT_TO_GDP", { limit: 900 }).data?.observations ?? []);
+  const bkYoyOf = (vals: number[], keys: string[], i: number) => {
+    const pk = String(Number(keys[i].slice(0, 4)) - 1) + keys[i].slice(4);
+    const j = keys.indexOf(pk);
+    return j >= 0 && vals[j] !== 0 ? (vals[i] / vals[j] - 1) * 100 : null;
+  };
+  const bkCcKeys = bkCc.keys.filter((k) => bkCc.keys.indexOf(String(Number(k.slice(0, 4)) - 1) + k.slice(4)) >= 0);
+  const bkCcK = bkCcKeys.length ? bkCcKeys[bkCcKeys.length - 1] : null;
+  const bkCcY = bkCcK ? bkYoyOf(bkCc.vals, bkCc.keys, bkCc.keys.indexOf(bkCcK)) : null;
+  const bkBcY = (() => {
+    if (!bkBc.keys.length) return null;
+    const i = bkBc.keys.length - 1;
+    return bkYoyOf(bkBc.vals, bkBc.keys, i);
+  })();
+  const bkGap = (() => {
+    // 季频腿：取最近 40 个季度观测（约 10 年）滚动均值缺口
+    const q = bkCg.vals;
+    if (q.length < 20) return null;
+    const last = q[q.length - 1];
+    const win = q.slice(-40);
+    return win.length >= 20 ? last - win.reduce((a, b) => a + b, 0) / win.length : null;
+  })();
+  const bkCgLast = bkCg.vals.length ? bkCg.vals[bkCg.vals.length - 1] : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3229,7 +3279,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4470,6 +4520,26 @@ function CNActivationCard() {
           note={`v87 实体活动综合族（CFNAI 1967+ 715 月 0 null = 85 指标加权 everything index + US_ISM_PMI 1970+ 669 月 + INDPRO 1919+ 1294 月世纪腿，零新数据）：衰退计工业标准的全面史检。**主发现一（NBER 捕捉 8/8 零误报）**：CFNAI-MA3 <−0.7 官方衰退线在 8 场 NBER 衰退 ±3 月窗内全部触发、且 1967+ 无一次无衰退支持的触发段——零误报确认器；但它与衰退同爆而非领先（确认器不是警报器），触发时平均已处衰退下半场。**主发现二（实体越差股市越好，完美单调）**：MA3 带 vs 标普 12 月前瞻单调递增——<−0.7 带 **+22.2%/68%**（n=19）→ 趋势下 +13.3%/80% → 趋势中 +13.1%/86% → **趋势上反而最弱 +7.6%/75%**；ISM 更极致：PMI<45 深衰带 **+26.7%/100%**（前半 +22.9%/100% 后半 +38.4%/100% 零例外）→ >55 强带 +6.8% 最差；IP 世纪腿同款（<−5% +23.5%/96% → >+4% +6.1%）——与 v81 消费过热/v84 MV 过热同构的反向家族第 5 员：实体深衰=股市买点（买恐慌轴第 8 员），实体过热=股市平庸。**主发现三（机制链闭合）**：CFNAI vs 失业 6 月Δ ρ−0.59（实体-劳动链 ✓）；PMI vs CFNAI ρ+0.72 快慢一致；ISM 制造 vs 非制造 ρ+0.70~0.78（制造业占 GDP 仅 11% 但信号未失效、结构转移下仍同步）；非制 <45 带 +30.0%/100%（n=9）。**诚实项**：<−0.7 带后半 n=4 基本是 2020 V 型（n=19 样本小且事件聚集）；可评窗 2004+ 仅含 3 场衰退；ISM 已停更 2025-09（交付滞后，卡片 ISM 读数为 14 月前）。**当前画像**：CFNAI ${raCfLast !== null ? (raCfLast >= 0 ? "+" : "") + raCfLast.toFixed(2) : ""} / MA3 ${raCf3 !== null ? (raCf3 >= 0 ? "+" : "") + raCf3.toFixed(2) : ""}（2026-09，官方线 −0.70/−0.20，**趋势正中——实体既不过热也无衰退迹象**）× ISM 制造 ${raPmiLast !== null ? raPmiLast.toFixed(1) : ""}（2025-09 停更前读数，收缩区）× IP YoY ${raIpY !== null ? (raIpY >= 0 ? "+" : "") + raIpY.toFixed(1) + "%" : ""} 正常——三腿与 v80 劳动极强、v86 住房回 2019 一致：**实体面平稳、衰退计安静**；盯 MA3 破 −0.2（趋势下=逼近线）与 −0.7（衰退级=8/8 确认器触发，历史此后 12 月 +22% 是反弹起点而非卖点）。`}
           color={raCf3 !== null && raCf3 < -0.7 ? "#f87171" : raCf3 !== null && raCf3 < -0.2 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="信贷温度计（金融化计）"
+          subtitle="消费信贷 × 银行信贷 × 信贷/GDP 缺口"
+          values={bkCc.vals.slice(-120)}
+          current={bkCcK ? (bkCc.m.get(bkCcK) ?? null) : null}
+          fmt={(v) => (v / 1e3).toFixed(0) + "k"}
+          status={
+            bkCcY === null
+              ? { label: "加载中", tone: "warn" }
+              : bkCcY >= 8
+                ? { label: "信贷热带", tone: "danger" }
+                : bkCcY < 0
+                  ? { label: "去杠杆·买点带", tone: "ok" }
+                  : bkCcY < 3
+                    ? { label: "低增带", tone: "ok" }
+                    : { label: "正常带", tone: "ok" }
+          }
+          note={`v88 信贷周期族（CONSUMER_CREDIT 1943+ 1005 月 0 null 世纪腿 + BANK_CREDIT 1973+ 2811 周 0 null + CREDIT_TO_GDP 季频 BIS 式缺口，零新数据）：金融周期 literature 核心主张的美国单国检验。**主发现一（信贷热=股市顶，反向家族第 6 员）**：消费信贷 YoY >8% 信贷热带标普 12 月 **−9.3%/38%**（n=8，后半 −9.3%/29%）vs 去杠杆 <0% 带 **+16.3%/97%**（前半 +14.2%/95% 后半 +26.1%/100% 两半稳）——信贷过热与 v81 消费过热/v84 MV 过热/v87 实体过热同构：融资端透支=股市顶，信贷收缩=买点（买恐慌轴第 9 员）；银行信贷同款（收缩 +17.3%/95% vs 强扩张 >8% +6.8%/68%）且收缩月 0% 处衰退内（收缩发生在衰退后修复期=确认器反向）。**主发现二（credit gap 衰退领先器在美国降级）**：信贷/GDP 缺口（10 年滚动偏离）去杠杆 <−3pp +16.3%/100% vs 繁荣 >+3pp +9.9%/75%，但衰退前 24 月曾处繁荣带仅 **3/8**——BIS 缺口主张源于跨国危机样本，美国单国仅 2007 一场信贷危机，缺口是画像不是警报器。**主发现三（金融化世纪斜率）**：信贷/GDP 40.6%（1973-83）→ 74.0%（2020 峰）→ 59.8%（当前）；消费信贷 YoY 年代中枢单调下台阶 12.1%（1950s）→ 3.4%（2020s）——消费者加杠杆速度结构性降速；世纪 4 段去杠杆（1944 战时管制谷 −17.9%、1991、2009-11 21 月、2020）。**机制诚实项**：银行信贷 vs 失业 ρ−0.17 弱、vs GS10 ρ+0.07 无（信贷不受利率驱动、也非实体主驱动——与 v86 住房钝化同构）；消费信贷 vs 零售 ρ+0.36 融资腿存在但不主导（v81 储蓄耗尽同框）；热带 n=8 小且前半 n=1。**当前画像**：消费信贷 YoY ${bkCcY !== null ? (bkCcY >= 0 ? "+" : "") + bkCcY.toFixed(1) + "%" : ""}（正常带下沿贴线）× 银行信贷 YoY ${bkBcY !== null ? (bkBcY >= 0 ? "+" : "") + bkBcY.toFixed(1) + "%" : ""} 正常 × 信贷/GDP ${bkCgLast !== null ? bkCgLast.toFixed(1) + "%" : ""}（缺口 ${bkGap !== null ? (bkGap >= 0 ? "+" : "") + bkGap.toFixed(1) + "pp" : ""} 首次深去杠杆区）——**后金融化时代画像：信贷不热**，与 v84 V 囤积解除、v81 储蓄耗尽一致；盯消费信贷 YoY 破 +8%（信贷热带=反向家族警报）与缺口回升破 +3pp（繁荣带）。`}
+          color={bkCcY !== null && bkCcY >= 8 ? "#f87171" : bkCcY !== null && bkCcY < 0 ? "#34d399" : "#fbbf24"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4858,7 +4928,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v87 因子检验成果（87 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v88 因子检验成果（88 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
