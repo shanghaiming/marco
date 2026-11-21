@@ -2003,6 +2003,30 @@ function CNActivationCard() {
         })()
       : null;
   const crr12 = crrArr.length >= 13 ? crrArr[crrArr.length - 1] - crrArr[crrArr.length - 13] : null;
+  // v59：大小盘轮动（CSI300 ÷ 创业板指，双腿月末对齐 → 滚动 60 月分位）
+  const mxrCsiMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_CSI300", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) mxrCsiMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const mxrCxMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_CHINEXT", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) mxrCxMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const mxrMonths = Array.from(mxrCsiMonth.keys())
+    .filter((k) => mxrCxMonth.has(k))
+    .sort();
+  const mxrArr = mxrMonths.map(
+    (k) => (mxrCsiMonth.get(k) as number) / (mxrCxMonth.get(k) as number),
+  );
+  const mxrLast = mxrArr.length ? mxrArr[mxrArr.length - 1] : null;
+  const mxrPct =
+    mxrArr.length >= 61
+      ? (() => {
+          const past = mxrArr.slice(-61, -1);
+          return past.filter((x) => x < (mxrLast as number)).length / past.length;
+        })()
+      : null;
+  const mxr12 = mxrArr.length >= 13 ? mxrArr[mxrArr.length - 1] - mxrArr[mxrArr.length - 13] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2057,7 +2081,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2709,6 +2733,25 @@ function CNActivationCard() {
           note={`v58 中国实际利率（10Y 名义 − CPI 同比，2002+ 298 月，零新数据）：体制是中国故事——中位 +1.48、70% 月份为正（高正 >1 占 63%）= 结构性正利率国（储蓄国 + 管制存款利率 + CPI 长期温和），与美国叙事相反。极端段：2008-02 −4.6（CPI 8.7% 通胀税顶）vs 2009-07 +5.3（危机通缩）。前瞻（诚实否定）：深负 <−1 → 上证 12 月 −14.9%（n=16，2007-08/2011 聚集——CPI 过热=紧缩前夜，与 v44 PMI 反向、v54 成本冲击同逻辑）；分位两端半样本完全翻转（前半 <20% −22.4%/后半 +9.4%）不进记分卡。机制（美国教科书在中国的诚实否定）：vs 沪金 12 月 ρ=−0.27（美国版 2022+ 为 −0.81——沪金由汇率与 v51 溢价驱动，与实际利率半断开）、vs M1 −0.12（存款搬家对实际利率弹性低）、vs 70 城房价 −0.09、vs 上证 +0.03。当前 ${crrLast !== null ? (crrLast >= 0 ? "+" : "") + crrLast.toFixed(2) + "pp" : ""}（60 月 ${crrPct !== null ? Math.round(crrPct * 100) + "%" : ""} 分位，12 月 ${crr12 !== null ? (crr12 >= 0 ? "+" : "") + crr12.toFixed(2) + "pp" : ""}）——10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""}：2023 年曾达 +2.5（类通缩现金为王），2026 收敛至 +0.9 = 再通胀正在稀释现金回报（与 v54 剪刀差 +5.0pp 同源的再通胀画像），但尚未进入通胀税区。`}
           color={crrLast !== null && crrLast < 0 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="大小盘轮动钟（风格切换）"
+          values={mxrArr.slice(-60)}
+          current={mxrLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            mxrPct === null
+              ? { label: "加载中", tone: "warn" }
+              : mxrPct < 0.2
+                ? { label: "小盘极致·风格反转预警", tone: "warn" }
+                : mxrPct < 0.5
+                  ? { label: "小盘/成长占优", tone: "ok" }
+                  : mxrPct < 0.8
+                    ? { label: "大盘/价值占优", tone: "ok" }
+                    : { label: "大盘极致·成长修复预警", tone: "warn" }
+          }
+          note={`v59 大小盘轮动（沪深300 ÷ 创业板指，2010-06+ 198 月）：A股风格钟——比值↑=大盘/价值占优。体制四段完整叙事：2012 峰 3.50 → 2013-15 小盘疯牛 −51%（并购潮+杠杆牛）→ 2016-17 价值回归 +61%（供改+外资）→ 2019-21 核心资产 −30% → 2023-24 +28%（微盘量化）→ 2026 均值 1.40 = 全史最低年度、2026-06 触全史低 1.15。前瞻（相对有效、绝对降格）：极端区相对差单调回归——小盘极致 <20% 分位时未来 12 月大盘跑赢中位 +5.4pp、76% 月份跑赢（半样本 +22.7/+6.9 同向）；大盘极致 >80% 时创业板跑赢 −7.7pp（后半仅 n=6 脆弱）；但绝对收益端半样本翻转（前半 +9.6%/后半 −13.7%）= 极端后是普跌中大盘跌得少、非方向信号，不进记分卡。机制：Δ比值 vs 两融 12 月增速 ρ=−0.56（杠杆追小弹性——风格由保证金杠杆驱动）；vs M1 −0.09 / 量能 −0.12 / 信用利差 +0.15 皆弱（货币量不选边）。当前 ${mxrLast !== null ? mxrLast.toFixed(2) : ""}（60 月 ${mxrPct !== null ? Math.round(mxrPct * 100) + "%" : ""} 分位，12 月 ${mxr12 !== null ? (mxr12 >= 0 ? "+" : "") + mxr12.toFixed(2) : ""}）——近 12 月 CSI300 −12.6% vs 创业板 −27.5%（相对 +14.9pp）= 2026-06 全史低 1.15 后的暴力价值修复段，风格钟从成长极致摆回中上带。`}
+          color={mxrPct !== null && (mxrPct < 0.2 || mxrPct >= 0.8) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2826,6 +2869,11 @@ function CNActivationCard() {
         与美国叙事相反；美国教科书传导全断（vs 沪金仅 −0.27 vs 美
         −0.81）；深负通胀税区 = 紧缩前夜（上证 −14.9%）；当前 +0.95
         = 2023 年 +2.5 现金为王被再通胀稀释中。
+        v59 大小盘轮动：沪深300 ÷ 创业板指风格钟，四段体制完整（小盘疯牛
+        −51%/价值回归 +61%/核心资产 −30%/微盘 +28%）；极端区相对差单调
+        回归（小盘极致 &lt;20% 分位后 76% 月大盘跑赢）但绝对端半样本翻转
+        不进记分卡；风格由两融杠杆驱动（ρ=−0.56）非货币量；2026-06 全史
+        低 1.15 后暴力修复，当前 1.79（61% 分位）。
       </p>
     </div>
   );
@@ -3073,7 +3121,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v58 因子检验成果（58 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v59 因子检验成果（59 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

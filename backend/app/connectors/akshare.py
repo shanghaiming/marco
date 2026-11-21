@@ -863,6 +863,9 @@ _CATALOG = [
                  description="2010-01 起日频（元/吨，新浪主连 M0）：蛋白饲料之王——生猪养殖成本的主成分，大豆 85% 靠进口=贸易与汇率敞口。"),
     IndicatorDef("CN_CORN_CLOSE", "CN_CORN_CLOSE", "玉米主连收盘价", "D", "cny_per_ton", "commodities", "CN",
                  description="2010-01 起日频（元/吨，新浪主连 C0）：能量饲料之王——猪粮比（猪价÷玉米价）的分母，发改委盈亏预警线的官方口径。"),
+    # v59 — 大小盘轮动（创业板指：与沪深300 之比 = 价值/成长相对钟）
+    IndicatorDef("CN_CHINEXT", "CN_CHINEXT", "创业板指数", "D", "index", "equity_index", "CN",
+                 description="2010-06 起日频（新浪）：小盘成长代理——与沪深300 之比 = A 股大小盘风格轮动钟（流动性/风险偏好/制度周期的三重表达）。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -989,6 +992,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_T_FUTURES_OI": ("futures_main_sina", "T0", _futures_oi_adapter("CN_T_FUTURES_OI")),
     "CN_SOYBMEAL_CLOSE": ("futures_main_sina", "M0", _futures_close_adapter("CN_SOYBMEAL_CLOSE")),
     "CN_CORN_CLOSE": ("futures_main_sina", "C0", _futures_close_adapter("CN_CORN_CLOSE")),
+    "CN_CHINEXT": ("cn_index_daily", "sz399006", _index_close_adapter_factory("CN_CHINEXT")),
 }
 
 

@@ -595,6 +595,28 @@ def test_fetch_cn_csi300_and_if(monkeypatch):
     ]
 
 
+def test_fetch_cn_chinext(monkeypatch):
+    """v59：创业板指（新浪指数 date/close，sz399006）大小盘轮动分母腿。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    idx_df = pd.DataFrame(
+        {"date": [date(2010, 6, 1), date(2026, 11, 20), "坏行"],
+         "close": [986.02, 2212.13, None]}
+    )
+    calls = []
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.stock_zh_index_daily",
+        lambda symbol: (calls.append(symbol), idx_df)[1],
+    )
+    obs = c.fetch_series("CN_CHINEXT")
+    assert calls == ["sz399006"]
+    assert [(o.timestamp.year, o.value) for o in obs] == [
+        (2010, Decimal("986.02")),
+        (2026, Decimal("2212.13")),
+    ]
+
+
 def test_fetch_cn_t_futures(monkeypatch):
     """v56：国债期货 T0 双腿——收盘价（日期|收盘价）与持仓量（日期|持仓量）。"""
     from datetime import date
