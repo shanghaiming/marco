@@ -3260,6 +3260,45 @@ function CNActivationCard() {
     return ((aD / aT) / (bD / bT) - 1) * 100;
   })();
 
+  // v90 企业利润族（CORP_PROFITS/GDP 季频 → 资本份额计）
+  const pfQLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const pfCp = pfQLast(useIndicatorSeries("CORP_PROFITS", { limit: 400 }).data?.observations ?? []);
+  const pfG = pfQLast(useIndicatorSeries("GDP", { limit: 400 }).data?.observations ?? []);
+  const pfKeys = pfCp.keys.filter(
+    (k) => pfG.m.has(k) && pfCp.keys.indexOf(String(Number(k.slice(0, 4)) - 1) + k.slice(4)) >= 0);
+  const pfK = pfKeys.length ? pfKeys[pfKeys.length - 1] : null;
+  const pfY = (() => {
+    if (!pfK) return null;
+    const pk = String(Number(pfK.slice(0, 4)) - 1) + pfK.slice(4);
+    const a = pfCp.m.get(pfK), b = pfCp.m.get(pk);
+    return a !== undefined && b !== undefined && b !== 0 ? (a / b - 1) * 100 : null;
+  })();
+  const pfShare = (() => {
+    if (!pfK) return null;
+    const a = pfCp.m.get(pfK), g = pfG.m.get(pfK);
+    return a !== undefined && g !== undefined && g !== 0 ? (a / g) * 100 : null;
+  })();
+  const pfSharePct = (() => {
+    // 80 年全史分位：用全量 keys 计算（利润/份额比历史）
+    if (!pfCp.keys.length) return null;
+    const rows: number[] = [];
+    pfCp.keys.forEach((k) => {
+      const g = pfG.m.get(k);
+      const p = pfCp.m.get(k);
+      if (g !== undefined && p !== undefined && g !== 0) rows.push((p / g) * 100);
+    });
+    if (!rows.length || pfShare === null) return null;
+    return (rows.filter((x) => x <= pfShare).length / rows.length) * 100;
+  })();
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3313,7 +3352,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4594,6 +4633,24 @@ function CNActivationCard() {
           note={`v89 核心通胀族（PCEPILFE 1959+ 813 月 0 null = 美联储 2% 目标官方口径 + PCEPI + DURABLES_PCE，零新数据）：政策 anchor 指标本体首次直检。**主发现一（通胀水平不定价，大诚实否定）**：核心 PCE 带对标普 12 月前瞻几乎零分辨——通缩 <1.5% +13.2%/87% / 目标区 +10.8%/81% / 偏热 +14.8%/88% / 热通胀 ≥3.5% +12.0%/66%，无单调结构；与 v84「通胀由 V 主导不由水平主导」呼应：盯通胀动量别盯通胀水平。**主发现二（剪刀差供给冲击计，本族最强）**：总−核心 >+1pp 供给冲击带标普 12 月 **+0.9%/52%** vs 中性带 +13.8%/88%——13pp 裂口；且冲击次年总 PCE −2.7pp（供给侧冲击自然消退 = transitory 一侧定量证据）；但前半 −9.4%/43%（n=21，油价冲击叠 GFC era 锁定）vs 后半 +6.1%/75%（n=8）半样本翻转，判读级不进引擎；供给侧通缩 <−1pp（能源跌）+12.1%/74% 且次年 +2.0pp（能源跌多在衰退后段=需求弱）。**主发现三（菲利普斯三段死亡 + Fed 不盯通胀第三证）**：核心 PCE vs 失业 ρ 1960-89 **+0.45** → 1990-2019 −0.02 → 2020-26 **−0.62**（现代反转=滞胀形态，与 v76 工资→通胀 era 死亡互证）；核心 PCE ≥2.5% 时 FF 12 月Δ 中位 **−0.09pp** vs <2.5% 时 +0.05pp——美联储对通胀本体无反应，反应函数在工资（v76 +2.05pp）与产能（v70 +1.49pp）；两口径 ρ+0.92（CPI 中位高 0.32pp 庇护所权重）。**耐用品腿（利率敏感第二部门）**：景气带 >+5% +2.9%/59% 最差（前半 +5.0%/100% n=8 vs 后半 −0.4%/48% n=33 翻转判读级）；8/8 衰退内真实耐用品全跌（−4.2%~−21.1%，同步放大器与 v86 住房同构不领先）；vs 房贷利率 ρ−0.21 比住房更钝。**当前画像**：核心 PCE ${pcCoreY !== null ? pcCoreY.toFixed(2) + "%" : ""}（目标上方 1.1pp、2020s 中枢 3.3% 新常态）× 总 PCE ${pcTotY !== null ? pcTotY.toFixed(2) + "%" : ""} × 剪刀差 ${pcSc !== null ? (pcSc >= 0 ? "+" : "") + pcSc.toFixed(2) + "pp" : ""} 温和供给压力（未到 +1pp 冲击带）× 真实耐用品 YoY ${pcDurRY !== null ? (pcDurRY >= 0 ? "+" : "") + pcDurRY.toFixed(1) + "%" : ""} 正常——与 v76 工资降速、v77 市场赌回落一致：通胀粘在 3% 但驱动在退；盯剪刀差破 +1pp（供给冲击带=52% 逆风带）与核心破 3.5%（热通胀·目标远带）。`}
           color={pcSc !== null && pcSc > 1 ? "#f87171" : pcSc !== null && pcSc < -1 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="利润温度计（资本份额计）"
+          subtitle="NIPA 利润 × 利润/GDP 份额 × 80 年分位"
+          values={pfCp.vals.slice(-120)}
+          current={pfShare}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            pfY === null || pfShare === null
+              ? { label: "加载中", tone: "warn" }
+              : pfY >= 15
+                ? { label: "利润热·股市毒带", tone: "warn" }
+                : pfY < -10
+                  ? { label: "利润衰退·买点带", tone: "ok" }
+                  : { label: "正常带", tone: "ok" }
+          }
+          note={`v90 企业利润族（CORP_PROFITS NIPA 真值口径 1946+ 314 季 + GDP，零新数据）：v62 市场隐含盈利的美国真值对照。**主发现一（利润份额 80 年史高活体）**：利润/GDP ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} = **1946 以来最高（${pfSharePct !== null ? Math.round(pfSharePct) + "" : ""}% 分位，1986 谷 3.7% → 2026 峰 13.1% 四十年翻倍）**——年代中枢 5.3%（1980s）→ 10.4%（2010s）→ 11.5%（2020s），与 v76 工资停滞完美镜像（劳动份额下降=资本份额上升）；机制腿：份额 vs GS10 ρ**−0.54**——高利率=资本份额谷（1980s 5.3% × GS10 两位数）、低利率=资本份额峰，「金融压制/低利率把分配从劳动转向资本」的定量骨架。**主发现二（利润热=股市毒，半样本翻转）**：利润 4 季 YoY >+15% 热带标普 12 月前半 +12.0%/98%（n=45）→ 后半 **−9.2%/27%**（n=15）——翻转不进引擎，但与 v62 市场口径「盈利顶 >+20% → 上证 −17.1%」同构：现代利润高增长不再推升股市（分配红利见顶 + 低基数效应）；当前利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""} 正处热带 × 标普 12 月已实现仅 +0.9% = 后半模式活体现场。**主发现三（利润衰退=买点，买恐慌轴第 10 员）**：利润衰退 <−10% 带 +20.4%/100%（前半 100% 后半 100% n=12 零例外，分子崩=底部区）；12 场衰退 10 场衰退内利润崩 −9%~−46%（GFC −46% 最深，例外 1990 +4.3%/2020 −2.0% 现代韧性）；前 6 月利润动量 8/12 为正 = 利润与衰退同爆不领先（与 v87 CFNAI 同款确认器）；利润 β 4.4x 放大（std 15.6pp vs GDP 3.5pp）。**诚实项**：份额带对股市无单调（高份额 +14.0%/76% vs 低份额 +8.4%/83%，前半 +17.9%/100% 后半翻转）——分配失衡不伤害股市（股市就是资本）；当前 +26.6% 含 2025-06 低基数效应；热带 n=15 小。**当前画像**：利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""}（${pfK ?? ""}）热带 × 份额 ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} 80 年史高 × GS10 5.13%——**资本份额极值年代**（税改+低利率+议价权三红利叠加）；盯份额回落（分配再平衡拐点=股市结构逆风）与利润 YoY 破 −10%（衰退买点带）。`}
+          color={pfY !== null && pfY >= 15 ? "#fbbf24" : pfY !== null && pfY < -10 ? "#34d399" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4982,7 +5039,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v89 因子检验成果（89 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v90 因子检验成果（90 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
