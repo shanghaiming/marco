@@ -2833,6 +2833,36 @@ function CNActivationCard() {
   const ieReLast = ieRe.vals.length ? ieRe.vals[ieRe.vals.length - 1] : null;
   const ieTerm = ieLast !== null && ieFwLast !== null ? ieLast - ieFwLast : null;
 
+  // v78 美国流动性三件套（周频→月末 last：升序覆盖即 max-wins；单位 百万→万亿 /1e6）
+  const nlMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value) / 1e6);
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const nlW = nlMonthLast(useIndicatorSeries("WALCL", { limit: 1300 }).data?.observations ?? []);
+  const nlR = nlMonthLast(useIndicatorSeries("RRP", { limit: 1300 }).data?.observations ?? []);
+  const nlT = nlMonthLast(useIndicatorSeries("TGA", { limit: 2200 }).data?.observations ?? []);
+  const nlKeys = nlW.keys.filter((k) => nlR.m.has(k) && nlT.m.has(k));
+  const nlVals = nlKeys.map((k) => (nlW.m.get(k) as number) - (nlT.m.get(k) as number) - (nlR.m.get(k) as number));
+  const nlLastIdx = nlVals.length - 1;
+  const nlLast = nlLastIdx >= 0 ? nlVals[nlLastIdx] : null;
+  const nl12 = nlLastIdx >= 12 ? nlVals[nlLastIdx] - nlVals[nlLastIdx - 12] : null;
+  const nlPctOf = (i: number) => {
+    if (i < 35) return null;
+    const v = nlVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (nlVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const nlPct = nlPctOf(nlLastIdx);
+  const nlWLast = nlW.vals.length ? nlW.vals[nlW.vals.length - 1] : null;
+  const nlRLast = nlR.vals.length ? nlR.vals[nlR.vals.length - 1] : null;
+  const nlTLast = nlT.vals.length ? nlT.vals[nlT.vals.length - 1] : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2887,7 +2917,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3926,6 +3956,26 @@ function CNActivationCard() {
           note={`v77 通胀预期三轴（T5YIE 盈亏平衡 / T5YIFR 5Y5Y 远期 / DFII5 实际利率，日频 2003+ 6232 行→287 月均，零新数据）：会计恒等 名义 = 实际 + 盈亏平衡，本族拆开看市场定价的通胀。**主发现一（通缩带买点，两半稳）**：盈亏平衡 <1.6% → 标普 12 月 **+14.5%/89%**（n=56，两半 +12.1/90% 与 +15.0/89% 同向）vs 恐慌带 >2.6% +6.4%/70%——通胀预期越崩未来越好（买恐慌的预期版，v36/v75 同族），全史通缩 7 段（2008-09 谷 **−1.40%** 唯一负值、2015-16、2020 谷 0.67）；恐慌带两半翻转（+9.7/100% → −5.5/42%，2004-06 石油时代 vs 2021-22）era 锁定不立。**主发现二（近端恐慌 term 风险带）**：term = 盈亏平衡−远期 >+0.5（通胀恐慌集中近端）→ 标普 **−9.3%/38%**（n=8，2021-22 单事件集中，薄样本判读级）；term<−0.5（远端崩 = 危机已定价）反而 +13.4%/90%。**主发现三（锚定三段叙事）**：5Y5Y 在 2.0–2.5% 锚定带占比 2003–09 68% → 2010–19 41%（Taper 时代最脱锚）→ **2020+ 86% 史上最锚定**（FAIT 框架+2022 加息后 credibility 反而最强）。**主发现四（TIPS 系统性低估）**：盈亏平衡 − 未来 12 月 CPI 均值 = **中位 −0.44pp、低估月份 71%**——TIPS 买方长期为通胀保护多付/市场长期不信通胀兑现（流动性+可信度双溢价）。机制：预期是同步器不是领先器（vs CPI 同期 ρ+0.79 → 领先 12 月衰减 +0.39）；名义 5Y 年变动中**实际利率贡献 71% vs 预期仅 29%**（r* 时代名义=实际）；金价 vs 实际 ρ+0.31 正号（v40「2022+ 脱钩」复认）、vs EPU ρ−0.03 正交。当前盈亏平衡 ${ieLast !== null ? ieLast.toFixed(2) + "%" : ""}（expanding ${iePct !== null ? Math.round(iePct * 100) + "% 分位" : ""}）× 远期 ${ieFwLast !== null ? ieFwLast.toFixed(2) + "%" : ""}（锚定带内）× 实际 ${ieReLast !== null ? (ieReLast >= 0 ? "+" : "") + ieReLast.toFixed(2) + "%" : ""} × term ${ieTerm !== null ? (ieTerm >= 0 ? "+" : "") + ieTerm.toFixed(2) + "pp" : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × 核心 PCE 3.1% 而市场只定价 2.2% 上下 = **市场赌通胀回落**，但 −0.44pp 低估惯性前例反而支持实现通胀继续高于定价；金价 12 月 +1.2% 熄火 × 实际利率 2.5% 高位（v40 双轴都顶）——盯 term 升破 +0.5（近端恐慌警报，−9.3%/38% 前例）与盈亏平衡跌回 2.0 目标带（通胀交易退潮确认）。`}
           color={ieLast !== null && ieLast <= 1.6 ? "#34d399" : ieTerm !== null && ieTerm > 0.5 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="流动性温度计（数量面）"
+          subtitle="放水叙事证伪 · RRP 弹药计"
+          values={nlVals.slice(-60)}
+          current={nlLast}
+          fmt={(v) => v.toFixed(2) + "T"}
+          status={
+            nlPct === null
+              ? { label: "加载中", tone: "warn" }
+              : nl12 !== null && nl12 > 0.3
+                ? { label: "放水段·无信号", tone: "ok" }
+                : nl12 !== null && nl12 < -0.3
+                  ? { label: "收水段·无信号", tone: "warn" }
+                  : nlPct > 0.8
+                    ? { label: "缓注·平庸带", tone: "warn" }
+                    : { label: "中带", tone: "ok" }
+          }
+          note={`v78 美国流动性三件套（WALCL 联储总资产 / TGA 财政部账户 / RRP 逆回购，周频 2002-12+ 1249 行→288 月末，零新数据）：净流动性 = WALCL − TGA − RRP，是 2020 时代风险资产的核心数量叙事。**主结论（大诚实否定）：「美联储放水 = 买股票」流行叙事全史证伪**——放水段（Δ12>+0.3T）标普 12 月 +13.8%/80% vs 收水段（Δ12<−0.3T）**+13.4%/93% 无差异**（收水正比例反而更高）；放水两半正比例翻转（94%→57%）；缓注平静带最平庸（+7.8%/72%）；水平分位 era 单调上行失效（2008+ 几乎总在 80%+ 分位，n=210 无信号）。机制三件：净流动性 vs 银行准备金 ρ+0.97 = **会计恒等镜像**（净流动性就是准备金，无新信息）；vs 标普同期 ρ**−0.33** = 放水是危机响应（同期股市在跌的救命钱，因果倒置）；vs 金融条件仅 −0.16（数量面与价格面 v75 弱耦合）。**RRP 是三件套唯一活信号**：RRP 大降（Δ12<−0.5T，货基资金流向风险资产）→ 标普 12 月 **+16.4%/100%**（n=17）vs RRP 大升 >+0.5T 仅 +1.0%/55%（对称两向）；收水段尾后 12 月 +13.0%/+27.9%（2019/2023 两段 = 收水结束即底部，n=2 定性）。当前 WALCL ${nlWLast !== null ? nlWLast.toFixed(2) + "T" : ""}（2022 峰 8.94T，QT −2.2T）− TGA ${nlTLast !== null ? nlTLast.toFixed(2) + "T" : ""} − RRP ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 净流动性 ${nlLast !== null ? nlLast.toFixed(2) + "T" : ""}（expanding ${nlPct !== null ? Math.round(nlPct * 100) + "% 分位" : ""}，12 月 Δ ${nl12 !== null ? (nl12 >= 0 ? "+" : "") + nl12.toFixed(2) + "T" : ""}）——QT 后缓注平庸带 × **RRP 已从 2.64T 峰归零至 ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 信号弹药耗尽**（未来 RRP 大降买点失效）× 准备金 ${"2.98T"}：数量面无信号时代，盯价格面（v75 金融条件）与 RRP 若重启回升（货基回流的逆风信号）。`}
+          color={nl12 !== null && nl12 > 0.3 ? "#94a3b8" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4314,7 +4364,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v77 因子检验成果（77 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v78 因子检验成果（78 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
