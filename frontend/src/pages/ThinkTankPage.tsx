@@ -2723,6 +2723,35 @@ function CNActivationCard() {
   let mcColdRun = 0;
   for (let i = mcLastIdx; i >= 0 && mcVals[i] < 60; i--) mcColdRun++;
 
+  // v75 金融条件指数 ANFCI（周频 1971+ 2915 行；月均口径与 battery 一致）
+  const fcObs = useIndicatorSeries("ANFCI", { limit: 3000 }).data?.observations ?? [];
+  const fcSum = new Map<string, number>();
+  const fcCnt = new Map<string, number>();
+  fcObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    fcSum.set(k, (fcSum.get(k) ?? 0) + Number(o.value));
+    fcCnt.set(k, (fcCnt.get(k) ?? 0) + 1);
+  });
+  const fcKeys = Array.from(fcCnt.keys()).sort();
+  const fcVals = fcKeys.map((k) => (fcSum.get(k) as number) / (fcCnt.get(k) as number));
+  const fcPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = fcVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (fcVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const fcLastIdx = fcVals.length - 1;
+  const fcLast = fcLastIdx >= 0 ? fcVals[fcLastIdx] : null;
+  const fcPct = fcPctOf(fcLastIdx);
+  const fcMom6 = fcLastIdx - 6 >= 0 ? fcVals[fcLastIdx] - fcVals[fcLastIdx - 6] : null;
+  // NFCI 当前值对照（非增长调整版）
+  const nfciObs = useIndicatorSeries("NFCI", { limit: 3000 }).data?.observations ?? [];
+  const nfciLast = nfciObs.length && nfciObs[nfciObs.length - 1].value !== null
+    ? Number(nfciObs[nfciObs.length - 1].value)
+    : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2777,7 +2806,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3750,6 +3779,28 @@ function CNActivationCard() {
           note={`v74 密歇根消费者信心（1952-11 起 888 行，1977 前季频、1978+ 月频，dropna 678 读数，全库最长未用样本，零新数据）：信心 = 家庭部门的预期聚合器，行为金融经典「信心冰点 = 买点」的正面检验。**主定律（信心反向，正向买点带）**：冰点 <60 → 标普 12 月 **+15.4%/正比例 88%**（n=25），半样本 +18.8%/75% 与 +14.4%/94% 两半同向；绝对带全单调：冰点 +15.4% → 低位 +14.0% → 中带 +14.2% → 高位 +9.7% → 极高位 ≥95 仅 +7.5%（两端差 7.9pp，信心是美股少数单调的买侧轴）；无前视 expanding 版极低 <20% +14.0%/79% vs 极高 >80% +6.6%/79%，两半同向（极低前半 +8.0/后半 +17.0）。episode 4 段 3 大兑现：2008-09 段尾后 **+46.6%**、2011 +27.3%、2022 +26.3%，唯 2025-03 段仅 +4.8%（弱）。机制：**vs EPU ρ=−0.59 全场最强交叉 = v69 补偿定律的镜像面**（不确定性高 ⟺ 信心低，双温度计同源）、vs 失业率 −0.31、vs CPI 同比 −0.37（70s 滞胀：CPI>6%×信心<60 全史 15 月集中在 1974/1975/1980/2022）、vs 工业 +0.40。诚实三件：① 动量无分辨（6 月急降 +13.9%/64% vs 急升 +11.4%/85%，水平有效动量无效，v23/v33/v69 同构第四证）；② **信心的实体含金量低**：vs 零售同比 ρ仅 +0.18 且领先 3/6/12 月不增强（+0.13/+0.12/+0.11）——信心的信息含量在不确定性（EPU −0.59）不在消费计划，「问消费者买不买」不如「看不确定性高不高」；③ 极高位对照 episode 段尾选点脆弱（2016-12→2020-02 段尾恰停在疫情崩盘前夜 → +29%，非定律证据）。当前信心 ${mcLast !== null ? mcLast.toFixed(1) : ""}（expanding ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""}，12 月 Δ ${mcMom12 !== null ? (mcMom12 >= 0 ? "+" : "") + mcMom12.toFixed(1) : ""}）——2026-05 谷 44.8 **全史最低**，2025-08 起连续 ${mcColdRun} 月 <60 = **全史最长冰点段** × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} 镜像同框 × CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""}（非滞胀型冰点：通胀不到 70s 双位数）× 标普 12 月 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""}——与 v69 同款弱兑现分歧（双温度计同指未来 12 月上行，本轮至今只 +4.8%）：按定律是 +15%/88% 顺风带，历史唯二弱段（2025）都在关税时代——盯信心回升穿 60（买点带结束）与 EPU 分位回落（镜像确认），而非把信心当消费前瞻（ρ+0.18 传导弱）。`}
           color={mcLast !== null && mcLast < 60 ? "#34d399" : "#94a3b8"}
         />
+        <GaugeCard
+          title="金融条件温度计（联储之眼）"
+          subtitle="105 价综合与买恐慌总开关"
+          values={fcVals.slice(-60)}
+          current={fcLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+          status={
+            fcPct === null
+              ? { label: "加载中", tone: "warn" }
+              : fcPct > 0.8
+                ? { label: "极紧·危机带", tone: "warn" }
+                : fcPct > 0.6
+                  ? { label: "偏紧", tone: "warn" }
+                  : fcPct > 0.4
+                    ? { label: "中性", tone: "ok" }
+                    : fcPct > 0.2
+                      ? { label: "偏松", tone: "ok" }
+                      : { label: "极松·平庸带", tone: "warn" }
+          }
+          note={`v75 金融条件指数 ANFCI（芝加哥联储增长调整版，周频 1971+ 2915 行→671 月，零新数据）：105 个金融价格（利差/曲线/波动率/量）的加权综合，正=紧、负=松——美联储视角的「一切金融价格」，是政策与市场之间的中介目标。**主信号（动量买恐慌总开关，正向买点带）**：条件 6 月急松（Δ<分位 20）→ 标普 12 月 **+14.2%/正比例 96%**（n=53，两半 95%/100% 全同向——全研究最干净的正比例族之一）vs 急紧 +6.8%/58%——金融条件急松 = 联储救市响应 = 跨资产买恐慌（v36 VIX/v39 汇率/v69 EPU）的综合版总开关；缓动量无差（缓松 +13.2% vs 缓紧 +11.6%），信号全在尾部。**水平前瞻 era 锁定（诚实否定）**：绝对带极松 <-0.6 两半翻转（前半 +10.3%/92% → 后半 −0.7%/48%）——QE 时代极松不再等于未来收益，归档；无前视极紧 >80% −9.4%/48% 但 n=21 全是 2008-09 单段（单一事件污染）不立规则。**综合指数的独立增量（定性发现）**：条件极紧月中 76% 质量利差同极紧、41% 曲线倒挂——但 ANFCI 独有极紧（利差曲线皆不显）n=8 月后 12 月标普 **−39.3%**——条件先于单指标喊狼来了 = 综合指数的存在意义（n 薄只做判读）。**实体传导（增长调整的代价）**：条件极紧（n=103）后 12 月失业 **+1.01pp** vs 极松（n=157）−0.45pp；vs 联邦基金 ρ+0.52（政策传导硬）、vs VIX +0.54、vs 质量利差 +0.52、vs 曲线 −0.35。**体制（时代级发现）**：紧缩峰（>1.0）全史 14 段全部在 1971–1987 大通胀/沃尔克时代与 2008-09——**2009 后 18 年零紧缩峰**（Fed put 时代条件被托底），峰谱 1974 5.15 / 1982 4.28 / 2008 3.83。当前 ANFCI ${fcLast !== null ? (fcLast >= 0 ? "+" : "") + fcLast.toFixed(2) : ""}（expanding ${fcPct !== null ? Math.round(fcPct * 100) + "% 分位" : ""}，6 月 Δ ${fcMom6 !== null ? (fcMom6 >= 0 ? "+" : "") + fcMom6.toFixed(2) : ""}）× NFCI ${nfciLast !== null ? (nfciLast >= 0 ? "+" : "") + nfciLast.toFixed(2) : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} × 信心 ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""} 的三重恶化下金融条件仍偏松（38% 分位偏松带）= **政策叙事与实际条件的背离活体**：若 70s 规律（通胀 4%+ → 条件紧到 >1.0）在今天兑现，当前 -0.50 距离紧缩峰还有一个沃尔克级距离——盯 6 月 Δ 转急紧（>+0.14）与分位穿 60%（条件转紧确认），急松重现则是买恐慌开关（96% 前例）。`}
+          color={fcMom6 !== null && fcMom6 < -0.15 ? "#34d399" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4138,7 +4189,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v74 因子检验成果（74 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v75 因子检验成果（75 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
