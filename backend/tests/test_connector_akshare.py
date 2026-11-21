@@ -679,6 +679,28 @@ def test_fetch_cn_chinext(monkeypatch):
     ]
 
 
+def test_fetch_cn_csi500(monkeypatch):
+    """v68：中证500（新浪指数 date/close，sh000905）中盘周期腿。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    idx_df = pd.DataFrame(
+        {"date": [date(2005, 1, 4), date(2026, 11, 20), "坏行"],
+         "close": [986.927, 6006.08, None]}
+    )
+    calls = []
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.stock_zh_index_daily",
+        lambda symbol: (calls.append(symbol), idx_df)[1],
+    )
+    obs = c.fetch_series("CN_CSI500")
+    assert calls == ["sh000905"]
+    assert [(o.timestamp.year, o.value) for o in obs] == [
+        (2005, Decimal("986.927")),
+        (2026, Decimal("6006.08")),
+    ]
+
+
 def test_fetch_cn_t_futures(monkeypatch):
     """v56：国债期货 T0 双腿——收盘价（日期|收盘价）与持仓量（日期|持仓量）。"""
     from datetime import date

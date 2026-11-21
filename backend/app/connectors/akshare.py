@@ -866,6 +866,9 @@ _CATALOG = [
     # v59 — 大小盘轮动（创业板指：与沪深300 之比 = 价值/成长相对钟）
     IndicatorDef("CN_CHINEXT", "CN_CHINEXT", "创业板指数", "D", "index", "equity_index", "CN",
                  description="2010-06 起日频（新浪）：小盘成长代理——与沪深300 之比 = A 股大小盘风格轮动钟（流动性/风险偏好/制度周期的三重表达）。"),
+    # v68 — 中盘腿（中证500：补全大/中/小三档风格谱系，中盘=周期股含量最高档）
+    IndicatorDef("CN_CSI500", "CN_CSI500", "中证500指数", "D", "index", "equity_index", "CN",
+                 description="2005-01 起日频（新浪 sh000905）：中盘周期股代理——剔除沪深300 后市值前 500，与沪深300 之比 = 周期/蓝筹相对钟，补全大/中/小三档风格谱系。"),
     # v60 — 铜博士双圈（价格 + 持仓微观结构，v56 四象限方法移植）
     IndicatorDef("CN_CU_CLOSE", "CN_CU_CLOSE", "沪铜主连收盘价", "D", "cny_per_ton", "commodities", "CN",
                  description="2010-01 起日频（元/吨，新浪主连 CU0）：铜博士——全球需求+中国信贷+金融属性三合一的宏观风向标，配合持仓量做微观结构四象限。"),
@@ -1003,6 +1006,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_SOYBMEAL_CLOSE": ("futures_main_sina", "M0", _futures_close_adapter("CN_SOYBMEAL_CLOSE")),
     "CN_CORN_CLOSE": ("futures_main_sina", "C0", _futures_close_adapter("CN_CORN_CLOSE")),
     "CN_CHINEXT": ("cn_index_daily", "sz399006", _index_close_adapter_factory("CN_CHINEXT")),
+    "CN_CSI500": ("cn_index_daily", "sh000905", _index_close_adapter_factory("CN_CSI500")),
     "CN_CU_CLOSE": ("futures_main_sina", "CU0", _futures_close_adapter("CN_CU_CLOSE")),
     "CN_CU_OI": ("futures_main_sina", "CU0", _futures_oi_adapter("CN_CU_OI")),
     "CN_AG_CLOSE": ("futures_main_sina", "AG0", _futures_close_adapter("CN_AG_CLOSE")),
