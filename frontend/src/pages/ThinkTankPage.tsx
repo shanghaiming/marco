@@ -2162,6 +2162,23 @@ function CNActivationCard() {
   const csr12 =
     csrArr.length >= 13 ? csrArr[csrArr.length - 1] - csrArr[csrArr.length - 13] : null;
 
+  // v65：增速悖论温度计（GDP 同比季频 → 水平 + 4 季动能）
+  const gdpObs = useIndicatorSeries("CN_GDP_YOY", { limit: 400 }).data?.observations ?? [];
+  const gdpMonth = new Map<string, number>();
+  gdpObs.forEach((o) => {
+    if (o.value !== null) gdpMonth.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const gdpKeys = Array.from(gdpMonth.keys()).sort();
+  const gdpArr = gdpKeys.map((k) => gdpMonth.get(k) as number);
+  const gdpLast = gdpArr.length ? gdpArr[gdpArr.length - 1] : null;
+  const gdpPct =
+    gdpArr.length > 12
+      ? gdpArr.slice(0, -1).filter((v) => v < (gdpLast as number)).length / (gdpArr.length - 1)
+      : null;
+  // 4 季（读数）动能：同比的 4 读数变化
+  const gdp4 =
+    gdpArr.length >= 5 ? gdpArr[gdpArr.length - 1] - gdpArr[gdpArr.length - 5] : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2215,7 +2232,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2981,6 +2998,27 @@ function CNActivationCard() {
           note={`v64 消费（社零同比 2008+ 196 月，零新数据）：体制单调下台阶——四万亿消费潮 2008-11 均值 18.2% → 电商降温 13.1% → L 型 9.7% → 消费降级 2022-26 均值 2.9%；2026 均值 0.6% = 全史最低正常年份。水平前瞻是反向的（实体热股市冷，与 v44 PMI 同构）：过热 >12% → 上证 12 月 −4.6%（n=76，半样本 −2.9%/−6.0% 同向）但 >12% 全部集中在 2008-15、后半仅 6 月——体制锁定，不进记分卡；4~8% 温带 +10.0%（n=20）却全在后半，同样锁定——水平带无法跨体制检验（诚实否定，与 v63 同结论）。真正的发现是机制：社零 vs M1 ρ=+0.61（消费是货币/收入现象）、vs 工业增加值 +0.85、vs 服务业 PMI +0.75（实体一致指标核心）；而中国版财富效应双向皆无——vs 房价仅 +0.12 且领先 12 月内衰减到零、vs 股市同期 −0.14（对照美国 v5：房价↔PCE r=+0.49 同步共动；中国的房价涨跌不驱动消费，收入与活钱才驱动）。冰点段（连续 <4%）= 政策倒逼买点：全史 5 段，段后 12 月上证 4/5 为正（2020-03 段 +25.1%、2024-03 段 +9.7%）。当前社零 ${csrLast !== null ? csrLast.toFixed(1) + "%" : ""}（实际 ≈${csrReal !== null ? csrReal.toFixed(1) + "%" : ""}，全史 ${csrPct !== null ? Math.round(csrPct * 100) + "% 分位" : ""}），已连续 ${csrIce} 个月 <4% = 全史最长冰点段（超过 2020 疫情段的 7 个月），12 月动能 ${csr12 !== null ? (csr12 >= 0 ? "+" : "") + csr12.toFixed(1) + "pp" : ""} 仍在恶化——消费冰点倒逼与 v62 盈利双杀带、v63 资本回流三重信号同处 2026 底部叙事带。`}
           color={csrLast !== null && csrLast < 4 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="增速悖论温度计（GDP × 上证）"
+          values={gdpArr.slice(-40)}
+          current={gdpLast}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            gdpLast === null
+              ? { label: "加载中", tone: "warn" }
+              : gdp4 !== null && gdp4 > 1
+                ? { label: "加速带·前瞻转弱", tone: "warn" }
+                : gdpLast > 10
+                  ? { label: "过热带·双位数", tone: "warn" }
+                  : gdpLast > 7
+                    ? { label: "高速带", tone: "ok" }
+                    : gdpLast > 5
+                      ? { label: "中速带·历史甜区", tone: "ok" }
+                      : { label: "低速带·5 时代", tone: "ok" }
+          }
+          note={`v65 增速悖论（GDP 同比 2006+ 83 季，零新数据）：终极问题——增长为什么不等于回报？同期共动仅 ρ=+0.21（GDP 几乎解释不了上证），而 GDP 自身是社零 +0.87 / 工业增加值 +0.78 / 用电 +0.69 / M2 +0.67 的和——**地产与股市都不在 GDP 的同步轨道上**（vs 一线房价仅 +0.06、vs 股市 +0.21，与 v64 财富效应双向皆无互证）。前瞻是反向的（中国大反向第三证，与 v44 PMI、v62 盈利顶同族）：过热 >10% → 上证 4 季 −5.5%（n=19）、中速 5~7% → +5.6%、低速 <5% → +4.8%（正比例 69%）——但水平带跨体制锁定（>10% 前半 +1.2 后半 −5.5 翻转，与 v64 同病），不进记分卡；动能口径更干净：GDP 4 季动能改善 >+1pp → 上证 4 季 −7.3%（正比例 27%，半样本 −16.4%/−5.5% 同向但 n=8/7 太薄）——加速带全在刺激后峰（2010 四万亿、2020-21 疫情修复），不是通胀-紧缩通道（加速后 CPI 仅 +0.4pp、利率仍降息）。换挡 episode：破 10%/7%/6% 后 4 季上证 +80%/+31%/+25%（n=3 危机 V 反弹，画像级）。体制速写：双位数 11.1% → 破 10 保 7.5 → 保 6 → 5 时代 5.1%。当前 GDP ${gdpLast !== null ? gdpLast.toFixed(1) + "%" : ""}（全史 ${gdpPct !== null ? Math.round(gdpPct * 100) + "% 分位" : ""}，2026 路径 5.0→4.7→4.6 温和放缓），动能 ${gdp4 !== null ? (gdp4 >= 0 ? "+" : "") + gdp4.toFixed(1) + "pp" : ""} 未到加速带；同期上证 4 季回报 −11% = 悖论活体现场（5% 增长 + 负回报）。`}
+          color={gdp4 !== null && gdp4 > 1 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3369,7 +3407,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v64 因子检验成果（64 族 · 38 条记分卡规则）
+        研究仪表盘 · v4–v65 因子检验成果（65 族 · 38 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
