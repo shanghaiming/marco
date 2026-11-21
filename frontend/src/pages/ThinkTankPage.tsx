@@ -2893,6 +2893,44 @@ function CNActivationCard() {
     ? (jpUs.m.get(jpSpKeys[jpSpKeys.length - 1]) as number) - (jpJp.m.get(jpSpKeys[jpSpKeys.length - 1]) as number)
     : null;
 
+  // v80 劳动市场全景（LFPR/UNRATE 月频 last；ICSA 周频月均存绝对人数 → /1000 千人）
+  const lbMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const lbL = lbMonthLast(useIndicatorSeries("LFPR", { limit: 1000 }).data?.observations ?? []);
+  const lbU = lbMonthLast(useIndicatorSeries("UNRATE", { limit: 1000 }).data?.observations ?? []);
+  const lbIM = ieMonthlyMean(useIndicatorSeries("ICSA", { limit: 3300 }).data?.observations ?? []);
+  const lbIcsa = lbIM.vals.map((v) => v / 1000);
+  // 萨姆 = 失业率 3 月均值 − 12 月低点（全史）
+  const lbSahmOf = (i: number) => {
+    if (i < 14) return null;
+    let s3 = 0;
+    for (let j = i - 2; j <= i; j++) s3 += lbU.vals[j];
+    let lo = Infinity;
+    for (let j = i - 11; j <= i; j++) lo = Math.min(lo, lbU.vals[j]);
+    return s3 / 3 - lo;
+  };
+  const lbUIdx = lbU.vals.length - 1;
+  const lbSahm = lbSahmOf(lbUIdx);
+  const lbLfpr = lbL.vals.length ? lbL.vals[lbL.vals.length - 1] : null;
+  const lbLfpr12 = lbL.vals.length >= 13 ? lbL.vals[lbL.vals.length - 1] - lbL.vals[lbL.vals.length - 13] : null;
+  const lbIcsaLast = lbIcsa.length ? lbIcsa[lbIcsa.length - 1] : null;
+  const lbIcsaPctOf = (i: number) => {
+    if (i < 119) return null;
+    const v = lbIcsa[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (lbIcsa[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const lbIcsaPct = lbIcsaPctOf(lbIcsa.length - 1);
+  const lbUnrate = lbUIdx >= 0 ? lbU.vals[lbUIdx] : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2947,7 +2985,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4026,6 +4064,26 @@ function CNActivationCard() {
           note={`v79 日元（DEXJPUS 日频 1971+ 14575 行→671 月末 + JP_10Y 组美日 10Y 利差，零新数据）：全球最大套息货币 × 传统避险标签的双核检验。**主发现一（急升日元 = 平仓买点，两半同向）**：3 月急升 <−7%（套息平仓恐慌）→ 标普 12 月 **+16.1%/89%**（n=18，前半 +12.1%/80%、后半 +17.5%/100%）——买恐慌家族第 5 个成员（v36 VIX/v39 FX/v69 EPU/v77 通缩带），V 形两端强中间弱（漂移 ±3 仅 +11.2%）；⚠ 2008-01/03 两段是恐慌中继（后 12 月 −40%），10/12 段为底，2024-08 套息大平仓后 12 月 +16.1% 是最近正例。**主发现二（carry 甜点带非线性）**：美日利差 1.5–3pp 时 carry 实得中位 **+5.01%**（日元反而升值 −2.9%/63% 双赚）vs 利差 >3pp 仅 +0.80%（+2.5% 贬但幅度远小于利差）vs <1.5pp −3.23%——利差越宽 carry 越瘦（贬值已定价），UIP 非线性；两半 >3pp 方向一致（+3.9/57% → +1.1/64%）。**主发现三（era 断点）**：日元极强 <20% 分位 2013 前 −2.2%/45% 延续强 vs **2013+ +10.9%/100% 贬**（安倍体制把极强锁成回归贬，体制内均值回归 n=30 但一次性浪潮，叙事级）。**诚实否定（避险标签月频证伪）**：日元 3 月动量 vs VIX 同期 ρ−0.12/领先 −0.03（不是恐慌计）、vs 金价 **ρ−0.38 反号**（避险双簧否定，金涨日元贬）、vs 标普同期 +0.09 同号（避险镜像否定）——「避险货币」只在事件采样成立，月频上日元与风险资产同向漂移；利差 vs FEDFUNDS ρ+0.60（carry 全由联储侧驱动，BOJ 1998 后钉零）。当前 ${jpLast !== null ? jpLast.toFixed(1) : ""}（expanding ${jpPct !== null ? Math.round(jpPct * 100) + "% 分位" : ""}，3 月 ${jp3 !== null ? (jp3 >= 0 ? "+" : "") + jp3.toFixed(1) + "%" : ""}）× 利差 ${jpSpread !== null ? (jpSpread >= 0 ? "+" : "") + jpSpread.toFixed(2) + "pp" : ""} **甜点带内**（历史 carry 实得 +5.01%）——套息仍在营业、无平仓警报（|3 月|<7%）：盯 3 月急升破 −7%（平仓买点触发器，2024-08 前例）与利差走阔破 3pp（carry 转瘦、贬值定价加深）。`}
           color={jp3 !== null && jp3 < -7 ? "#34d399" : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3 ? "#60a5fa" : "#94a3b8"}
         />
+        <GaugeCard
+          title="劳动市场温度计（萨姆衰退计）"
+          subtitle="衰退触发器 11/12 · 初请最快信号"
+          values={lbU.vals.slice(-60)}
+          current={lbSahm}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+          status={
+            lbSahm === null
+              ? { label: "加载中", tone: "warn" }
+              : lbSahm >= 0.5
+                ? { label: "萨姆触发·衰退确认", tone: "danger" }
+                : lbSahm >= 0.25
+                  ? { label: "预警带 0.25–0.50", tone: "warn" }
+                  : lbIcsaPct !== null && lbIcsaPct > 0.9
+                    ? { label: "初请恐慌·买点带", tone: "ok" }
+                    : { label: "安静带", tone: "ok" }
+          }
+          note={`v80 劳动市场全景（LFPR 参与率 1948+ 946 月 + UNRATE + ICSA 初请周频 1967+ 3124 行，零新数据）：v19 失业率主族的两个盲区拆解。**萨姆法则（诚实定案：衰退时点器，不是股市方向器）**——Sahm = 失业率 3 月均值 − 12 月低点 ≥0.50 触发：全史 14 时点捕捉 NBER 衰退 **11/12**（4 月内，仅 1959/2003 两假信号）**但股市 episode 完全抵消**：2008-01 触发后 12 月 **−40.1%** vs 2020-04 触发后 **+43.6%**（恐慌中继 vs 恐慌底），两半正比例 67%→100% 翻转——按引擎规则门槛（episode 一致性）否决，降级判读级：触发 = 衰退确认（宏观意义），不等于股市方向。**参与率崩 = 买恐慌第 6 成员（两半稳，98%）**：LFPR 12 月降 >0.5pp → 标普 12 月 **+14.6%/98%**（n=42，前半 +11.7%/97%、后半 +28.6%/100%）——工人被推出劳动力 = 联储宽松启动；带间 V 形：崩 98% > 升 72% > 平稳 77%。**初请 = 最快买恐慌信号（两半 95%/93%）**：ICSA >90% 分位 → 标普 **+21.6%/94%**（n=33）vs <20% 仅 +13.0%；2020 年初请首触比萨姆**领先 1 月**（周频 vs 月频）。隐性失业：失业率降 >0.3pp 的月份 21% 时间参与率同降（假改善嫌疑 n=72/348）；广义失业（加灰心工人）当前 6.3% vs 官方 4.1%（隐性 2.2pp）但前瞻力不优于官方（>8% 时 +14.0%/84% vs +14.2%/94%）——诚实否定；LFPR vs UNRATE 同期 ρ+0.27（水平同向漂移：老龄化结构主导，周期性只在变动层 −0.18）。当前 LFPR ${lbLfpr !== null ? lbLfpr.toFixed(1) + "%" : ""}（12 月 ${lbLfpr12 !== null ? (lbLfpr12 >= 0 ? "+" : "") + lbLfpr12.toFixed(1) + "pp" : ""}，疫情缺口 1.4pp 结构性退休）× 失业 ${lbUnrate !== null ? lbUnrate.toFixed(1) + "%" : ""} × **Sahm ${lbSahm !== null ? (lbSahm >= 0 ? "+" : "") + lbSahm.toFixed(2) + "pp" : ""}（离触发线 0.47pp 深度安静）** × 初请 ${lbIcsaLast !== null ? lbIcsaLast.toFixed(0) + "k" : ""}（${lbIcsaPct !== null ? Math.round(lbIcsaPct * 100) + "% 分位" : ""}，54 年人均最低区 = 劳动市场极强）——实体强 × 情绪冷（v74 信心冰点）的 2026 分裂画像：衰退触发器弹药充足，盯 Sahm 爬上 0.25 预警带与初请分位回升穿 80%（历史上最快警报）。`}
+          color={lbSahm !== null && lbSahm >= 0.5 ? "#f87171" : lbSahm !== null && lbSahm >= 0.25 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4414,7 +4472,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v79 因子检验成果（79 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v80 因子检验成果（80 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
