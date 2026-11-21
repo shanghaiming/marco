@@ -628,6 +628,35 @@ def test_fetch_cn_t_futures(monkeypatch):
     ]
 
 
+def test_fetch_cn_feed_legs(monkeypatch):
+    """v57：饲料双腿——豆粕 M0 与玉米 C0（futures_main_sina 同通道按 symbol 取数）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    df = pd.DataFrame(
+        {"日期": [date(2010, 1, 4), date(2026, 11, 20), "坏行"],
+         "收盘价": [2800.0, 3071.0, 0]}
+    )
+    calls = []
+
+    def fake_futures(symbol, start_date, end_date):
+        calls.append(symbol)
+        return df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.futures_main_sina", fake_futures)
+    obs_m = c.fetch_series("CN_SOYBMEAL_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    obs_c = c.fetch_series("CN_CORN_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    assert calls == ["M0", "C0"]
+    assert [(o.timestamp.year, o.value) for o in obs_m] == [
+        (2010, Decimal("2800")),
+        (2026, Decimal("3071")),
+    ]
+    assert [(o.timestamp.year, o.value) for o in obs_c] == [
+        (2010, Decimal("2800")),
+        (2026, Decimal("3071")),
+    ]
+
+
 def test_fetch_cn_credit_spread(monkeypatch):
     """v48：信用利差 = AAA 中票 3Y − 国债 3Y（中债曲线同表双曲线，lru_cache 跨年块单次抓取）。"""
     from datetime import date

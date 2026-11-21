@@ -1943,6 +1943,48 @@ function CNActivationCard() {
   const oiArr = oiKeys.map((k) => tfOiMonthAgg.get(k) as number);
   const oi12 = oiArr.length >= 13 ? oiArr[oiArr.length - 1] / oiArr[oiArr.length - 13] - 1 : null;
   const cn10L = cn10.length ? cn10[cn10.length - 1] : null;
+  // v57：猪粮比（养殖利润 = 猪价 ÷ 玉米价；发改委官方口径）+ 豆粕/玉米比价（蛋白 vs 能量）
+  const cornMonthAgg = new Map<string, number>();
+  const mealMonthAgg = new Map<string, number>();
+  useIndicatorSeries("CN_CORN_CLOSE", { limit: 5000 }).data?.observations?.forEach((o) => {
+    if (o.value !== null) cornMonthAgg.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  useIndicatorSeries("CN_SOYBMEAL_CLOSE", { limit: 5000 }).data?.observations?.forEach((o) => {
+    if (o.value !== null) mealMonthAgg.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const pgKeys = hogKeys.filter((k) => cornMonthAgg.has(k));
+  const pgArr = pgKeys.map((k) => {
+    const a = hogMonthAgg.get(k) as number[];
+    const h = a.reduce((s, x) => s + x, 0) / a.length;
+    return h / ((cornMonthAgg.get(k) as number) / 1000);
+  });
+  const pgLast = pgArr.length ? pgArr[pgArr.length - 1] : null;
+  const pgPct =
+    pgArr.length >= 61
+      ? (() => {
+          const past = pgArr.slice(-61, -1);
+          return past.filter((x) => x < (pgLast as number)).length / past.length;
+        })()
+      : null;
+  const pgMin = pgArr.length ? Math.min(...pgArr) : null;
+  const mealKeys = Array.from(mealMonthAgg.keys()).sort();
+  const mealCornRatio = (() => {
+    const arr: number[] = [];
+    mealKeys.forEach((k) => {
+      const c = cornMonthAgg.get(k);
+      const m = mealMonthAgg.get(k);
+      if (c && m) arr.push(m / c);
+    });
+    return arr;
+  })();
+  const mcrLast = mealCornRatio.length ? mealCornRatio[mealCornRatio.length - 1] : null;
+  const mcrPct =
+    mealCornRatio.length >= 61
+      ? (() => {
+          const past = mealCornRatio.slice(-61, -1);
+          return past.filter((x) => x < (mcrLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1997,7 +2039,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2611,6 +2653,25 @@ function CNActivationCard() {
           note={`v56 国债期货 T0（2017-01 起日频，新浪主连）：55 族债市维度只有现券收益率，期货补上价格动量（久期需求）× 持仓量（配置盘仓位）的微观结构。镜像验证：T 月涨幅 vs 10Y 月变化 ρ=−0.88。前瞻（诚实降格）：债牛（12 月 >+2%）后上证 12 月 +12.6%（n=48，半样本 +12.7%/+11.4% 一致）、债熊 −9.8%（n=7 太薄）——同期跷跷板 ρ=−0.34 而前瞻正号 = 债先涨的宽松 6-12 个月后才传导到股；但 2025-09/10 新鲜反例（债牛而上证 12 月 −5.0%）且可评窗口 2018+ 全在结构性债牛内，降格画像不进记分卡。持仓四象限才是真信号：减仓上行（逼空式新高）n=20 上证 12 月 +17.5% 且 20/20 月全正（但 19/20 集中在 2023-11→2025-07 同一宽松段）vs 增仓上行（资产荒配置盘追债）仅 +0.6%——债券涨的原因比涨本身重要。当前 T ${tfLast !== null ? tfLast.toFixed(2) : ""}（${tfPct !== null ? Math.round(tfPct * 100) + "%" : ""} 分位，全史新高）× 12 月 ${tf12 !== null ? (tf12 >= 0 ? "+" : "") + (tf12 * 100).toFixed(1) + "%" : ""} × 持仓 12 月 ${oi12 !== null ? (oi12 >= 0 ? "+" : "") + (oi12 * 100).toFixed(1) + "%" : ""}（0% 分位大撤离）= 贴着减仓逼空边界（12 月动量恰在 +2% 门槛上，未满门槛故状态判中带）：空头回补驱动的新高而非新增配置，历史上该象限上证 12 月 +17.5%；现券 10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""}，与 v31 中美利差、v33 银行间流动性、v41 股债相关同源互证。`}
           color={tf12 !== null && (tf12 < -0.02 || (tf12 > 0.02 && oi12 !== null && oi12 >= 0)) ? "#fbbf24" : tf12 !== null && tf12 > 0.02 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="猪粮比温度计（养殖利润）"
+          values={pgArr.slice(-60)}
+          current={pgLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            pgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : pgLast < 5
+                ? { label: "红色亏损·去化时钟上弦", tone: "ok" }
+                : pgLast < 6
+                  ? { label: "黄色预警", tone: "warn" }
+                  : pgLast > 8
+                    ? { label: "盈利丰厚·均值回归引力", tone: "warn" }
+                    : { label: "正常带", tone: "ok" }
+          }
+          note={`v57 猪粮比（猪价 ÷ 玉米价，发改委官方口径，2015+ 143 月）：v53 立了猪周期但缺成本分母——亏损深度才决定能繁去化速度。体制：中位 7.20，年代逐级下移 2016:12.1 → 2020:15.4（非瘟超级利润）→ 2023:5.7 → 2026:4.5（史上最差年）；分布红色 <5 占 10%、丰厚 >8 占 44%（利润市是常态、亏损是脉冲）。去化兑现时钟（单调梯度）：红色 <5 → 猪价 12 月后 +34.2%（5/6，半样本 +53.0%/+24.8%）、黄色 5-6 +11.6%（16/24）、正常 6-8 +0.4%、丰厚 >8 → −20.8%（n=63 亏损大头）——每轮深亏（2015/2021/2022/2023 四段）之后都兑现大反弹，生物学时滞约 10-12 月。但 CPI 传导为零（红色段 12 月后 CPI +1.6% vs 其余 +1.5%）——与 v53 后半传导减弱互证，降格画像不进记分卡。机制：猪粮比 vs 猪价 ρ=+0.83（分子主导）vs 玉米 −0.50（分母次之）；豆粕 vs 猪价 ρ=−0.18（供给推远强于成本推）。当前 ${pgLast !== null ? pgLast.toFixed(2) : ""}${pgMin !== null && pgLast !== null && pgLast <= pgMin + 0.05 ? "（全史最低）" : ""}（60 月 ${pgPct !== null ? Math.round(pgPct * 100) + "%" : ""} 分位）——2025-10 起连续 13 月深亏 = 2015+ 史上最长最深亏损段（均值 4.62 vs 前四段 4.8~5.3），= v53 能繁去化燃料判断的利润端定量确认：2027 反转期权的上弦状态；豆粕/玉米 ${mcrLast !== null ? mcrLast.toFixed(2) : ""}（${mcrPct !== null ? Math.round(mcrPct * 100) + "%" : ""} 分位）蛋白偏贵进一步压利润。`}
+          color={pgLast !== null && (pgLast < 6 || pgLast > 8) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2720,6 +2781,10 @@ function CNActivationCard() {
         +12.6% 半样本一致但 2025-09/10 新鲜反例降格；持仓四象限：减仓
         逼空 +17.5%（20/20 月全正）vs 增仓资产荒 +0.6%——债券涨的原因
         比涨本身重要；当前 T 全史新高 × 持仓 0% 分位大撤离 = 减仓逼空边界。
+        v57 猪粮比：养殖利润链（猪价 ÷ 玉米价）；去化兑现时钟单调
+        （红 &lt;5 → 12 月 +34.2% / 丰厚 &gt;8 → −20.8% n=63）但 CPI 传导
+        为零降格画像；当前 3.97 全史最低、连续 13 月深亏 = 史上最长
+        亏损段，2027 反转期权的利润端定量确认。
       </p>
     </div>
   );
@@ -2967,7 +3032,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v56 因子检验成果（56 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v57 因子检验成果（57 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

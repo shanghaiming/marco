@@ -858,6 +858,11 @@ _CATALOG = [
                  description="2017-01 起日频（新浪主连 T0）：债市价格温度计——与现券 10Y 收益率互为镜像，动量即债牛/债熊体制。"),
     IndicatorDef("CN_T_FUTURES_OI", "CN_T_FUTURES_OI", "10年期国债期货主连持仓量", "D", "contracts", "rates", "CN",
                  description="2017-01 起日频（手）：T 持仓=配置/对冲盘真实仓位——增仓上行的债牛才配仓、减仓上行是空头回补。"),
+    # v57 — 饲料成本腿（豆粕/玉米主连：养殖利润链 = 猪价 ÷ 饲料价）
+    IndicatorDef("CN_SOYBMEAL_CLOSE", "CN_SOYBMEAL_CLOSE", "豆粕主连收盘价", "D", "cny_per_ton", "commodities", "CN",
+                 description="2010-01 起日频（元/吨，新浪主连 M0）：蛋白饲料之王——生猪养殖成本的主成分，大豆 85% 靠进口=贸易与汇率敞口。"),
+    IndicatorDef("CN_CORN_CLOSE", "CN_CORN_CLOSE", "玉米主连收盘价", "D", "cny_per_ton", "commodities", "CN",
+                 description="2010-01 起日频（元/吨，新浪主连 C0）：能量饲料之王——猪粮比（猪价÷玉米价）的分母，发改委盈亏预警线的官方口径。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -982,6 +987,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_ELECTRICITY_SEC2_YOY": ("electricity", None, _electricity_yoy_adapter_factory("CN_ELECTRICITY_SEC2_YOY", "第二产业用电量同比")),
     "CN_T_FUTURES_CLOSE": ("futures_main_sina", "T0", _futures_close_adapter("CN_T_FUTURES_CLOSE")),
     "CN_T_FUTURES_OI": ("futures_main_sina", "T0", _futures_oi_adapter("CN_T_FUTURES_OI")),
+    "CN_SOYBMEAL_CLOSE": ("futures_main_sina", "M0", _futures_close_adapter("CN_SOYBMEAL_CLOSE")),
+    "CN_CORN_CLOSE": ("futures_main_sina", "C0", _futures_close_adapter("CN_CORN_CLOSE")),
 }
 
 
