@@ -2509,6 +2509,68 @@ function CNActivationCard() {
   const spxVals = spxKeys.map((k) => spxM.get(k) as number);
   const spx12 = spxVals.length >= 13 ? spxVals[spxVals.length - 1] / spxVals[spxVals.length - 13] - 1 : null;
 
+  // v70：产能利用率——通胀之源已死版 + 美联储反应计（月频 expanding 分位，判读用）
+  const cuObs = useIndicatorSeries("CAP_UTIL", { limit: 800 }).data?.observations ?? [];
+  const cuM = new Map<string, number>();
+  const cuTm = new Map<string, string>();
+  cuObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!cuTm.has(k) || o.timestamp > (cuTm.get(k) as string)) {
+      cuTm.set(k, o.timestamp);
+      cuM.set(k, Number(o.value));
+    }
+  });
+  const cuKeys = Array.from(cuM.keys()).sort();
+  const cuVals = cuKeys.map((k) => cuM.get(k) as number);
+  const cuPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = cuVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (cuVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const cuLastIdx = cuVals.length - 1;
+  const cuLast = cuLastIdx >= 0 ? cuVals[cuLastIdx] : null;
+  const cuPct = cuPctOf(cuLastIdx);
+  const cu12 = cuVals.length >= 13 ? cuVals[cuLastIdx] - cuVals[cuLastIdx - 12] : null;
+  // CPI 同比（水平 → 12 月变化）与政策利率现值
+  const cuCpiObs = useIndicatorSeries("CPIAUCSL", { limit: 1000 }).data?.observations ?? [];
+  const cuCpiM = new Map<string, number>();
+  const cuCpiTm = new Map<string, string>();
+  cuCpiObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!cuCpiTm.has(k) || o.timestamp > (cuCpiTm.get(k) as string)) {
+      cuCpiTm.set(k, o.timestamp);
+      cuCpiM.set(k, Number(o.value));
+    }
+  });
+  const cuCpiKeys = Array.from(cuCpiM.keys()).sort();
+  // CPI 同比：取最近一个「本月与去年同月都有值」的月（2025-10 有单行 NULL，跳过）
+  let cpiYoY: number | null = null;
+  for (let i = cuCpiKeys.length - 1; i >= 12; i--) {
+    const k = cuCpiKeys[i];
+    const prevK = `${Number(k.slice(0, 4)) - 1}${k.slice(4)}`;
+    const pv = cuCpiM.get(prevK);
+    if (pv !== undefined) {
+      cpiYoY = ((cuCpiM.get(k) as number) / pv - 1) * 100;
+      break;
+    }
+  }
+  const ffObs = useIndicatorSeries("FEDFUNDS", { limit: 60 }).data?.observations ?? [];
+  let ffLast: number | null = null;
+  {
+    let ffT = "";
+    ffObs.forEach((o) => {
+      if (o.value === null) return;
+      if (o.timestamp > ffT) {
+        ffT = o.timestamp;
+        ffLast = Number(o.value);
+      }
+    });
+  }
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2562,7 +2624,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3427,6 +3489,26 @@ function CNActivationCard() {
           note={`v69 EPU 政策不确定性（Baker-Bloom-Davis 日频 1985+ 15298 行，零新数据，从未做主族）：2025 年均 384 = **全史最高年**（超 2020 疫情 303），2025-04 峰 561 超 2020-04 的 555——关税时代把它从背景噪声变成主叙事。核心定律（买恐慌 v36 的政策版，全研究最干净的单调买侧信号）：EPU expanding 分位四档单调 → 标普 12 月——**极高 >80% → +18.9%（正比例 91%，无前视口径）** vs 极低 <20% → +5.3%/68%；两半样本同向（前半 +17.0/89%、后半 +19.3/93%）；episode 6 段 5 段兑现（2008-09 段尾后 +46.6%、2011 +27.3%、2020 +21.6%、2013 +19.0%）。与 v23/v33 第三次互证「水平有效动量无效」：急升/急降 12 月都是 +17% 无方向差。机制：EPU vs 产能利用率 ρ=−0.55（高不确定性=产能闲置）、高分位期金价 12 月 +24.8% vs 其余 +3.7%（**金价 2025-26 牛市的第二驱动**，与 v40 实际利率并行）、vs VIX ρ 仅 +0.31（政策不确定性与市场波动是两个轴）。诚实项：当前 2024-11→2025-11 段（史上最长 n=13）段尾后 12 月仅 **+4.8%** vs 历史 +19% = 唯一弱兑现段（1/6）；估值底座救不了解释（Buffett 分位 100% 下历史照样 +18.9%/94%，条件不改变定律）——高 EPU × 高估值 × 无崩盘底的组合是未走完的新形态。当前 EPU ${epuLast !== null ? epuLast.toFixed(0) : ""}（${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""}，2026 年均 ${epuY26 !== null ? epuY26.toFixed(0) : ""}）、VIX ${vixLast !== null ? vixLast.toFixed(1) : ""}（${vixPct !== null ? Math.round(vixPct) + "% 分位" : ""}）——EPU 与 VIX 双高而标普 12 月动量 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""} 未崩 = 分歧活体：按定律是顺风（+19%/91%），按 2025 段前例只兑现 +4.8%——盯段位与产能利用率（ρ −0.55）而非恐慌本身。`}
           color={epuPct !== null && epuPct <= 0.4 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="产能利用率温度计（美联储反应计）"
+          subtitle="通胀之源已死版"
+          values={cuVals.slice(-60)}
+          current={cuLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            cuPct === null
+              ? { label: "加载中", tone: "warn" }
+              : cuPct > 0.8
+                ? { label: "热运转·加息计活", tone: "warn" }
+                : cuPct > 0.6
+                  ? { label: "偏热·政策观望", tone: "warn" }
+                  : cuPct > 0.4
+                    ? { label: "中带·通胀中性", tone: "ok" }
+                    : { label: "闲置·反向甜区", tone: "ok" }
+          }
+          note={`v70 产能利用率（制造业，月频 1967+ 718 行，零新数据）：供给侧的硬温度计——年代中枢 83.6→76.7 结构性下移（制造业空心化），当前读数要跟 expanding 分位比不是绝对值。**旧框架「热运转→通胀」已死（诚实否定）**：CAP 领先 CPI 6 月 ρ=+0.46 领先结构仍真，但水平传导 1996 后翻转——前半（1967–96）热运转 >82 此后 12 月 CPI +0.9pp 经典兑现，后半 −0.1pp 归零；更反直觉的是**后半闲置 <75 此后 CPI +1.3pp（2020 供应链教训：闲置≠通缩）**——美联储教科书框架在全球化+供给冲击时代失效。股市前瞻（2004+ n=263）单调反向：闲置 <40% 分位 → 标普 12 月 **+15.4%/正比例 95%**（两半 92%/98% 全同向，全研究最强正比例带）vs 热运转 >80% → +5.8%/64%（但两半翻转 −0.9/+6.1 不入信号，只留闲置买侧）。**美联储反应函数（最硬的发现）**：产能高分位后 12 月利率 +1.49pp vs 其余 −0.05pp——美联储对产能加息、对通胀本身反而降息（CPI 高分位后 12 月 −0.56pp，通胀顶=政策顶）；机制：vs EPU ρ=−0.49、vs 工业动量 +0.59（真实体同步器）、vs 失业仅 −0.32。**EPU×产能象限（v69 之谜的钥匙）**：高 EPU×产能闲置 = 全象限最优前瞻 +20.9%/94%（n=47 两半 91%/100%、2018+ 段 +23.3%/100%）；低 EPU×产能高（平静繁荣）最差 +4.8%/67%——v69 当前段弱兑现（+4.8%）的补偿条件在产能腿不在估值腿。当前 ${cuLast !== null ? cuLast.toFixed(1) : ""}（expanding ${cuPct !== null ? Math.round(cuPct * 100) + "% 分位" : ""}，12 月 ${cu12 !== null ? (cu12 >= 0 ? "+" : "") + cu12.toFixed(1) + "pp" : ""}）× CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × FEDFUNDS ${ffLast !== null ? ffLast.toFixed(2) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} = **高不确定×闲置象限**（历史最优）但 CPI 3.7% 不低——后闲置时代的滞胀形态，盯产能分位回升穿过 40%（甜区结束信号）与加息计重启。`}
+          color={cuPct !== null && cuPct > 0.6 ? "#f87171" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3815,7 +3897,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v69 因子检验成果（69 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v70 因子检验成果（70 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
