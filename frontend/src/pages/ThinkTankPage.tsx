@@ -2571,6 +2571,53 @@ function CNActivationCard() {
     });
   }
 
+  // v71：库存销售比——基钦周期温度计（月频 expanding 分位 + 四相定位，判读用）
+  const ivObs = useIndicatorSeries("INV_SALES_RATIO", { limit: 500 }).data?.observations ?? [];
+  const ivM = new Map<string, number>();
+  const ivTm = new Map<string, string>();
+  ivObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!ivTm.has(k) || o.timestamp > (ivTm.get(k) as string)) {
+      ivTm.set(k, o.timestamp);
+      ivM.set(k, Number(o.value));
+    }
+  });
+  const ivKeys = Array.from(ivM.keys()).sort();
+  const ivVals = ivKeys.map((k) => ivM.get(k) as number);
+  const ivPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = ivVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (ivVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const ivLastIdx = ivVals.length - 1;
+  const ivLast = ivLastIdx >= 0 ? ivVals[ivLastIdx] : null;
+  const ivPct = ivPctOf(ivLastIdx);
+  const ivMom3 = ivVals.length >= 4 ? ivVals[ivLastIdx] - ivVals[ivLastIdx - 3] : null;
+  const retObs = useIndicatorSeries("RETAIL_SALES", { limit: 500 }).data?.observations ?? [];
+  const retM = new Map<string, number>();
+  const retTm = new Map<string, string>();
+  retObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!retTm.has(k) || o.timestamp > (retTm.get(k) as string)) {
+      retTm.set(k, o.timestamp);
+      retM.set(k, Number(o.value));
+    }
+  });
+  const retKeys = Array.from(retM.keys()).sort();
+  const retVals = retKeys.map((k) => retM.get(k) as number);
+  const retMom12All: number[] = [];
+  for (let i = 12; i < retVals.length; i++) retMom12All.push((retVals[i] / retVals[i - 12] - 1) * 100);
+  const retMom12 = retMom12All.length ? retMom12All[retMom12All.length - 1] : null;
+  let retMed: number | null = null;
+  if (retMom12All.length) {
+    const s = [...retMom12All].sort((a, b) => a - b);
+    retMed = s[Math.floor(s.length / 2)];
+  }
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2624,7 +2671,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3509,6 +3556,28 @@ function CNActivationCard() {
           note={`v70 产能利用率（制造业，月频 1967+ 718 行，零新数据）：供给侧的硬温度计——年代中枢 83.6→76.7 结构性下移（制造业空心化），当前读数要跟 expanding 分位比不是绝对值。**旧框架「热运转→通胀」已死（诚实否定）**：CAP 领先 CPI 6 月 ρ=+0.46 领先结构仍真，但水平传导 1996 后翻转——前半（1967–96）热运转 >82 此后 12 月 CPI +0.9pp 经典兑现，后半 −0.1pp 归零；更反直觉的是**后半闲置 <75 此后 CPI +1.3pp（2020 供应链教训：闲置≠通缩）**——美联储教科书框架在全球化+供给冲击时代失效。股市前瞻（2004+ n=263）单调反向：闲置 <40% 分位 → 标普 12 月 **+15.4%/正比例 95%**（两半 92%/98% 全同向，全研究最强正比例带）vs 热运转 >80% → +5.8%/64%（但两半翻转 −0.9/+6.1 不入信号，只留闲置买侧）。**美联储反应函数（最硬的发现）**：产能高分位后 12 月利率 +1.49pp vs 其余 −0.05pp——美联储对产能加息、对通胀本身反而降息（CPI 高分位后 12 月 −0.56pp，通胀顶=政策顶）；机制：vs EPU ρ=−0.49、vs 工业动量 +0.59（真实体同步器）、vs 失业仅 −0.32。**EPU×产能象限（v69 之谜的钥匙）**：高 EPU×产能闲置 = 全象限最优前瞻 +20.9%/94%（n=47 两半 91%/100%、2018+ 段 +23.3%/100%）；低 EPU×产能高（平静繁荣）最差 +4.8%/67%——v69 当前段弱兑现（+4.8%）的补偿条件在产能腿不在估值腿。当前 ${cuLast !== null ? cuLast.toFixed(1) : ""}（expanding ${cuPct !== null ? Math.round(cuPct * 100) + "% 分位" : ""}，12 月 ${cu12 !== null ? (cu12 >= 0 ? "+" : "") + cu12.toFixed(1) + "pp" : ""}）× CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × FEDFUNDS ${ffLast !== null ? ffLast.toFixed(2) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} = **高不确定×闲置象限**（历史最优）但 CPI 3.7% 不低——后闲置时代的滞胀形态，盯产能分位回升穿过 40%（甜区结束信号）与加息计重启。`}
           color={cuPct !== null && cuPct > 0.6 ? "#f87171" : "#34d399"}
         />
+        <GaugeCard
+          title="库存周期温度计（基钦钟）"
+          subtitle="供给侧第二腿"
+          values={ivVals.slice(-60)}
+          current={ivLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            ivPct === null
+              ? { label: "加载中", tone: "warn" }
+              : ivPct > 0.8
+                ? { label: "极高·复苏燃料带", tone: "ok" }
+                : ivPct > 0.6
+                  ? { label: "偏高·消化中", tone: "ok" }
+                  : ivPct > 0.4
+                    ? { label: "中带", tone: "ok" }
+                    : ivPct > 0.2
+                      ? { label: "偏低·晚周期", tone: "warn" }
+                      : { label: "极低·精益极限", tone: "warn" }
+          }
+          note={`v71 库存销售比（制造业库存/销售比，月频 1992+ 417 行，零新数据）+ 零售销售需求腿：基钦周期（3-4 年最短宏观周期）正典检验。**四相时钟对股市无分辨力（诚实否定）**：累库/去库 × 强/弱需求四象限的标普 12 月前瞻 +8.5%~+14.8%、正比例 79-84% 几乎无差——教科书库存时钟不择时股市，主动去库（周期底形态）两半 +8.2%/+15.5% 方向同但幅度翻倍只算弱分辨。**水平带反向（样本一边倒诚实注记）**：极高 >80% 分位 → 标普 12 月 +16.3%/85%（n=89）vs 偏低 20-40% 最弱 +3.2%/57%——高库存/销售比集中出现在衰退谷（销售崩得比库存快），本质是「危机后=复苏燃料」大反向家族；但前半样本仅 n=4（1990s-2000s 精益革命期水平单边下、expanding 高分位几乎不触发），n=85 全在后半 = 2015+ 时代现象，era 集中不入信号。**库存与产能正交（ρ=−0.06）**：v70 产能利用率与本族是两条独立供给侧时钟（一个管开工、一个管流转）；对 CPI 各滞后 ρ 仅 +0.10~+0.21 = **库存周期不是通胀周期**——供给侧对通胀的解释力整体坍塌（产能腿 v70 死 + 库存腿本族死），通胀只剩供给冲击腿（v45 能源）与关税腿。极高库存月标普 12 月最差 10% 分位 −6.7% vs 全样本 −8.5% = 高库存不恶化尾部。当前 ${ivLast !== null ? ivLast.toFixed(2) : ""}（expanding ${ivPct !== null ? Math.round(ivPct * 100) + "% 分位" : ""}，3 月动量 ${ivMom3 !== null ? (ivMom3 >= 0 ? "+" : "") + ivMom3.toFixed(2) : ""}）× 零售 12 月 ${retMom12 !== null ? (retMom12 >= 0 ? "+" : "") + retMom12.toFixed(1) + "%" : ""}（${retMom12 !== null && retMed !== null ? (retMom12 > retMed ? "强需求" : "弱需求") : ""}）= **${ivMom3 !== null && retMom12 !== null && retMed !== null ? (ivMom3 > 0 ? "累库" : "去库") + "×" + (retMom12 > retMed ? "强需求" : "弱需求") : ""}（被动去库形态）**；叠加 v70 产能 20% 分位闲置 = 供给双闲（产能闲+库存消化）× 需求强 = 复苏三重确认，唯标普 12 月 +4.8% 已price——盯库存分位跌破 60%（消化完成）与零售动量转弱（被动去库→主动累库的相变）。`}
+          color={ivPct !== null && ivPct > 0.6 ? "#34d399" : "#fbbf24"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3897,7 +3966,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v70 因子检验成果（70 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v71 因子检验成果（71 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
