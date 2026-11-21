@@ -563,6 +563,38 @@ def test_fetch_cn_rebar_close(monkeypatch):
     ]
 
 
+def test_fetch_cn_csi300_and_if(monkeypatch):
+    """v47：沪深300（新浪指数 date/close）与 IF 主连（日期/收盘价）双通道取数。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    idx_df = pd.DataFrame(
+        {"date": [date(2002, 1, 4), date(2026, 11, 20), "坏行"],
+         "close": [1317.5, 3954.6, None]}
+    )
+    if_df = pd.DataFrame(
+        {"日期": [date(2017, 1, 17), date(2026, 11, 20), "坏行"],
+         "收盘价": [3389.0, 3869.0, -1]}
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.stock_zh_index_daily", lambda symbol: idx_df)
+    calls = {}
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.futures_main_sina",
+        lambda symbol, start_date, end_date: (calls.__setitem__("args", (symbol, start_date, end_date)), if_df)[1],
+    )
+    obs_idx = c.fetch_series("CN_CSI300")
+    assert [(o.timestamp.year, o.value) for o in obs_idx] == [
+        (2002, Decimal("1317.5")),
+        (2026, Decimal("3954.6")),
+    ]
+    obs_if = c.fetch_series("CN_IF_CLOSE", start=date(2017, 1, 1), end=date(2026, 11, 21))
+    assert calls["args"] == ("IF0", "20170101", "20261121")
+    assert [(o.timestamp.year, o.value) for o in obs_if] == [
+        (2017, Decimal("3389")),
+        (2026, Decimal("3869")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

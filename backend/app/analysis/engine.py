@@ -1201,6 +1201,39 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                     triggered=(en_pct > 0.8), severity="warn",
                 ))
 
+    # ---- v47 研究规则（检验 47 股指期货基差） ----
+    # IF 基差 250 日滚动分位 >80% = 升水极端 = 多头拥挤 → 沪深300 12 月
+    # −5.0%（n=26，半样本 −3.7%/−8.5% 同向；2018-01 −25.1%、2021-12
+    # −21.6% 为极值，2024-09 政策脉冲 +15.5% 是唯一大正例外）。镜像
+    # 深贴水 <20% → +14.1%（半样本 +7.7%/+16.1%，正向确认器不进记分卡）。
+    if_got = cache.get("CN_IF_CLOSE")
+    cs_got = cache.get("CN_CSI300")
+    if if_got and cs_got and len(if_got[1]) > 300:
+        cs_map = {_as_date(d): v for d, v in zip(*cs_got) if v > 0}
+        b_list: list = []
+        for d, v in zip(*if_got):
+            dd = _as_date(d)
+            spot = cs_map.get(dd)
+            if spot is not None and spot > 0 and v > 0:
+                b_list.append((dd, v / spot - 1))
+        b_list.sort()
+        if len(b_list) >= 251:
+            cur_b = b_list[-1][1]
+            past = [b for _, b in b_list[-251:-1]]
+            b_pct = sum(1 for x in past if x < cur_b) / len(past)
+            rules.append(ScorecardRule(
+                id="cn_if_premium", label="IF 升水拥挤（基差 250 日滚动分位 >80%）",
+                current=f"IF 基差 {cur_b:+.2%}（{b_pct:.0%} 分位）",
+                detail="股指期货基差规则（检验 47，IF 主连 vs 沪深300 2017-01+）：机构端情绪温度计——"
+                       "升水/贴水收敛 >80% 滚动分位 = 多头拥挤 → 沪深300 12 月 −5.0%（n=26，半样本 "
+                       "−3.7%/−8.5% 同向；2018-01 升水后 −25.1%、2021-12 −21.6%，2024-09 政策脉冲"
+                       " +15.5% 唯一大正例外）；镜像深贴水 <20% 分位 = 对冲拥挤/恐慌 → +14.1%"
+                       "（半样本 +7.7%/+16.1%，2025-04 谷 4% 分位后 12 月 +27.5%，正向确认器不进"
+                       "记分卡）。结构性贴水（分红 5-7 月 + 套保空头）已由滚动分位消化；主连换月"
+                       "跳价在日频有噪声，分位月末采样稳健",
+                triggered=(b_pct > 0.8), severity="warn",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

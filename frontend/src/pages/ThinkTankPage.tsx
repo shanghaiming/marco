@@ -1673,6 +1673,40 @@ function CNActivationCard() {
           return past.filter((x) => x < (spLast as number)).length / past.length;
         })()
       : null;
+  // v47：IF 股指期货基差（双腿日频对齐 → 基差 → 250 日滚动分位；月均基差抹换月跳价）
+  const ifObs = useIndicatorSeries("CN_IF_CLOSE", { limit: 2500 }).data?.observations ?? [];
+  const csiObs = useIndicatorSeries("CN_CSI300", { limit: 2500 }).data?.observations ?? [];
+  const csiDayMap = new Map<string, number>();
+  csiObs.forEach((o) => {
+    if (o.value !== null) csiDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  const bArr: number[] = [];
+  const bMonthAgg = new Map<string, number[]>();
+  ifObs.forEach((o) => {
+    if (o.value === null) return;
+    const spot = csiDayMap.get(o.timestamp.slice(0, 10));
+    if (spot !== undefined && spot > 0) {
+      const b = Number(o.value) / spot - 1;
+      bArr.push(b);
+      const m = o.timestamp.slice(0, 7);
+      const arr = bMonthAgg.get(m);
+      if (arr) arr.push(b);
+      else bMonthAgg.set(m, [b]);
+    }
+  });
+  const bLast = bArr.length ? bArr[bArr.length - 1] : null;
+  const bPct =
+    bArr.length >= 251
+      ? (() => {
+          const past = bArr.slice(-251, -1);
+          return past.filter((x) => x < (bLast as number)).length / past.length;
+        })()
+      : null;
+  const bMonthKeys = Array.from(bMonthAgg.keys()).sort();
+  const bMonthMeans = bMonthKeys.map((k) => {
+    const a = bMonthAgg.get(k) as number[];
+    return a.reduce((s, x) => s + x, 0) / a.length;
+  });
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1727,7 +1761,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2169,6 +2203,23 @@ function CNActivationCard() {
           note={`v46 螺纹钢主连（2010+，元/吨）：地产/基建需求的商品寒暑表——与国房景气 12 月变化同期 ρ=+0.47、与上证同期仅 +0.09（罕见不跟股市走的实体温度计）。诚实否定：急涨 &gt;80% 分位前瞻 6 月 +3.6% → 12 月 −1.3% 衰减、急跌 &lt;20% → +1.2%（跌不动=已定价），均不够记分卡；但「螺纹跑输能源」spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本 −1.7%/−2.9% 同向，n=20）= 成本挤压无需求共振。当前 ${rbArr.length ? rbArr[rbArr.length - 1].toFixed(0) : ""} 元/吨、12 月 ${rbChgLast !== null ? (rbChgLast >= 0 ? "+" : "") + (rbChgLast * 100).toFixed(1) + "%" : ""}、${rbPct !== null ? Math.round(rbPct * 100) + "%" : ""} 分位中带；距 2021 顶 ${rbPeak !== null ? rbPeak.toFixed(0) : ""} 为 ${rbPeak && rbArr.length ? ((rbArr[rbArr.length - 1] / rbPeak - 1) * 100).toFixed(1) + "%" : ""}；spread vs 能源 ${spLast !== null ? (spLast >= 0 ? "+" : "") + (spLast * 100).toFixed(0) + "pp" : ""} = ${spPct !== null ? Math.round(spPct * 100) + "%" : ""} 分位——纯成本冲击无需求共振，与 v45 互证。`}
           color={spPct !== null && spPct < 0.2 ? "#fbbf24" : rbPct !== null && rbPct > 0.8 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="股指期货基差（IF vs 沪深300）"
+          values={bMonthMeans.slice(-60)}
+          current={bLast}
+          fmt={(v) => (v * 100).toFixed(2) + "%"}
+          status={
+            bLast === null
+              ? { label: "加载中", tone: "warn" }
+              : bPct !== null && bPct > 0.8
+                ? { label: "升水·多头拥挤", tone: "warn" }
+                : bPct !== null && bPct < 0.2
+                  ? { label: "深贴水·对冲拥挤", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v47 股指期货基差（IF 主连 vs 沪深300，2017-01+）：机构端情绪温度计（与 v42 量能/v43 两融的散户端互补）——升水 &gt;80% 滚动分位 = 多头拥挤 → 沪深300 12 月 −5.0%（n=26，半样本 −3.7%/−8.5% 同向；2018-01 −25.1%、2021-12 −21.6% 极值，2024-09 政策脉冲 +15.5% 唯一大例外）= 记分卡第 37 条；镜像深贴水 &lt;20% = 对冲拥挤/恐慌 → +14.1%（半样本 +7.7%/+16.1%，2025-04 谷 4% 分位后 +27.5%，正向确认器不进记分卡）。分红 5-7 月结构贴水与主连换月跳价（月均基差抹平）已由滚动分位消化。当前基差 ${bLast !== null ? (bLast * 100).toFixed(2) + "%" : ""}、250 日 ${bPct !== null ? Math.round(bPct * 100) + "%" : ""} 分位、当月日均基差 ${bMonthMeans.length ? (bMonthMeans[bMonthMeans.length - 1] * 100).toFixed(2) + "%" : ""}（2025-26 中性策略套保让贴水中枢系统性加深）——深贴水区，反向买点形态。`}
+          color={bPct !== null && bPct > 0.8 ? "#fbbf24" : bPct !== null && bPct < 0.2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2234,7 +2285,11 @@ function CNActivationCard() {
         温度计；急涨/急跌前瞻均衰减不够记分卡，但「螺纹跑输能源」
         spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本同向）= 成本
         挤压无需求共振；当前 2999 元/吨（距 2021 顶 −47.7%）、
-        spread 7% 分位——纯成本冲击无需求共振，与 v45 互证。
+        spread 7% 分位——纯成本冲击无需求共振，与 v45 互证。v47 股指
+        期货基差：机构端情绪——升水 &gt;80% 分位 → 沪深300 12 月 −5.0%
+        （半样本同向）= 记分卡第 37 条；镜像深贴水 &lt;20% → +14.1%
+        （2025-04 谷后 +27.5%，正向确认器）；当前 250 日 6% 分位深贴水
+        ——对冲拥挤，反向买点形态。
       </p>
     </div>
   );
@@ -2482,7 +2537,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v46 因子检验成果（46 族 · 36 条记分卡规则）
+        研究仪表盘 · v4–v47 因子检验成果（47 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

@@ -416,6 +416,21 @@ def _shcomp_volume_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _index_close_adapter_factory(series_id: str):
+    """新浪指数日线通用收盘价适配器（date | close）——cn_index_daily 通道现货腿。"""
+    def adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("date"))
+            value = _safe_decimal(row.get("close"))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return adapter
+
+
 def _margin_adapter_factory(code: str, col: str):
     """全市场融资融券汇总（东财，2012-09 起日频）：融资余额/维持担保比例同表不同列。"""
 
@@ -632,6 +647,11 @@ _CATALOG = [
     # v46 — 螺纹钢主连（建筑周期温度计）
     IndicatorDef("CN_REBAR_CLOSE", "CN_REBAR_CLOSE", "螺纹钢主连收盘价", "D", "cny_per_ton", "commodities", "CN",
                  description="2010 起日频（元/吨）：地产/基建需求最灵敏的商品温度计——建筑周期寒暑表。"),
+    # v47 — 沪深300 与股指期货主连（基差=机构对冲情绪）
+    IndicatorDef("CN_CSI300", "CN_CSI300", "沪深300指数", "D", "index", "equity_index", "CN",
+                 description="2002 起日频：A 股机构定价基准指数——IF 股指期货基差的现货腿。"),
+    IndicatorDef("CN_IF_CLOSE", "CN_IF_CLOSE", "沪深300股指期货主连", "D", "index", "sentiment", "CN",
+                 description="2017-01 起日频（新浪主连）：IF 与现货的基差=机构对冲需求/贴水情绪温度计。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -735,6 +755,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_ENERGY_INDEX": ("simple", "macro_china_energy_index", _latest_value_adapter("CN_ENERGY_INDEX")),
     # v46 — 螺纹钢主连（新浪期货日线）
     "CN_REBAR_CLOSE": ("futures_main_sina", "RB0", _futures_close_adapter("CN_REBAR_CLOSE")),
+    # v47 — 沪深300（新浪指数日线）与 IF 股指期货主连（基差双腿）
+    "CN_CSI300": ("cn_index_daily", "sh000300", _index_close_adapter_factory("CN_CSI300")),
+    "CN_IF_CLOSE": ("futures_main_sina", "IF0", _futures_close_adapter("CN_IF_CLOSE")),
 }
 
 
