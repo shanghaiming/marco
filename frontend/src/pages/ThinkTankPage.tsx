@@ -1754,6 +1754,39 @@ function CNActivationCard() {
       : null;
   const bciLastVal = bciMap.size ? (bciMap.get(Array.from(bciMap.keys()).sort().slice(-1)[0]) as number) : null;
   const bdiRatio = bciLastVal !== null && bdiArr.length ? bciLastVal / bdiArr[bdiArr.length - 1] : null;
+  // v50：人民币中间价压力（市场价 − 央行中间价，日度双腿对齐 → 仅工作日 → 月均 → 滚动 60 月分位）
+  const fixDayMap = new Map<string, number>();
+  (useIndicatorSeries("USDCNY", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) fixDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  const spotDayMap = new Map<string, number>();
+  (useIndicatorSeries("CN_USDCNY_SPOT", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) spotDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  const fxpMonthAgg = new Map<string, number[]>();
+  spotDayMap.forEach((sv, day) => {
+    const fv = fixDayMap.get(day);
+    const dow = new Date(day + "T00:00:00Z").getUTCDay();
+    if (fv === undefined || fv <= 0 || dow === 0 || dow === 6) return; // 中间价仅工作日发布
+    const spread = (sv / fv - 1) * 100;
+    const m = day.slice(0, 7);
+    const arr = fxpMonthAgg.get(m);
+    if (arr) arr.push(spread);
+    else fxpMonthAgg.set(m, [spread]);
+  });
+  const fxpKeys = Array.from(fxpMonthAgg.keys()).sort();
+  const fxpArr = fxpKeys.map((k) => {
+    const a = fxpMonthAgg.get(k) as number[];
+    return a.reduce((s, x) => s + x, 0) / a.length;
+  });
+  const fxpLast = fxpArr.length ? fxpArr[fxpArr.length - 1] : null;
+  const fxpPct =
+    fxpArr.length >= 61
+      ? (() => {
+          const past = fxpArr.slice(-61, -1);
+          return past.filter((x) => x < (fxpLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1808,7 +1841,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2301,6 +2334,23 @@ function CNActivationCard() {
           note={`v49 全球航运（BDI 2006-10+，金十）：实体贸易温度计——BDI 水平 vs 出口同比同期 ρ=+0.49、BCI vs 螺纹 ρ=+0.44（铁矿海运=建筑倒影）、BDI vs 能源 ρ=+0.58（煤海运）。诚实否定：分位对上证前瞻全谱平坦（崩塌 +1.2%/中间 +5.1%/急涨 +2.1%，ρ=−0.07，半样本翻转），对标普更是全桶 ~+14% 无信息——航运动量不是股市信号，是实体确认器。体制：2008 峰 11440 → 2016 谷 317（36 倍区间）；当前 BDI ${bdiArr.length ? bdiArr[bdiArr.length - 1].toFixed(0) : ""}、12 月 ${bdiChgLast !== null ? (bdiChgLast >= 0 ? "+" : "") + (bdiChgLast * 100).toFixed(1) + "%" : ""}、${bdiPct !== null ? Math.round(bdiPct * 100) + "%" : ""} 分位中带；2026 均值 2667 为 2021 后最高年；BCI/BDI ${bdiRatio !== null ? bdiRatio.toFixed(2) : ""}（&gt;1.5 = 铁矿/煤主导的 Capesize 强势——运力供给偏紧而非需求过热的信号）。`}
           color={bdiPct !== null && (bdiPct > 0.8 || bdiPct < 0.2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="人民币中间价压力（市场价−中间价）"
+          values={fxpArr.slice(-60)}
+          current={fxpLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+          status={
+            fxpLast === null
+              ? { label: "加载中", tone: "warn" }
+              : fxpPct !== null && fxpPct > 0.8
+                ? { label: "裂口极宽·贬值压力", tone: "warn" }
+                : fxpPct !== null && fxpPct < 0.2
+                  ? { label: "倒挂·升值压力", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v50 中间价压力（市场价=中行牌价买卖中间，2010+）：正裂口=市场弱于中间价（贬值压力、逆周期因子托着）；倒挂=市场强于中间价（升值压力、央行压中间价护出口）。体制：2013 深倒挂 −0.78（升值压力时代）→ 2015 汇改 +0.95 → 2023-24 最宽 +1.15（逆周期因子强托）→ 2026 深倒挂。诚实否定：前瞻信号时代翻转——宽裂口 2015-01/02 后 12 月 −14.7%/−18.8%（资本外流螺旋）vs 2023-24 最宽裂口后 +8.6%~+21.6%（政策底反转），半样本前半 −14.7%/后半 +9.7% 翻转，不进记分卡。机制：裂口 vs USDCNY 12 月变化 ρ=+0.44（贬得越快托得越紧）。当前月均 ${fxpLast !== null ? (fxpLast >= 0 ? "+" : "") + fxpLast.toFixed(2) + "pp" : ""} = ${fxpPct !== null ? Math.round(fxpPct * 100) + "%" : ""} 分位——深倒挂，2013 以来最强升值压力：市场推着人民币走强而央行压着中间价，与 v47 IF 深贴水（内资对冲悲观）形成内外分歧画像。`}
+          color={fxpPct !== null && fxpPct > 0.8 ? "#fbbf24" : fxpPct !== null && fxpPct < 0.2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2378,7 +2428,11 @@ function CNActivationCard() {
         （vs 出口 +0.49、BCI vs 螺纹 +0.44、vs 能源 +0.58）——分位对
         上证前瞻全谱平坦（ρ=−0.07 半样本翻转）诚实归档不进记分卡；
         当前 2901 = 54% 分位中带、2026 均值为 2021 后最高、BCI/BDI
-        1.56 铁矿煤主导（运力紧而非需求过热）。
+        1.56 铁矿煤主导（运力紧而非需求过热）。v50 中间价压力：
+        前瞻时代翻转（2015 宽裂口后 −18.8% vs 2024 后 +16.1%）不进
+        记分卡；当前月均 −0.62pp = 3% 分位深倒挂——2013 以来最强
+        升值压力，央行压中间价护出口，与 IF 深贴水的内资悲观构成
+        内外分歧画像。
       </p>
     </div>
   );
@@ -2626,7 +2680,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v49 因子检验成果（49 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v50 因子检验成果（50 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

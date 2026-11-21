@@ -662,6 +662,27 @@ def test_fetch_gl_freight(monkeypatch):
     _fetch_freight_index.cache_clear()
 
 
+def test_fetch_cn_usdcny_spot(monkeypatch):
+    """v50：市场价腿 = (中行汇买价 + 钞卖/汇卖价)/2 / 100，坏行剔除。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2010, 1, 4), date(2026, 11, 21), "坏行"],
+            "中行汇买价": [681.33, 666.23, None],
+            "中行钞卖价/汇卖价": [684.07, 669.04, 670.0],
+        }
+    )
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.currency_boc_sina",
+        lambda symbol, start_date, end_date: fake_df,
+    )
+    obs = c.fetch_series("CN_USDCNY_SPOT", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    got = [(o.timestamp.year, round(float(o.value), 4)) for o in obs]
+    assert got == [(2010, 6.827), (2026, 6.6764)]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

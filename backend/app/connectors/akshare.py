@@ -143,6 +143,22 @@ def _usdcny_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation
 # jin10 adapter — covers macro_china_* functions with 商品/日期/今值 schema
 # Used for: industrial production, exports, imports, trade balance, M2, PMI, FX reserves
 # ---------------------------------------------------------------------------
+def _boc_spot_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation]]:
+    """中行美元牌价市场价代理：现汇买卖中间价 = (汇买价 + 钞卖/汇卖价)/2（每百美元）。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期") or row.iloc[0])
+            buy = _safe_decimal(row.get("中行汇买价"))
+            sell = _safe_decimal(row.get("中行钞卖价/汇卖价"))
+            if ts is None or buy is None or sell is None or buy <= 0 or sell <= 0:
+                continue
+            obs.append(Observation(series_id, ts, (buy + sell) / 2 / 100))
+        return obs
+
+    return _adapter
+
+
 def _make_jin10_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation]]:
     """Adapter for akshare functions returning jin10 schema: 商品 | 日期 | 今值 | 预测值 | 前值."""
     def _adapter(df: pd.DataFrame) -> list[Observation]:
@@ -725,6 +741,9 @@ _CATALOG = [
                  description="2006-10 起日频：全球干散货贸易温度计——铁矿石/煤/粮运价的综合，全球周期最老牌领先指标。"),
     IndicatorDef("GL_BCI", "GL_BCI", "波罗的海好望角型运价指数 BCI", "D", "index", "commodities", "GL",
                  description="2006-10 起日频：Capesize 大船运价——铁矿石/煤炭贸易的专属脉搏（中国建筑周期海上倒影）。"),
+    # v50 — 人民币中间价压力（市场价腿）
+    IndicatorDef("CN_USDCNY_SPOT", "CN_USDCNY_SPOT", "美元兑人民币市场价（中行牌价中间）", "D", "cny_per_usd", "fx", "CN",
+                 description="2010 起日频：现汇买卖中间价——与央行中间价之差 = 贬值压力/逆周期因子影子。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -836,6 +855,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     # v49 — 全球航运运价（金十同表多列）
     "GL_BDI": ("freight_index", None, _freight_adapter_factory("GL_BDI", "波罗的海综合运价指数BDI")),
     "GL_BCI": ("freight_index", None, _freight_adapter_factory("GL_BCI", "波罗的海好望角型船运价指数BCI")),
+    # v50 — 市场价腿（与 CN_USDCNY 的央行中间价同源同表）
+    "CN_USDCNY_SPOT": ("usdcny", "美元", _boc_spot_adapter("CN_USDCNY_SPOT")),
 }
 
 
