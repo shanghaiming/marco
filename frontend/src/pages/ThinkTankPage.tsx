@@ -2446,6 +2446,69 @@ function CNActivationCard() {
     return (m.get(lk) as number) / (m.get(prevDec) as number) - 1;
   };
 
+  // v69：EPU 政策不确定性——买恐慌的政策版（日频月均 + expanding 分位，无前视口径，判读用）
+  const epuObs = useIndicatorSeries("EPU", { limit: 16000 }).data?.observations ?? [];
+  const epuSum = new Map<string, number>();
+  const epuCnt = new Map<string, number>();
+  epuObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    epuSum.set(k, (epuSum.get(k) ?? 0) + Number(o.value));
+    epuCnt.set(k, (epuCnt.get(k) ?? 0) + 1);
+  });
+  const epuKeys = Array.from(epuCnt.keys()).sort();
+  const epuVals = epuKeys.map((k) => (epuSum.get(k) as number) / (epuCnt.get(k) as number));
+  // expanding 分位（≥60 月，只看历史，无前视）
+  const epuPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = epuVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (epuVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const epuLastIdx = epuVals.length - 1;
+  const epuLast = epuLastIdx >= 0 ? epuVals[epuLastIdx] : null;
+  const epuPct = epuPctOf(epuLastIdx);
+  // 2026 年均
+  let epuY26: number | null = null;
+  {
+    const v26 = epuKeys.map((k, i) => (k.startsWith("2026") ? epuVals[i] : null)).filter((v): v is number => v !== null);
+    if (v26.length) epuY26 = v26.reduce((a, b) => a + b, 0) / v26.length;
+  }
+  const vixObs = useIndicatorSeries("VIX", { limit: 10000 }).data?.observations ?? [];
+  const vixM = new Map<string, number>();
+  const vixTm = new Map<string, string>();
+  vixObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    // 月末值：月内时间戳最大者胜出（与 battery resample last 对齐，顺序无关）
+    if (!vixTm.has(k) || o.timestamp > (vixTm.get(k) as string)) {
+      vixTm.set(k, o.timestamp);
+      vixM.set(k, Number(o.value));
+    }
+  });
+  const vixKeys = Array.from(vixM.keys()).sort();
+  const vixVals = vixKeys.map((k) => vixM.get(k) as number);
+  const vixLast = vixVals.length ? vixVals[vixVals.length - 1] : null;
+  const vixPct =
+    vixLast !== null && vixVals.length > 24
+      ? (vixVals.filter((v) => v < vixLast).length / vixVals.length) * 100
+      : null;
+  const spxObs = useIndicatorSeries("US_SPX", { limit: 6000 }).data?.observations ?? [];
+  const spxM = new Map<string, number>();
+  const spxTm = new Map<string, string>();
+  spxObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!spxTm.has(k) || o.timestamp > (spxTm.get(k) as string)) {
+      spxTm.set(k, o.timestamp);
+      spxM.set(k, Number(o.value));
+    }
+  });
+  const spxKeys = Array.from(spxM.keys()).sort();
+  const spxVals = spxKeys.map((k) => spxM.get(k) as number);
+  const spx12 = spxVals.length >= 13 ? spxVals[spxVals.length - 1] / spxVals[spxVals.length - 13] - 1 : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2499,7 +2562,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3345,6 +3408,25 @@ function CNActivationCard() {
           note={`v68 中证500（新源族：新浪 sh000905 日线 2005-01 起 5314 日，263 月）：把 v59 大/小两档补成大/中/小三档谱系。**周期含量假说证伪（诚实否定）**——中盘剔除大盘蓝筹后市值前 500 理论上周期股含量最高，但中/大钟（500/300）vs PPI 同期 ρ=−0.18、vs 螺纹 12 月动量 ρ=−0.11、中证500 自身动量 vs PPI +0.00：中盘跑赢的大波段（2013-15 +27%/+24%、2021 +26%）全是通缩或流动性宽松期——**中盘是题材/流动性动物，不是周期放大器**。真正半样本一致的是中盘自身温度（大反向第四证，与 v44/v62/v66 同族）：价格对自身 5 年均值 z——深热 >+1σ → 中证500 12 月 −13.9%（前半 −16.2/后半 −11.8 同向）、温热 −3.8%（两半同向）、**温冷 −1~0σ → +11.7%（两半 +14.3/+10.9 同向）**、深冷 +26.9%（n=12 危机 V 带）——四档×两半全同向单调，且深热时三档普跌（300 −14.2/创业板 −19.5）= 捕捉的是普涨顶部。相对钟极端弱反转（高分位 → −1.8%/45%、低分位 → +4.2%/70%）各锁一个 era 归档（v59 同病）。当前中证500 ${csiLast !== null ? csiLast.toFixed(0) : ""}（全史 ${csiPct !== null ? Math.round(csiPct) + "% 分位" : ""}），12 月动量 ${csi12 !== null ? (csi12 >= 0 ? "+" : "") + (csi12 * 100).toFixed(1) + "%" : ""}、3 月动量 ${csi3m !== null ? (csi3m >= 0 ? "+" : "") + (csi3m * 100).toFixed(1) + "%" : ""}，z ${csiZ !== null ? (csiZ >= 0 ? "+" : "") + csiZ.toFixed(2) + "σ" : ""} = **温冷带（历史甜区）**；中/大钟 ${csiRelLast !== null ? csiRelLast.toFixed(3) : ""}（10 年分位 ${csiRelPct !== null ? Math.round(csiRelPct) + "%" : ""}，6 月 1.814 → 连续 5 月回落）——2026 三档普跌：中证500 ${csiYtd(csi5Map) !== null ? ((csiYtd(csi5Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi5Map) as number) * 100).toFixed(1) + "%" : ""} / 沪深300 ${csiYtd(csi3Map) !== null ? ((csiYtd(csi3Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi3Map) as number) * 100).toFixed(1) + "%" : ""} / 创业板 ${csiYtd(csiCxMap) !== null ? ((csiYtd(csiCxMap) as number) >= 0 ? "+" : "") + ((csiYtd(csiCxMap) as number) * 100).toFixed(1) + "%" : ""}，小盘最惨（v59 6 月全史低后未修复反而 −31%）。`}
           color={csiZ !== null && csiZ > 0 ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="EPU 不确定性温度计（买恐慌的政策版）"
+          values={epuVals.slice(-60)}
+          current={epuLast}
+          fmt={(v) => v.toFixed(0)}
+          status={
+            epuPct === null
+              ? { label: "加载中", tone: "warn" }
+              : epuPct > 0.8
+                ? { label: "极高·补偿带", tone: "ok" }
+                : epuPct > 0.6
+                  ? { label: "偏高", tone: "ok" }
+                  : epuPct > 0.4
+                    ? { label: "中带", tone: "warn" }
+                    : { label: "偏低·无补偿带", tone: "warn" }
+          }
+          note={`v69 EPU 政策不确定性（Baker-Bloom-Davis 日频 1985+ 15298 行，零新数据，从未做主族）：2025 年均 384 = **全史最高年**（超 2020 疫情 303），2025-04 峰 561 超 2020-04 的 555——关税时代把它从背景噪声变成主叙事。核心定律（买恐慌 v36 的政策版，全研究最干净的单调买侧信号）：EPU expanding 分位四档单调 → 标普 12 月——**极高 >80% → +18.9%（正比例 91%，无前视口径）** vs 极低 <20% → +5.3%/68%；两半样本同向（前半 +17.0/89%、后半 +19.3/93%）；episode 6 段 5 段兑现（2008-09 段尾后 +46.6%、2011 +27.3%、2020 +21.6%、2013 +19.0%）。与 v23/v33 第三次互证「水平有效动量无效」：急升/急降 12 月都是 +17% 无方向差。机制：EPU vs 产能利用率 ρ=−0.55（高不确定性=产能闲置）、高分位期金价 12 月 +24.8% vs 其余 +3.7%（**金价 2025-26 牛市的第二驱动**，与 v40 实际利率并行）、vs VIX ρ 仅 +0.31（政策不确定性与市场波动是两个轴）。诚实项：当前 2024-11→2025-11 段（史上最长 n=13）段尾后 12 月仅 **+4.8%** vs 历史 +19% = 唯一弱兑现段（1/6）；估值底座救不了解释（Buffett 分位 100% 下历史照样 +18.9%/94%，条件不改变定律）——高 EPU × 高估值 × 无崩盘底的组合是未走完的新形态。当前 EPU ${epuLast !== null ? epuLast.toFixed(0) : ""}（${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""}，2026 年均 ${epuY26 !== null ? epuY26.toFixed(0) : ""}）、VIX ${vixLast !== null ? vixLast.toFixed(1) : ""}（${vixPct !== null ? Math.round(vixPct) + "% 分位" : ""}）——EPU 与 VIX 双高而标普 12 月动量 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""} 未崩 = 分歧活体：按定律是顺风（+19%/91%），按 2025 段前例只兑现 +4.8%——盯段位与产能利用率（ρ −0.55）而非恐慌本身。`}
+          color={epuPct !== null && epuPct <= 0.4 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3733,7 +3815,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v68 因子检验成果（68 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v69 因子检验成果（69 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
