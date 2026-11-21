@@ -2803,6 +2803,36 @@ function CNActivationCard() {
     }
   }
 
+  // v77 通胀预期三轴（日频→月均：sum/cnt 两 Map，与 battery 口径一致）
+  const ieMonthlyMean = (obs: { timestamp: string; value: string | null }[]) => {
+    const sum = new Map<string, number>();
+    const cnt = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      const k = o.timestamp.slice(0, 7);
+      sum.set(k, (sum.get(k) ?? 0) + Number(o.value));
+      cnt.set(k, (cnt.get(k) ?? 0) + 1);
+    });
+    const keys = Array.from(cnt.keys()).sort();
+    return { keys, vals: keys.map((k) => (sum.get(k) as number) / (cnt.get(k) as number)) };
+  };
+  const ieBe = ieMonthlyMean(useIndicatorSeries("T5YIE", { limit: 6300 }).data?.observations ?? []);
+  const ieFw = ieMonthlyMean(useIndicatorSeries("T5YIFR", { limit: 6300 }).data?.observations ?? []);
+  const ieRe = ieMonthlyMean(useIndicatorSeries("DFII5", { limit: 6300 }).data?.observations ?? []);
+  const iePctOf = (i: number) => {
+    if (i < 35) return null;
+    const v = ieBe.vals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (ieBe.vals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const ieLastIdx = ieBe.vals.length - 1;
+  const ieLast = ieLastIdx >= 0 ? ieBe.vals[ieLastIdx] : null;
+  const iePct = iePctOf(ieLastIdx);
+  const ieFwLast = ieFw.vals.length ? ieFw.vals[ieFw.vals.length - 1] : null;
+  const ieReLast = ieRe.vals.length ? ieRe.vals[ieRe.vals.length - 1] : null;
+  const ieTerm = ieLast !== null && ieFwLast !== null ? ieLast - ieFwLast : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2857,7 +2887,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3874,6 +3904,28 @@ function CNActivationCard() {
           note={`v76 平均时薪 AHE（私人部门，月频 1964+ 754 行无 NULL，YoY 同日历月配对法，零新数据）：工资 = 通胀的「人腿」——供给侧三部曲终章（机器腿产能 v70 已死、货腿库存 v71 已死、人腿本族）。**工资→通胀传导同样死亡（era 检验）**：工资 expanding >80% 分位后 12 月 CPI 前半 **+0.60pp**（螺旋活）→ 后半 **−1.61pp**（n=12 全是 2021-22 段，工资高 = 通胀已见顶）——工资跟通胀走、不领通胀走；同期 ρ 仍 +0.40~+0.75（共存不因果）。**工资菲利普斯曲线三段完整叙事**：1964–85 大通胀 ρ=+0.14 **正斜率**（滞胀期失业高工资也高，螺旋自我实现、曲线失灵）→ 1986–2007 大缓和 ρ=−0.74（最陡最标准）→ 2008+ 平化 −0.38→−0.21。**美联储反应函数三部落齐（最硬）**：工资高分位后 12 月 FEDFUNDS **+2.05pp** vs 产能 +1.49pp（v70）vs 通胀本身 −0.56pp（v70）——**盯工资 > 盯产能 >> 盯通胀**：工资是联储就业使命的真实代理变量，通胀顶=政策顶而工资顶=加息计。股市前瞻弱：无前视极高 >80% 仅 −4.2%/50%（n=12 单段污染不立规则）、极低 <20% +11.4%/89%（n=118 但零界 era 集中，判读级）。机制：vs T5YIE 盈亏平衡 ρ+0.38（与交易通胀预期弱耦合）、vs 产能 ρ+0.34（人腿机器腿松耦合）。当前工资 YoY ${whLast !== null ? whLast.toFixed(1) + "%" : ""}（expanding ${whPct !== null ? Math.round(whPct * 100) + "% 分位" : ""}）——2025-10 4.0% → 2026-10 ${whLast !== null ? whLast.toFixed(1) + "%" : ""} **降速中**，低于 CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} = **实际工资负增长**（${whLast !== null && cpiYoY !== null ? (whLast - cpiYoY).toFixed(1) + "pp" : ""}）：70s 螺旋的必要条件（工资追通胀）不存在 × 核心 CPI ${whCoreYoY !== null ? whCoreYoY.toFixed(1) + "%" : ""} vs 头条裂口（供给侧而非工资驱动）× 信心 0% 分位——工资降速 = 联储加息计（+2.05pp 前例）解除，与 v75 条件偏松互证；盯工资回升穿 4.5%（螺旋警报）与 CPI−工资裂口收敛（供给冲击消退）。`}
           color={whPct !== null && whPct > 0.8 ? "#f87171" : "#94a3b8"}
         />
+        <GaugeCard
+          title="通胀预期温度计（市场定价计）"
+          subtitle="三轴：盈亏平衡/远期锚/实际"
+          values={ieBe.vals.slice(-60)}
+          current={ieLast}
+          fmt={(v) => v.toFixed(2) + "%"}
+          status={
+            iePct === null
+              ? { label: "加载中", tone: "warn" }
+              : ieTerm !== null && ieTerm > 0.5
+                ? { label: "近端恐慌·风险带", tone: "warn" }
+                : ieLast !== null && ieLast <= 1.6
+                  ? { label: "通缩带·买点带", tone: "ok" }
+                  : ieLast !== null && ieLast > 2.6
+                    ? { label: "恐慌带", tone: "warn" }
+                    : iePct > 0.6
+                      ? { label: "偏高带", tone: "warn" }
+                      : { label: "中带·锚定区", tone: "ok" }
+          }
+          note={`v77 通胀预期三轴（T5YIE 盈亏平衡 / T5YIFR 5Y5Y 远期 / DFII5 实际利率，日频 2003+ 6232 行→287 月均，零新数据）：会计恒等 名义 = 实际 + 盈亏平衡，本族拆开看市场定价的通胀。**主发现一（通缩带买点，两半稳）**：盈亏平衡 <1.6% → 标普 12 月 **+14.5%/89%**（n=56，两半 +12.1/90% 与 +15.0/89% 同向）vs 恐慌带 >2.6% +6.4%/70%——通胀预期越崩未来越好（买恐慌的预期版，v36/v75 同族），全史通缩 7 段（2008-09 谷 **−1.40%** 唯一负值、2015-16、2020 谷 0.67）；恐慌带两半翻转（+9.7/100% → −5.5/42%，2004-06 石油时代 vs 2021-22）era 锁定不立。**主发现二（近端恐慌 term 风险带）**：term = 盈亏平衡−远期 >+0.5（通胀恐慌集中近端）→ 标普 **−9.3%/38%**（n=8，2021-22 单事件集中，薄样本判读级）；term<−0.5（远端崩 = 危机已定价）反而 +13.4%/90%。**主发现三（锚定三段叙事）**：5Y5Y 在 2.0–2.5% 锚定带占比 2003–09 68% → 2010–19 41%（Taper 时代最脱锚）→ **2020+ 86% 史上最锚定**（FAIT 框架+2022 加息后 credibility 反而最强）。**主发现四（TIPS 系统性低估）**：盈亏平衡 − 未来 12 月 CPI 均值 = **中位 −0.44pp、低估月份 71%**——TIPS 买方长期为通胀保护多付/市场长期不信通胀兑现（流动性+可信度双溢价）。机制：预期是同步器不是领先器（vs CPI 同期 ρ+0.79 → 领先 12 月衰减 +0.39）；名义 5Y 年变动中**实际利率贡献 71% vs 预期仅 29%**（r* 时代名义=实际）；金价 vs 实际 ρ+0.31 正号（v40「2022+ 脱钩」复认）、vs EPU ρ−0.03 正交。当前盈亏平衡 ${ieLast !== null ? ieLast.toFixed(2) + "%" : ""}（expanding ${iePct !== null ? Math.round(iePct * 100) + "% 分位" : ""}）× 远期 ${ieFwLast !== null ? ieFwLast.toFixed(2) + "%" : ""}（锚定带内）× 实际 ${ieReLast !== null ? (ieReLast >= 0 ? "+" : "") + ieReLast.toFixed(2) + "%" : ""} × term ${ieTerm !== null ? (ieTerm >= 0 ? "+" : "") + ieTerm.toFixed(2) + "pp" : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × 核心 PCE 3.1% 而市场只定价 2.2% 上下 = **市场赌通胀回落**，但 −0.44pp 低估惯性前例反而支持实现通胀继续高于定价；金价 12 月 +1.2% 熄火 × 实际利率 2.5% 高位（v40 双轴都顶）——盯 term 升破 +0.5（近端恐慌警报，−9.3%/38% 前例）与盈亏平衡跌回 2.0 目标带（通胀交易退潮确认）。`}
+          color={ieLast !== null && ieLast <= 1.6 ? "#34d399" : ieTerm !== null && ieTerm > 0.5 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4262,7 +4314,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v76 因子检验成果（76 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v77 因子检验成果（77 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
