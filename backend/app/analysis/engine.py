@@ -1234,6 +1234,36 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                 triggered=(b_pct > 0.8), severity="warn",
             ))
 
+    # ---- v62 研究规则（检验 62 盈利分解） ----
+    # 隐含盈利 E = 上证 ÷ PE，盈利 12 月动量 >+20% = 盈利顶 → 上证 12 月
+    # −17.1%（n=37，正比例仅 19%；半样本 −17.8%/−11.6% 同向；episode 3 大段
+    # 全负：2007-08→2008-07 −53.1%、2010-04→2011-07 −16.8%、2021-08→2022-02
+    # −11.6%，35/37 月在负段，唯一大正例外 2008-12 危机底 +80%）。
+    # 机制：市场为峰值盈利定价（P = E×PE，盈利强动量后估值往往已在高位）；
+    # 与 v23/v44/v60 同族「过热即反向」。镜像双杀象限（盈↓估↓）→ +6.7%
+    # 正比例 75%（正向确认器不进记分卡）。
+    ep_sh = _month_map(cache, "CN_SHCOMP")
+    ep_pe = _month_map(cache, "CN_SHCOMP_PE")
+    ep_keys = sorted(k for k in ep_sh if k in ep_pe and ep_pe[k] > 0)
+    if len(ep_keys) >= 13:
+        (ly, lm), (py, pm_) = ep_keys[-1], ep_keys[-13]
+        e_now = ep_sh[ep_keys[-1]] / ep_pe[ep_keys[-1]]
+        e_prev = ep_sh[ep_keys[-13]] / ep_pe[ep_keys[-13]]
+        e_chg = e_now / e_prev - 1
+        rules.append(ScorecardRule(
+            id="cn_earnings_peak", label="盈利顶（隐含盈利 12 月动量 >+20%）",
+            current=f"盈利指数 12 月动量 {e_chg:+.1%}（{ly}-{lm:02d}）",
+            detail="盈利顶规则（检验 62，上证÷PE 反推隐含盈利，2005-04+ 260 月）：盈利 12 月动量"
+                   " >+20% = 峰值盈利已定价 → 上证 12 月 −17.1%（n=37，正比例仅 19%；半样本"
+                   " −17.8%/−11.6% 同向；episode 3 大段全负——2007-08 双击顶后 −53.1%、"
+                   "2010-11 盈利牛顶 −16.8%、2021-08 盈利顶 −11.6%，35/37 月在负段，唯一大正"
+                   "例外 2008-12 危机底 +80%）；双击/双杀矩阵：双击 −9.1% < 盈利牛 −2.3% <"
+                   " 估值牛 +3.5% < 双杀 +6.7%（正比例 75%，10/13 episode 为正，正向确认器"
+                   "不进记分卡）——A 股年度尺度均值回归极强；盈利 vs PPI +0.32 / 工业增加值"
+                   " +0.33 / 用电 +0.29 = 量价各半的函数",
+            triggered=(e_chg > 0.2), severity="warn",
+        ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

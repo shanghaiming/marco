@@ -2092,6 +2092,28 @@ function CNActivationCard() {
       ? ((agtAuMonth.get(agtKeys[agtKeys.length - 1]) as number) * 1000) /
         (agtAgMonth.get(agtKeys[agtKeys.length - 1]) as number)
       : null;
+  // v62：盈利分解（E = 上证 ÷ PE，月末对齐 → 盈利/估值 12 月动量 + 双击双杀象限）
+  const edcPeMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_SHCOMP_PE", { limit: 400 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) edcPeMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 周频升序覆盖 = 月末
+  });
+  const edcShMonth = new Map<string, number>();
+  shcompDaily.forEach((x) => edcShMonth.set(x.d.slice(0, 7), x.v)); // 日频升序覆盖 = 月末
+  const edcKeys = Array.from(edcPeMonth.keys())
+    .filter((k) => edcShMonth.has(k))
+    .sort();
+  const edcEArr = edcKeys.map(
+    (k) => (edcShMonth.get(k) as number) / (edcPeMonth.get(k) as number),
+  );
+  const edcELast = edcEArr.length ? edcEArr[edcEArr.length - 1] : null;
+  const edcPeLast = edcKeys.length ? (edcPeMonth.get(edcKeys[edcKeys.length - 1]) as number) : null;
+  const edcE12 = edcKeys.length >= 13 ? edcEArr[edcEArr.length - 1] / edcEArr[edcEArr.length - 13] - 1 : null;
+  const edcV12 =
+    edcKeys.length >= 13
+      ? (edcPeMonth.get(edcKeys[edcKeys.length - 1]) as number) /
+          (edcPeMonth.get(edcKeys[edcKeys.length - 13]) as number) -
+        1
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2146,7 +2168,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2855,6 +2877,25 @@ function CNActivationCard() {
           note={`v61 沪银双圈（AG0 收盘+持仓，2012-05+ 175 月）：贵金属高 beta 腿 + 逼空崩塌现场显微镜。体制：中位 4527 元/千克，2015-11 熊底 3202 → 2026-01 泡沫峰 27941（史上最高年 2026 均值 17060）→ 当前 10038（−64%）。当前微观：价 12 月动量 −21%、持仓 12 月动量 −36% = 减仓出清象限（多头认赔离场中）。四象限第三代移植失败（诚实否定）：铜败于时代 beta、银败于 episode 碎片化（减仓出清段 15 段 12 个单月，正负混杂）——v56 的 20/20 全正是国债特有（存量博弈市）。正向确认器（画像）：银温和涨带 +10~30% → 上证 12 月 +10.0%（n=46，半样本 +8.9/+10.5 同向）= risk-on 的贵金属表达；暴涨 >+30% 反而仅 +2.6%（过热衰减）。金银比预警（单一 era 活体复检）：沪版金银比 <60（银贵）后沪金 12 月 −20.5%（15/16 月全负）——但样本全在 2012-13 后泡沫 era；2025-12 起第二次进入 <60 区，正在活体复检中。机制：vs 沪金 ρ=+0.81（货币属性主导）、vs 铜 +0.58（半工业）。当前 ${agtLast !== null ? Math.round(agtLast).toLocaleString() : ""} 元/千克（60 月 ${agtPct !== null ? Math.round(agtPct * 100) + "%" : ""} 分位、全史 ${agtFullPct !== null ? Math.round(agtFullPct * 100) + "%" : ""}），沪金银银比 ${agtGsrLast !== null ? agtGsrLast.toFixed(1) : ""}（中位 72.2，走阔中）——与 v52 国际金银比急走阔互证：银崩后金的下一站是金银比给的。`}
           color={agt12 !== null && (agt12 > 0.3 || agt12 <= -0.3) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="盈利分解温度计（盈利×估值）"
+          values={edcEArr.slice(-60)}
+          current={edcELast}
+          fmt={(v) => Math.round(v).toString()}
+          status={
+            edcE12 === null || edcV12 === null
+              ? { label: "加载中", tone: "warn" }
+              : edcE12 > 0.2
+                ? { label: "盈利顶·前瞻预警", tone: "warn" }
+                : edcE12 > 0.041 && edcV12 > -0.012
+                  ? { label: "双击·峰值定价风险", tone: "warn" }
+                  : edcE12 <= 0.041 && edcV12 <= -0.012
+                    ? { label: "双杀带·历史买点", tone: "ok" }
+                    : { label: "单因子驱动带", tone: "ok" }
+          }
+          note={`v62 盈利分解（E = 上价 ÷ PE，2005-04+ 260 月，零新数据）：价格动量 = 盈利动量 + 估值动量的恒等式解剖。盈利顶信号（记分卡第 38 条）：盈利 12 月动量 >+20% = 峰值盈利已定价 → 上证 12 月 −17.1%（n=37 正比例仅 19%，半样本 −17.8/−11.6 同向；episode 3 大段全负：2007-08 双击顶 −53.1%、2010-11 盈利牛顶 −16.8%、2021-08 盈利顶 −11.6%，35/37 月在负段，唯一大正例外 2008-12 危机底 +80%）。双击/双杀矩阵（年度尺度均值回归极强）：双击 −9.1% < 盈利牛 −2.3% < 估值牛 +3.5% < 双杀 +6.7%（正比例 75%，10/13 episode 为正）——涨上去的会跌、跌下来的会涨，A 股没有趋势延续只有均值回归。年代速写：2006/09/14/20 估值牛（盈利负贡献）、2007 双击、2008/18 估值杀、2021 盈利牛顶、2025 双击修复、2026 双杀。机制：盈利 vs PPI +0.32 / 工业增加值 +0.33 / 用电 +0.29（v55）= 量价各半函数，vs M1 +0.01（存款搬家不进盈利）。当前盈利 12 月动量 ${edcE12 !== null ? (edcE12 >= 0 ? "+" : "") + (edcE12 * 100).toFixed(1) + "%" : ""} × 估值动量 ${edcV12 !== null ? (edcV12 >= 0 ? "+" : "") + (edcV12 * 100).toFixed(1) + "%" : ""} = 双杀象限（PE ${edcPeLast !== null ? edcPeLast.toFixed(1) : ""}）——历史上双杀后 12 月 +6.7%（正比例 75%），与 v42 条件地量、v47 深贴水同族的反向买点带；盈利未到 +20% 预警线（第 38 条安静）。`}
+          color={edcE12 !== null && edcE12 > 0.2 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2987,6 +3028,10 @@ function CNActivationCard() {
         温和涨带 → 上证 +10% 半样本同向（risk-on 确认器）；金银比 &lt;60
         银贵 → 沪金 12 月 −20.5%（15/16 负但 2012-13 单一 era，2025-12
         起活体复检中）。
+        v62 盈利分解（第 38 条上线）：盈利顶 = 隐含盈利 12 月动量 &gt;+20%
+        → 上证 −17.1%（正比例仅 19%、episode 3 大段全负）；双杀象限
+        （盈↓估↓）→ +6.7% 正比例 75% = 反向买点带；当前恰处双杀带
+        （盈利 −7.0% × 估值 −2.3%，PE 12.7 中位附近）。
       </p>
     </div>
   );
@@ -3234,7 +3279,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v61 因子检验成果（61 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v62 因子检验成果（62 族 · 38 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
