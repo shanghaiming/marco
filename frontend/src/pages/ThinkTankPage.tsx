@@ -2618,6 +2618,57 @@ function CNActivationCard() {
     retMed = s[Math.floor(s.length / 2)];
   }
 
+  // v72：中国 10Y−2Y 曲线——美债曲线定律的中国版检验（月频 expanding 分位，判读用）
+  const ncObs = useIndicatorSeries("CN_10Y_2Y_SPREAD", { limit: 7000 }).data?.observations ?? [];
+  const ncM = new Map<string, number>();
+  const ncTm = new Map<string, string>();
+  ncObs.forEach((o) => {
+    if (o.value === null) return;
+    const k = o.timestamp.slice(0, 7);
+    if (!ncTm.has(k) || o.timestamp > (ncTm.get(k) as string)) {
+      ncTm.set(k, o.timestamp);
+      ncM.set(k, Number(o.value));
+    }
+  });
+  const ncKeys = Array.from(ncM.keys()).sort();
+  const ncVals = ncKeys.map((k) => ncM.get(k) as number);
+  const ncPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = ncVals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (ncVals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const ncLastIdx = ncVals.length - 1;
+  const ncLast = ncLastIdx >= 0 ? ncVals[ncLastIdx] : null;
+  const ncPct = ncPctOf(ncLastIdx);
+  const ncMom3 = ncVals.length >= 4 ? ncVals[ncLastIdx] - ncVals[ncLastIdx - 3] : null;
+  // 上证 12 月动量（复用 shcompDaily 月图）
+  const ncShM = new Map<string, number>();
+  shcompDaily.forEach(({ d, v }) => ncShM.set(d.slice(0, 7), v));
+  const ncShKeys = Array.from(ncShM.keys()).sort();
+  const ncSh12 =
+    ncShKeys.length >= 13
+      ? (ncShM.get(ncShKeys[ncShKeys.length - 1]) as number) / (ncShM.get(ncShKeys[ncShKeys.length - 13]) as number) - 1
+      : null;
+  // 画像对照：美曲线 + 中美 10Y 利差（各取最新日）
+  const ncLatestVal = (obs: { timestamp: string; value: string | null }[]): number | null => {
+    let best: number | null = null;
+    let bt = "";
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      if (o.timestamp > bt) {
+        bt = o.timestamp;
+        best = Number(o.value);
+      }
+    });
+    return best;
+  };
+  const ncUsY10 = ncLatestVal(useIndicatorSeries("US_YIELD_10Y", { limit: 3 }).data?.observations ?? []);
+  const ncUsY2 = ncLatestVal(useIndicatorSeries("US_YIELD_2Y", { limit: 3 }).data?.observations ?? []);
+  const ncCnY10 = ncLatestVal(useIndicatorSeries("CN_YIELD_10Y", { limit: 3 }).data?.observations ?? []);
+
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -2671,7 +2722,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3578,6 +3629,28 @@ function CNActivationCard() {
           note={`v71 库存销售比（制造业库存/销售比，月频 1992+ 417 行，零新数据）+ 零售销售需求腿：基钦周期（3-4 年最短宏观周期）正典检验。**四相时钟对股市无分辨力（诚实否定）**：累库/去库 × 强/弱需求四象限的标普 12 月前瞻 +8.5%~+14.8%、正比例 79-84% 几乎无差——教科书库存时钟不择时股市，主动去库（周期底形态）两半 +8.2%/+15.5% 方向同但幅度翻倍只算弱分辨。**水平带反向（样本一边倒诚实注记）**：极高 >80% 分位 → 标普 12 月 +16.3%/85%（n=89）vs 偏低 20-40% 最弱 +3.2%/57%——高库存/销售比集中出现在衰退谷（销售崩得比库存快），本质是「危机后=复苏燃料」大反向家族；但前半样本仅 n=4（1990s-2000s 精益革命期水平单边下、expanding 高分位几乎不触发），n=85 全在后半 = 2015+ 时代现象，era 集中不入信号。**库存与产能正交（ρ=−0.06）**：v70 产能利用率与本族是两条独立供给侧时钟（一个管开工、一个管流转）；对 CPI 各滞后 ρ 仅 +0.10~+0.21 = **库存周期不是通胀周期**——供给侧对通胀的解释力整体坍塌（产能腿 v70 死 + 库存腿本族死），通胀只剩供给冲击腿（v45 能源）与关税腿。极高库存月标普 12 月最差 10% 分位 −6.7% vs 全样本 −8.5% = 高库存不恶化尾部。当前 ${ivLast !== null ? ivLast.toFixed(2) : ""}（expanding ${ivPct !== null ? Math.round(ivPct * 100) + "% 分位" : ""}，3 月动量 ${ivMom3 !== null ? (ivMom3 >= 0 ? "+" : "") + ivMom3.toFixed(2) : ""}）× 零售 12 月 ${retMom12 !== null ? (retMom12 >= 0 ? "+" : "") + retMom12.toFixed(1) + "%" : ""}（${retMom12 !== null && retMed !== null ? (retMom12 > retMed ? "强需求" : "弱需求") : ""}）= **${ivMom3 !== null && retMom12 !== null && retMed !== null ? (ivMom3 > 0 ? "累库" : "去库") + "×" + (retMom12 > retMed ? "强需求" : "弱需求") : ""}（被动去库形态）**；叠加 v70 产能 20% 分位闲置 = 供给双闲（产能闲+库存消化）× 需求强 = 复苏三重确认，唯标普 12 月 +4.8% 已price——盯库存分位跌破 60%（消化完成）与零售动量转弱（被动去库→主动累库的相变）。`}
           color={ivPct !== null && ivPct > 0.6 ? "#34d399" : "#fbbf24"}
         />
+        <GaugeCard
+          title="中国曲线温度计（实体同步器）"
+          subtitle="美债定律的中国版"
+          values={ncVals.slice(-60)}
+          current={ncLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            ncPct === null
+              ? { label: "加载中", tone: "warn" }
+              : ncPct <= 0.2
+                ? { label: "极平·紧缩段", tone: "warn" }
+                : ncPct <= 0.4
+                  ? { label: "偏平", tone: "warn" }
+                  : ncPct <= 0.6
+                    ? { label: "中带", tone: "ok" }
+                    : ncPct <= 0.8
+                      ? { label: "偏陡·宽松段", tone: "ok" }
+                      : { label: "极陡·刺激段", tone: "ok" }
+          }
+          note={`v72 中国 10Y−2Y 曲线（日频 2002+ 6215 行→299 月，零新数据）：美债曲线定律（v2/v20 倒挂=衰退 9/10）的中国版检验，三连否定一肯定。**① 从未倒挂（结构性发现）**：299 个月零倒挂，全史最平仅 2017-05 的 0.05pp——央行直接管理短端，美式倒挂信号在中国体制上不存在；年代中枢 1.07→0.43 结构性走平（2012 后利率市场化+增长下台阶）。极平段（<0.3pp）年表：2013 钱荒 0.18、2017-18 去杠杆 0.05、2025 0.17——极平=流动性紧缩段而非衰退前瞻。**② 股市不定价曲线（诚实否定）**：水平分档非单调（极平 +5.4%/59% vs 偏平 −4.2%/44% vs 极陡 −4.2%/40%），且极平两半翻转（前半 −7.0%/34% → 后半 +5.1%/59%）、极陡两半翻转（−1.5% → +13.9%）——两端皆 era 锁定，美债曲线→美股的映射移植失败；四象限动量（牛陡/熊平/熊陡/走平）前瞻全在 ±2% 内无分辨。**③ 实体同步器（肯定项）**：曲线 vs 工业增加值同期 ρ=+0.51、领先 6 月 +0.64、领先 12 月 +0.65——中国曲线携带的真实信息在实体不在股市（注意水平趋势主导：曲线与工业增速同下台阶，是同步器不是择时器）；vs PPI 领先 12 月仅 +0.32 弱。**④ 独立国产轴**：vs 美国曲线 ρ+0.20、vs 中美利差（v31）−0.23、vs 信用利差（v48）+0.21 皆近正交。当前 ${ncLast !== null ? ncLast.toFixed(2) + "pp" : ""}（expanding ${ncPct !== null ? Math.round(ncPct * 100) + "% 分位" : ""}，3 月动量 ${ncMom3 !== null ? (ncMom3 >= 0 ? "+" : "") + ncMom3.toFixed(2) + "pp" : ""}）——2025-02 谷 0.17 修复至 2026-04 0.49 后再度走平；对照美曲线 ${ncUsY10 !== null && ncUsY2 !== null ? (ncUsY10 - ncUsY2 >= 0 ? "+" : "") + (ncUsY10 - ncUsY2).toFixed(2) + "pp" : ""}（刚出倒挂）、中美 10Y ${ncCnY10 !== null && ncUsY10 !== null ? (ncCnY10 - ncUsY10 >= 0 ? "+" : "") + (ncCnY10 - ncUsY10).toFixed(2) + "pp" : ""} 深倒挂（v31/v50 轴）、上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——曲线极平而股市已跌 9% = 紧缩段后期的中国图景，盯 0.30pp 极平线（跌破=2025 式流动性挤压重演）与陡峭化启动（实体回暖确认，配合 v71 被动去库）。`}
+          color={ncPct !== null && ncPct <= 0.4 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -3966,7 +4039,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v71 因子检验成果（71 族 · 39 条记分卡规则）
+        研究仪表盘 · v4–v72 因子检验成果（72 族 · 39 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
