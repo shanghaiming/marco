@@ -1458,6 +1458,26 @@ function CNActivationCard() {
           return past.filter((x) => x < (rvLast as number)).length / past.length;
         })()
       : null;
+  // v38：铜金比（IMF 月频全史 1992+，两序列月末对齐取比值 → 滚动 60 月分位）
+  const cuMap = new Map<string, number>();
+  (useIndicatorSeries("IMF_COPPER", { limit: 500 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) cuMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const auMap = new Map<string, number>();
+  (useIndicatorSeries("IMF_GOLD", { limit: 500 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) auMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const cgMonths = Array.from(cuMap.keys()).filter((k) => auMap.has(k)).sort();
+  const cgSeries = cgMonths.map((k) => (cuMap.get(k) as number) / (auMap.get(k) as number));
+  const cgLast = cgSeries.length ? cgSeries[cgSeries.length - 1] : null;
+  const cgPct =
+    cgSeries.length >= 61
+      ? (() => {
+          const past = cgSeries.slice(-61, -1);
+          return past.filter((x) => x < (cgLast as number)).length / past.length;
+        })()
+      : null;
+  const cg12 = cgSeries.length >= 13 ? (cgSeries[cgSeries.length - 1] / cgSeries[cgSeries.length - 13] - 1) * 100 : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1512,7 +1532,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1816,6 +1836,23 @@ function CNActivationCard() {
           note={`v37 A 股版 Sell in May 稳健成立（1997+）：11-4 月 +1.46%/月（胜率 58%）vs 5-10 月 −0.22%/月（胜率 49%），差 1.68pp/月；前后半子样本同号（+1.90/+1.02 vs −0.32/−0.17），SPX 同口径差仅 0.27pp——A 股结构性现象（年初信贷投放+两会政策预期+分红节奏），美股已被套利掉。春季躁动（2-4 月）衰减中：前半 +3.10%/月 → 后半 +1.00%/月（3 月已翻负），2 月仍是全年最强月（+2.5%、胜率 73%）。可操作性：仅持 11-4 月年化几何 +7.45% vs 全年持有 +4.42%（扣 0.6%/年换手仍显著）。当前 ${new Date().getMonth() + 1} 月历史均值 ${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()] >= 0 ? "+" : ""}${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()].toFixed(1)}%、胜率 ${[52, 73, 53, 57, 50, 53, 47, 50, 47, 47, 60, 52][new Date().getMonth()]}%。`}
           color={[10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? "#5eead4" : "#fbbf24"}
         />
+        <GaugeCard
+          title="铜金比（增长/恐慌赛跑）"
+          values={cgSeries.slice(-60)}
+          current={cgLast}
+          fmt={(v) => v.toFixed(2)}
+          status={
+            cgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : cgPct !== null && cgPct < 0.2
+                ? { label: "恐慌主导区·SPX 反向买点", tone: "ok" }
+                : cgPct !== null && cgPct > 0.8
+                  ? { label: "增长过热区", tone: "warn" }
+                  : { label: "中位区间", tone: "ok" }
+          }
+          note={`v38 铜博士/金恐慌（IMF 全史 1992+）：铜金比滚动 60 月分位 &lt;20%（恐慌压倒增长）→ SPX 12 月中位 +16.1%（n=79）vs &gt;80% +6.4%，ρ=−0.53——两半子样本 +17.0%/+15.5% 稳健、趋势免疫同比口径 ρ=−0.28 仍活，与 v36 VIX 买恐慌互证；诚实否定：对上证不稳定（前半极高桶 +33.4% vs 后半 −10.6% 翻转，不落地）；铜价单独 &lt;20% 分位 → 上证 +8.1%（铜便宜=工业弱=刺激预期）。当前比值 ${cgLast !== null ? cgLast.toFixed(2) : ""}、滚动 ${cgPct !== null ? Math.round(cgPct * 100) + "%" : ""} 分位、12 月 ${cg12 !== null ? (cg12 >= 0 ? "+" : "") + cg12.toFixed(0) + "%" : ""}——2026-03 曾创历史最低 2.58（恐慌极值）后修复。`}
+          color={cgPct !== null && cgPct < 0.2 ? "#5eead4" : cgPct !== null && cgPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -1856,6 +1893,10 @@ function CNActivationCard() {
         = 93% 分位正处买恐慌区；低波打破与 VRP 在美股均不复制。v37
         季节性：A 股版 Sell in May 稳健成立（11-4 月 +1.46%/月 vs 5-10
         月 −0.22%，SPX 差仅 0.27 已被套利）、春季躁动衰减中（3 月翻负）。
+        v38 铜金比：比值恐慌底（滚动分位 &lt;20%）→ SPX 12 月 +16.1%
+        vs 增长顶 +6.4%（ρ=−0.53，两半+趋势免疫三重稳健，与 v36 买恐
+        慌互证）；对上证翻转不稳定不落地；2026-03 曾创历史最低 2.58
+        后修复（当前 39% 分位中低区）。
       </p>
     </div>
   );
@@ -2103,7 +2144,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v37 因子检验成果（37 族 · 32 条记分卡规则）
+        研究仪表盘 · v4–v38 因子检验成果（38 族 · 32 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
