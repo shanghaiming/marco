@@ -538,6 +538,28 @@ def _fetch_foreign_hist(symbol: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+@lru_cache(maxsize=1)
+def _fetch_hog_spot() -> pd.DataFrame:
+    """生猪现货周频指数表（2015-01 起，含指数/均线/成交均价）。"""
+    try:
+        df = ak.index_hog_spot_price()
+        return df if df is not None and not df.empty else pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+
+
+def _hog_spot_adapter(df: pd.DataFrame) -> list[Observation]:
+    """生猪成交均价（周，元/公斤）：日期 | 成交均价——猪周期/CPI 食品之王的温度计。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("日期"))
+        value = _safe_decimal(row.get("成交均价"))
+        if ts is None or value is None or value <= 0:
+            continue
+        obs.append(Observation("CN_HOG_SPOT", ts, value))
+    return obs
+
+
 def _foreign_hist_close_adapter(series_id: str):
     """外盘主连日线（新浪）：date | close（小写列名，区别于内盘的 日期|收盘价）。"""
     def _adapter(df: pd.DataFrame) -> list[Observation]:
@@ -776,6 +798,9 @@ _CATALOG = [
                  description="2016-11 起日频（美元/盎司，外盘主连 GC）：国际金价——沪金溢价的国际腿。"),
     IndicatorDef("GL_SILVER_COMEX", "GL_SILVER_COMEX", "COMEX白银主力连续收盘价", "D", "usd_per_oz", "commodities", "GL",
                  description="2016-11 起日频（美元/盎司，外盘主连 SI）：国际银价——金银比（避险 vs 工业的相对定价）的银腿。"),
+    # v53 — 猪周期
+    IndicatorDef("CN_HOG_SPOT", "CN_HOG_SPOT", "生猪现货成交均价", "W", "cny_per_kg", "commodities", "CN",
+                 description="2015-01 起周频（元/公斤）：猪价=CPI 食品之王——能繁去化与猪周期（2019 非瘟超级周期、2023-26 磨底深亏）的温度计。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -893,6 +918,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_GOLD_CLOSE": ("futures_main_sina", "AU0", _futures_close_adapter("CN_GOLD_CLOSE")),
     "GL_GOLD_COMEX": ("foreign_hist", "GC", _foreign_hist_close_adapter("GL_GOLD_COMEX")),
     "GL_SILVER_COMEX": ("foreign_hist", "SI", _foreign_hist_close_adapter("GL_SILVER_COMEX")),
+    # v53 — 猪周期
+    "CN_HOG_SPOT": ("hog_spot", None, _hog_spot_adapter),
 }
 
 
@@ -973,6 +1000,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_freight_index()
             elif kind == "foreign_hist":
                 df = _fetch_foreign_hist(payload or "")
+            elif kind == "hog_spot":
+                df = _fetch_hog_spot()
             elif kind == "futures_main_sina":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")

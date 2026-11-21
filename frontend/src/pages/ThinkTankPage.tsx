@@ -1848,6 +1848,29 @@ function CNActivationCard() {
           return past.filter((x) => x < (gsrLast as number)).length / past.length;
         })()
       : null;
+  // v53：猪周期（周频成交均价 → 月均 → 滚动 60 月分位；成本线约 13 元/公斤）
+  const hogMonthAgg = new Map<string, number[]>();
+  (useIndicatorSeries("CN_HOG_SPOT", { limit: 700 }).data?.observations ?? []).forEach((o) => {
+    if (o.value === null) return;
+    const m = o.timestamp.slice(0, 7);
+    const arr = hogMonthAgg.get(m);
+    if (arr) arr.push(Number(o.value));
+    else hogMonthAgg.set(m, [Number(o.value)]);
+  });
+  const hogKeys = Array.from(hogMonthAgg.keys()).sort();
+  const hogArr = hogKeys.map((k) => {
+    const a = hogMonthAgg.get(k) as number[];
+    return a.reduce((s, x) => s + x, 0) / a.length;
+  });
+  const hogLast = hogArr.length ? hogArr[hogArr.length - 1] : null;
+  const hogPct =
+    hogArr.length >= 61
+      ? (() => {
+          const past = hogArr.slice(-61, -1);
+          return past.filter((x) => x < (hogLast as number)).length / past.length;
+        })()
+      : null;
+  const hogMin = hogArr.length ? Math.min(...hogArr) : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1902,7 +1925,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2446,6 +2469,23 @@ function CNActivationCard() {
           note={`v52 金银比（COMEX 金/银，2016-11+）：金=纯避险+货币，银=半避险半工业——比值走阔=避险主导、工业弱；收窄=工业过热或投机逼仓。机制（最强工业反向同步器）：GSR 12 月变化 vs 铜 ρ=−0.66、vs 标普 −0.51、vs BDI −0.44（工业熄火时金相对银跑赢）。诚实否定：高分位后银 12 月 +62.5% 看似强劲，但 n=13 集中 2025-04/05 单一事件（GSR 100 峰=银逼空前夜），可评窗口全在贵金属牛内——降格画像不进记分卡。体制：2017 低 74 → 2020-04 COVID 峰 112 → 2021 重开 72 → 2026-01 银逼空 GSR 崩至 52.5（银 116.55）→ 银崩 −64% 至 41.6、金距峰 5446 也 −35%，GSR 重新走阔至 ${gsrLast !== null ? gsrLast.toFixed(1) : ""}（${gsrPct !== null ? Math.round(gsrPct * 100) + "%" : ""} 分位、近 3 月 +17.5% 急走阔）——投机泡沫通缩 + 工业读数走弱的合成信号，与铜金比（v38）互证。`}
           color={gsrPct !== null && (gsrPct > 0.8 || gsrPct < 0.2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="猪周期温度计（生猪现货均价）"
+          values={hogArr.slice(-60)}
+          current={hogLast}
+          fmt={(v) => v.toFixed(1) + " 元/kg"}
+          status={
+            hogLast === null
+              ? { label: "加载中", tone: "warn" }
+              : hogLast < 13
+                ? { label: "深亏磨底·周期燃料", tone: "ok" }
+                : hogPct !== null && hogPct > 0.8
+                  ? { label: "高价·CPI 冲击", tone: "warn" }
+                  : { label: "中带", tone: "ok" }
+          }
+          note={`v53 猪周期（现货成交均价 2015+ 周频月均）：猪价=CPI 食品之王（vs CPI 同期 ρ=+0.51），能繁母猪 10 个月生物学时滞自成周期。四轮峰逐级降低：2016-05 20.8 → 2020-02 38.7（非瘟超级周期）→ 2022-10 26.6 → 2024-08 20.5（规模场化+产能韧性）。诚实否定：猪价急涨桶上证 12 月 +10.4%/深跌桶 −4.8%（ρ=+0.51）看似信号，但 2025-26 现场反例——猪价深跌至今而上证 12 月 +26.7%，且后半样本猪价→CPI 传导减弱（急涨桶 CPI 前半 +2.7% → 后半 +0.5%，权重调整+核心通胀弱化）——降格画像不进记分卡。机制：猪急涨+PPI 负的结构性两难月（n=21）CPI +2.5% 而上证 12 月后 +12.9%（宽松对冲压过通胀约束）。当前 ${hogLast !== null ? hogLast.toFixed(1) : ""} 元/公斤 = ${hogPct !== null ? Math.round(hogPct * 100) + "%" : "全史"} 分位${hogMin !== null && hogLast !== null && hogLast <= hogMin + 0.05 ? "、全史最低" : ""}——距成本线 13 约 −31%，2024 以来 40% 月份深亏 = 能繁去化燃料（10 个月时滞的 2027 反转与 CPI 上行期权）；与 PPI ${ppiLast !== null ? ppiLast.toFixed(1) : ""}%（v45 能源 92% 分位）构成「工业通胀+食品通缩」的 CPI 结构分裂：政策空间被 PPI 约束而 CPI 无虞。`}
+          color={hogLast !== null && hogLast < 13 ? "#5eead4" : hogPct !== null && hogPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2537,7 +2577,12 @@ function CNActivationCard() {
         （vs 铜 ρ=−0.66、vs 标普 −0.51）——2026-01 银逼空 GSR 崩至
         52.5 后，银 −64%、金 −35%，GSR 急走阔 +17.5%/3 月至 85 =
         投机通缩+工业走弱合成信号，与铜金比（v38）互证；高分位
-        前瞻被 2025-04 单一事件污染诚实归档。
+        前瞻被 2025-04 单一事件污染诚实归档。v53 猪周期：猪价 vs CPI
+        ρ=+0.51 食品之王，四轮峰逐级降低（规模场化）；当前 8.9 元/公斤
+        = 全史最低、距成本线 −31%，深亏即能繁去化燃料 = 2027 猪价
+        反转与 CPI 上行期权；猪急涨/深跌桶的股市前瞻被 2025-26 现场
+        反例否定（猪崩而上证 +26.7%）降格画像；与 PPI 高通胀构成
+        「工业通胀+食品通缩」CPI 结构分裂。
       </p>
     </div>
   );
@@ -2785,7 +2830,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v52 因子检验成果（52 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v53 因子检验成果（53 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

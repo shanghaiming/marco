@@ -741,6 +741,27 @@ def test_fetch_gold_legs(monkeypatch):
     _fetch_foreign_hist.cache_clear()
 
 
+def test_fetch_cn_hog_spot(monkeypatch):
+    """v53：生猪现货周频成交均价（元/公斤），坏行与零值剔除。"""
+    from datetime import date
+
+    from app.connectors.akshare import _fetch_hog_spot
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2015, 1, 5), date(2026, 11, 16), "坏行"],
+            "指数": [92.88, 59.42, 60.0],
+            "成交均价": [13.49, 8.63, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.index_hog_spot_price", lambda: fake_df)
+    obs = c.fetch_series("CN_HOG_SPOT")
+    got = [(o.timestamp.year, float(o.value)) for o in obs]
+    assert got == [(2015, 13.49), (2026, 8.63)]
+    _fetch_hog_spot.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()
