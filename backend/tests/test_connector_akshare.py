@@ -762,6 +762,39 @@ def test_fetch_cn_hog_spot(monkeypatch):
     _fetch_hog_spot.cache_clear()
 
 
+def test_fetch_cn_electricity(monkeypatch):
+    """v55：全社会/二产用电量同比（'YYYY.MM' 统计时间 + 同比列，共享一次抓取）。"""
+    from app.connectors.akshare import _fetch_society_electricity
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "统计时间": ["2003.12", "2026.8", "坏行", "2026"],
+            "全社会用电量同比": [15.29, 4.3, None, 5.0],
+            "第二产业用电量同比": [16.6, 4.4, -9.0, 5.0],
+        }
+    )
+    calls = {"n": 0}
+
+    def fake_elec():
+        calls["n"] += 1
+        return fake_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_society_electricity", fake_elec)
+    obs_all = c.fetch_series("CN_ELECTRICITY_YOY")
+    obs_s2 = c.fetch_series("CN_ELECTRICITY_SEC2_YOY")
+    assert calls["n"] == 1  # lru_cache 共享
+    assert [(o.timestamp.year, o.timestamp.month, float(o.value)) for o in obs_all] == [
+        (2003, 12, 15.29),
+        (2026, 8, 4.3),
+    ]
+    assert [(o.timestamp.year, o.timestamp.month, float(o.value)) for o in obs_s2] == [
+        (2003, 12, 16.6),
+        (2026, 8, 4.4),
+    ]
+    _fetch_society_electricity.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

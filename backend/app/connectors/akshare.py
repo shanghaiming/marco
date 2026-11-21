@@ -560,6 +560,38 @@ def _hog_spot_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+@lru_cache(maxsize=1)
+def _fetch_society_electricity() -> pd.DataFrame:
+    """全社会用电量表（能源局，2003-12 起月频，含分项同比）。"""
+    try:
+        df = ak.macro_china_society_electricity()
+        return df if df is not None and not df.empty else pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+
+
+def _electricity_yoy_adapter_factory(series_id: str, col: str):
+    """用电量同比（月，%）：统计时间 'YYYY.MM' | 指定同比列。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            raw = str(row.get("统计时间", ""))
+            parts = raw.split(".")
+            if len(parts) != 2:
+                continue
+            try:
+                ts = datetime(int(parts[0]), int(parts[1]), 1)
+            except ValueError:
+                continue
+            value = _safe_decimal(row.get(col))
+            if value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 def _foreign_hist_close_adapter(series_id: str):
     """外盘主连日线（新浪）：date | close（小写列名，区别于内盘的 日期|收盘价）。"""
     def _adapter(df: pd.DataFrame) -> list[Observation]:
@@ -801,6 +833,11 @@ _CATALOG = [
     # v53 — 猪周期
     IndicatorDef("CN_HOG_SPOT", "CN_HOG_SPOT", "生猪现货成交均价", "W", "cny_per_kg", "commodities", "CN",
                  description="2015-01 起周频（元/公斤）：猪价=CPI 食品之王——能繁去化与猪周期（2019 非瘟超级周期、2023-26 磨底深亏）的温度计。"),
+    # v55 — 全社会用电量（克强指数成分）
+    IndicatorDef("CN_ELECTRICITY_YOY", "CN_ELECTRICITY_YOY", "全社会用电量同比", "M", "%", "activity", "CN",
+                 description="2003-12 起月频：克强指数成分——用电量不会说谎的实体经济硬温度计。"),
+    IndicatorDef("CN_ELECTRICITY_SEC2_YOY", "CN_ELECTRICITY_SEC2_YOY", "第二产业用电量同比", "M", "%", "activity", "CN",
+                 description="2003-12 起月频：工业用电=工业活动最硬的 proxies（比 PMI 更少主观）。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -920,6 +957,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "GL_SILVER_COMEX": ("foreign_hist", "SI", _foreign_hist_close_adapter("GL_SILVER_COMEX")),
     # v53 — 猪周期
     "CN_HOG_SPOT": ("hog_spot", None, _hog_spot_adapter),
+    # v55 — 全社会用电量（克强指数成分）
+    "CN_ELECTRICITY_YOY": ("electricity", None, _electricity_yoy_adapter_factory("CN_ELECTRICITY_YOY", "全社会用电量同比")),
+    "CN_ELECTRICITY_SEC2_YOY": ("electricity", None, _electricity_yoy_adapter_factory("CN_ELECTRICITY_SEC2_YOY", "第二产业用电量同比")),
 }
 
 
@@ -1002,6 +1042,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_foreign_hist(payload or "")
             elif kind == "hog_spot":
                 df = _fetch_hog_spot()
+            elif kind == "electricity":
+                df = _fetch_society_electricity()
             elif kind == "futures_main_sina":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")

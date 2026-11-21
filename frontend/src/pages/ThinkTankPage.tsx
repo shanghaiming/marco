@@ -1889,6 +1889,26 @@ function CNActivationCard() {
       : null;
   const ppiL = ppi.length ? ppi[ppi.length - 1] : null;
   const cpiL = cpiMap.size ? (cpiMap.get(Array.from(cpiMap.keys()).sort().slice(-1)[0]) as number) : null;
+  // v55：全社会用电量（克强指数成分的实体硬温度计：月度同比直读 + 滚动 60 月分位 + 二产腿画像）
+  const eleMap = new Map<string, number>();
+  (useIndicatorSeries("CN_ELECTRICITY_YOY", { limit: 260 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) eleMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const eleKeys = Array.from(eleMap.keys()).sort();
+  const eleArr = eleKeys.map((k) => eleMap.get(k) as number);
+  const eleLast = eleArr.length ? eleArr[eleArr.length - 1] : null;
+  const elePct =
+    eleArr.length >= 61
+      ? (() => {
+          const past = eleArr.slice(-61, -1);
+          return past.filter((x) => x < (eleLast as number)).length / past.length;
+        })()
+      : null;
+  const ele2Obs = useIndicatorSeries("CN_ELECTRICITY_SEC2_YOY", { limit: 260 }).data?.observations;
+  const ele2Last =
+    ele2Obs && ele2Obs.length && ele2Obs[ele2Obs.length - 1].value !== null
+      ? Number(ele2Obs[ele2Obs.length - 1].value)
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1943,7 +1963,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2521,6 +2541,23 @@ function CNActivationCard() {
           note={`v54 PPI−CPI 剪刀差（1995+ 月度，零新数据）：涨价是否传导到终端 = 上下游利润再分配。体制：中位 −1.6pp（CPI 常年略高），极值 2015-08 通缩底 −7.9 vs 2021-10 煤电危机 +12.0；年代剧变 2012-15 产能过剩 −4~−6.7 → 2017 供改 +4.8 → 2021 +7.2 → 2023-25 需求弱负区 → 2026 急转正。机制（v45/v46/v53 汇合点）：vs 能源 ρ=+0.86、vs 螺纹 +0.68、vs 猪价 −0.68（猪涨压 CPI 缩剪刀差——猪是剪刀差的对手盘）、vs PPI +0.81 而 vs CPI 仅 −0.01 = 剪刀差几乎完全由 PPI 驱动。前瞻（诚实否定）：分位两端皆弱（>80% −2.7% / &lt;20% −3.8% / 中间 +2.7%，ρ=+0.01 无单调），水平 &gt;+4pp 后上证 12 月 −5.3%（n=30）但半样本前半 +1.4%/后半 −5.3% 翻转、事件结局混杂（2005-06 +54.7% vs 2021-04 −11.6%）——降格画像不进记分卡。当前 PPI ${ppiL !== null ? (ppiL >= 0 ? "+" : "") + ppiL.toFixed(1) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""} = ${pscLast !== null ? (pscLast >= 0 ? "+" : "") + pscLast.toFixed(1) + "pp" : ""}（${pscPct !== null ? Math.round(pscPct * 100) + "%" : ""} 分位）——90% 分位上游挤压：涨价停在中间环节，下游利润率承压，与能源 92% 分位（v45）、猪 0% 分位（v53）构成完整的「成本推进型非均衡通胀」画像。`}
           color={pscLast !== null && (pscLast > 4 || pscLast < -2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="用电量温度计（克强指数成分）"
+          values={eleArr.slice(-60)}
+          current={eleLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+          status={
+            eleLast === null
+              ? { label: "加载中", tone: "warn" }
+              : elePct !== null && elePct > 0.8
+                ? { label: "过热·实体逆风", tone: "warn" }
+                : elePct !== null && elePct < 0.2
+                  ? { label: "失速·政策倒计时", tone: "warn" }
+                  : { label: "温和区", tone: "ok" }
+          }
+          note={`v55 全社会用电量同比（2003+ 月度）：克强指数三要素之首——用电不说谎：无库存、无价格、无调查偏差。硬数据互证：vs 工业增加值 ρ=+0.56、二产用电 vs 螺纹 12 月涨幅 ρ=+0.48、vs 能源涨幅 ρ=+0.65（v45/v46 同源）。体制三级台阶：2004-14 中枢 10.3% → 2015-19 5.1% → 2022-26 3.8~8.3%，2015 断崖与疫情 V 型（2020-02 −7.8% → 2021 均值 +15.7%）皆为外生冲击。前瞻（诚实降格）：过热 >80% 分位后上证 12 月 −6.9%（n=42，半样本 −10.0%/−5.9% 似稳健），但段级解剖 5 段中 2018 段 7/11 月为正（+3.0%）、2024-02 反例 +10.6%——两段反例挡在规则门外，降格画像。当前 ${eleLast !== null ? (eleLast >= 0 ? "+" : "") + eleLast.toFixed(1) + "%" : ""}（${elePct !== null ? Math.round(elePct * 100) + "%" : ""} 分位，二产 ${ele2Last !== null ? (ele2Last >= 0 ? "+" : "") + ele2Last.toFixed(1) + "%" : ""}）= 2026 均值 5.1% 精确回到 2015-19 中枢，较 2004-14 腰斩——实体「新常态」而非失速；数据滞后约 2.5 个月（最新 2026-09）。`}
+          color={elePct !== null && (elePct > 0.8 || elePct < 0.2) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2622,6 +2659,10 @@ function CNActivationCard() {
         −0.68，几乎完全由 PPI 驱动）；前瞻两端皆弱且半样本翻转
         诚实归档；当前 +5.0pp = 90% 分位 = 涨价停在中间环节的
         上游挤压，下游利润率承压——成本推进型非均衡通胀的完整画像。
+        v55 全社会用电量：克强指数成分的实体硬温度计（vs 工业增加值
+        ρ=+0.56、vs 能源 +0.65）；过热 >80% 分位前瞻 −6.9% 但 2018
+        与 2024 两段反例诚实降格；当前 +3.9%（24% 分位）= 精确回到
+        2015-19 中枢 5.1%，实体「新常态」而非失速（滞后约 2.5 月）。
       </p>
     </div>
   );
@@ -2869,7 +2910,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v54 因子检验成果（54 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v55 因子检验成果（55 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
