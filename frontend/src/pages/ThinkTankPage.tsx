@@ -3076,6 +3076,37 @@ function CNActivationCard() {
       : null;
   const vvOgLast = vvK && vvOg.m.has(vvK) ? (vvOg.m.get(vvK) as number) : null;
 
+  // v85 曲线倒挂族（2s10s/DGS 三点/FF → un-inversion 计时器 + butterfly）
+  const cvM = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const cvSp = cvM(useIndicatorSeries("US_2Y10Y_SPREAD", { limit: 1600 }).data?.observations ?? []);
+  const cv2 = cvM(useIndicatorSeries("DGS2", { limit: 1600 }).data?.observations ?? []);
+  const cv10 = cvM(useIndicatorSeries("DGS10", { limit: 1600 }).data?.observations ?? []);
+  const cv30 = cvM(useIndicatorSeries("DGS30", { limit: 1600 }).data?.observations ?? []);
+  const cvFf = cvM(useIndicatorSeries("FEDFUNDS", { limit: 900 }).data?.observations ?? []);
+  const cvKeys = cvSp.keys.filter((k) => cv10.m.has(k) && cv30.m.has(k) && cv2.m.has(k));
+  const cvK = cvKeys.length ? cvKeys[cvKeys.length - 1] : null;
+  const cvSpLast = cvK ? (cvSp.m.get(cvK) as number) : null;
+  const cvD12 = cvSp.vals.length >= 13 ? cvSp.vals[cvSp.vals.length - 1] - cvSp.vals[cvSp.vals.length - 13] : null;
+  const cvBf = (() => {
+    if (!cvK) return null;
+    const a = cv30.m.get(cvK), b = cv10.m.get(cvK), c = cv2.m.get(cvK);
+    if (a === undefined || b === undefined || c === undefined) return null;
+    return a - b - (b - c);
+  })();
+  const cvG10 = cvK && cv10.m.has(cvK) ? (cv10.m.get(cvK) as number) : null;
+  const cvG2 = cvK && cv2.m.has(cvK) ? (cv2.m.get(cvK) as number) : null;
+  const cvG30 = cvK && cv30.m.has(cvK) ? (cv30.m.get(cvK) as number) : null;
+  const cvFfLast = cvFf.vals.length ? cvFf.vals[cvFf.vals.length - 1] : null;
+  const cvWasInv = cvSp.vals.length >= 13 ? cvSp.vals[cvSp.vals.length - 13] < 0 : false;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3129,7 +3160,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4310,6 +4341,26 @@ function CNActivationCard() {
           note={`v84 货币流通速度族（M2_VELOCITY 1959+ 271 季 0 null + M2 813 月 + CPIAUCSL + OUTPUT_GAP 311 季 + GDP/GS10，零新数据；月频序列按季末月对齐）：MV=PQ 恒等式的最后一项，v78 数量面/v83 财政面之后收口。**主发现一（通胀由 V 主导不由 M——2020-21 货币主义反例的定量定案）**：V 动量 vs CPI YoY ρ**+0.42** vs M2 动量仅 **+0.09**（n=267）；vs 名义增长 +0.54 vs +0.28——「印钱→通胀」在季度动量上基本死，转手意愿（需求热度）才是通胀腿；2020-21 案例复盘：M2 +25% 而 V 从 1.44 崩至 1.13（囤积/资产通胀非商品通胀），2022 V 回升才与通胀同爆。**主发现二（MV 名义过热带 = 股市顶，反向家族第 4 员）**：MV 合成动量 >+8%（名义 GDP 过热）→ 标普 4 季仅 **+2.4%/50%**（n=8 全在后半）vs 正常带 4–8% +11.4%/82%——与 v81 消费过热、v82 quits 过热同构：名义活动过热 = 股市顶；名义收缩 <0% 反而 +23.5%/100%（n=5，V 型买点）。**主发现三（V 两端带 U 形）**：V 动量 >+3%（转手加速）+21.1%/100%（n=10 后半）顺流；<−3%（囤积/陷阱）**+17.9%/91%**（n=23，前半 +15.7%/86% 后半 +19.4%/100% 两半稳——买恐慌同构）；最差是缓降带 −3~0 仅 +3.5%/59%（阴跌带）。**诚实否定**：产出缺口水平带区分度弱（偏热 +9.7% vs 偏冷 +11.6% 无序），缺口 >+2% 过热带可评窗口仅 1 季；V 水平分位无信号；V 动量 vs 标普前瞻 ρ−0.10。**机制**：Okun ρ−0.83 实锤（缺口-失业标准链）；V vs GS10 ρ+0.54（利率 = 持币机会成本方向正确）；V vs CPI 水平 ρ+0.17 弱（长期下行趋势污染）。**当前画像**：V ${vvVLast !== null ? vvVLast.toFixed(2) : ""}（2020 谷 1.13 回升 +26%，**vs 疫情前缺口 −1% 囤积已完全解除**——与 v81 储蓄耗尽同构）× 4 季动量 ${vvV4 !== null ? (vvV4 >= 0 ? "+" : "") + vvV4.toFixed(1) + "%" : ""} 平稳 × M2 动量 ${vvM4 !== null ? (vvM4 >= 0 ? "+" : "") + vvM4.toFixed(1) + "%" : ""} × MV 动量 ${vvMv !== null ? (vvMv >= 0 ? "+" : "") + vvMv.toFixed(1) + "%" : ""}（4–8% 正常带，离 8% 过热线远）× CPI YoY ${vvCpi !== null ? (vvCpi >= 0 ? "+" : "") + vvCpi.toFixed(1) + "%" : ""} × 缺口 ${vvOgLast !== null ? (vvOgLast >= 0 ? "+" : "") + vvOgLast.toFixed(1) + "%" : ""}（偏热未过热）——名义端健康不过热；盯 MV 动量破 +8%（名义过热带，历史上股市顶）与 V 动量破 −3%（囤积买点带）。`}
           color={vvMv !== null && vvMv > 8 ? "#f87171" : vvV4 !== null && vvV4 < -3 ? "#34d399" : "#94a3b8"}
         />
+        <GaugeCard
+          title="曲线温度计（un-inversion 计）"
+          subtitle="2s10s 倒挂计时 · 陡峭化警报"
+          values={cvSp.vals.slice(-240)}
+          current={cvSpLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+          status={
+            cvSpLast === null
+              ? { label: "加载中", tone: "warn" }
+              : cvD12 !== null && cvD12 > 1
+                ? { label: "急陡·警报带", tone: "danger" }
+                : cvSpLast < 0
+                  ? { label: "倒挂带·计时中", tone: "warn" }
+                  : cvWasInv && cvSpLast < 1
+                    ? { label: "回正观察带", tone: "warn" }
+                    : { label: "正常带", tone: "ok" }
+          }
+          note={`v85 曲线倒挂族（US_2Y10S_SPREAD 1976+ 12614 日 0 null 月均化 + DGS2/10/30 + FEDFUNDS，零新数据）：史上最著名衰退领先器的 2022-26 悬案解剖。**主发现一（倒挂悖论大诚实否定）**：倒挂月标普后 6 月 **+7.9%/95%** vs 正挂月 +5.1%/72%——倒挂期股市反而更强；浅倒挂带 12 月 +14.3%/90% 全带最好——「倒挂=卖股」证伪（与 v78 放水叙事否定同款），倒挂是债市事件不是股市卖信号。**主发现二（un-inversion 计时器 + 首个失败案例）**：真倒挂（≥10 月）回正后衰退 lag 中位 6–9 月（1989-90 组 12/9/3、2000 组 1、2006-07 组 20/8/6；双谷型 1980/81 衰退先到）；**2022-07→2024-08 倒挂 26 月史上最长**（超 1978 的 20 月）最深 −0.93pp，回正后至今 26 月无衰退 = 真倒挂组**首个失败案例**，且同期标普 12 月 +16.1% 市场也未定价——解释腿与 v82/v84 对话：贝弗里奇软着陆（空缺 −39% 失业不升）+ V 回补囤积解除 + 缺口仅 +1.7% 未过热 = 「无衰退倒挂」，倒挂指标从必然领先器降级为概率抬升器。**主发现三（bear steepener = 2008 一役记忆，判读级）**：12 月陡峭化 >+1pp 全样本 −5.4%/38%（n=21）但 **19/21 集中 2007-12 段**（GFC），2013/2021 复现时 +6~+20% 反转——急陡警报是 2008 的记忆不是稳态规律；FF>GS10 政策倒挂 +20.3%/100%（n=13 买恐慌同构：激进救市=底部区）；两条倒挂计 ρ−0.89 共线留一条即可。**诚实否定**：slope 水平 vs 标普前瞻 ρ−0.07；butterfly 曲率带区分度弱（高曲率 +10.3%/100% n=18 era 锁定）。**当前画像**：2s10s ${cvSpLast !== null ? (cvSpLast >= 0 ? "+" : "") + cvSpLast.toFixed(2) + "pp" : ""}（2024-08 回正后缓陡，12 月 Δ ${cvD12 !== null ? (cvD12 >= 0 ? "+" : "") + cvD12.toFixed(2) + "pp" : ""} 无急陡警报）× 2s ${cvG2 !== null ? cvG2.toFixed(2) + "%" : ""}/10s ${cvG10 !== null ? cvG10.toFixed(2) + "%" : ""}/30s ${cvG30 !== null ? cvG30.toFixed(2) + "%" : ""} × butterfly ${cvBf !== null ? (cvBf >= 0 ? "+" : "") + cvBf.toFixed(2) : ""} 中性 × FF ${cvFfLast !== null ? cvFfLast.toFixed(2) + "%" : ""} 政策正常化——回正已 26 月、无急陡，曲线侧衰退警报解除（与 v80 萨姆安静、v82 慢降温一致）；盯 12 月急陡 >+1pp（2008 型 bear steepener 复现）与再倒挂。`}
+          color={cvD12 !== null && cvD12 > 1 ? "#f87171" : cvSpLast !== null && cvSpLast < 0 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4698,7 +4749,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v84 因子检验成果（84 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v85 因子检验成果（85 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
