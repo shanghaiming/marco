@@ -684,7 +684,7 @@ def test_fetch_cn_usdcny_spot(monkeypatch):
 
 
 def test_fetch_gold_legs(monkeypatch):
-    """v51：沪金 AU0（内盘主连 日期|收盘价）与 COMEX GC（外盘主连 date|close）。"""
+    """v51/v52：沪金 AU0（内盘主连 日期|收盘价）与 COMEX GC/SI（外盘主连 date|close，按 symbol 缓存）。"""
     from datetime import date
 
     from app.connectors.akshare import _fetch_foreign_hist
@@ -702,12 +702,18 @@ def test_fetch_gold_legs(monkeypatch):
             "close": [1210.5, 3538.5, -1],
         }
     )
+    fake_si = pd.DataFrame(
+        {
+            "date": [date(2016, 11, 21), date(2026, 11, 20)],
+            "close": [16.5, 41.55],
+        }
+    )
     calls = {"n": 0}
+    table = {"GC": fake_gc, "SI": fake_si}
 
     def fake_foreign(symbol):
         calls["n"] += 1
-        assert symbol == "GC"
-        return fake_gc
+        return table[symbol]
 
     monkeypatch.setattr(
         "app.connectors.akshare.ak.futures_main_sina",
@@ -716,7 +722,9 @@ def test_fetch_gold_legs(monkeypatch):
     monkeypatch.setattr("app.connectors.akshare.ak.futures_foreign_hist", fake_foreign)
     obs_au = c.fetch_series("CN_GOLD_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
     obs_gc = c.fetch_series("GL_GOLD_COMEX")
-    assert calls["n"] == 1  # lru_cache：按 symbol 缓存一次抓取
+    obs_si = c.fetch_series("GL_SILVER_COMEX")
+    obs_gc2 = c.fetch_series("GL_GOLD_COMEX")
+    assert calls["n"] == 2  # lru_cache：GC/SI 各抓一次，重复请求走缓存
     assert [(o.timestamp.year, float(o.value)) for o in obs_au] == [
         (2010, 245.96),
         (2026, 768.56),
@@ -725,6 +733,11 @@ def test_fetch_gold_legs(monkeypatch):
         (2016, 1210.5),
         (2026, 3538.5),
     ]
+    assert [(o.timestamp.year, float(o.value)) for o in obs_si] == [
+        (2016, 16.5),
+        (2026, 41.55),
+    ]
+    assert len(obs_gc2) == len(obs_gc)
     _fetch_foreign_hist.cache_clear()
 
 

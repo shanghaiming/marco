@@ -1820,6 +1820,34 @@ function CNActivationCard() {
           return past.filter((x) => x < (gpLast as number)).length / past.length;
         })()
       : null;
+  // v52：金银比（COMEX 金/银日度比 → 月均 → 滚动 60 月分位）——避险 vs 工业的相对定价
+  const siDayMap = new Map<string, number>();
+  (useIndicatorSeries("GL_SILVER_COMEX", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) siDayMap.set(o.timestamp.slice(0, 10), Number(o.value));
+  });
+  const gsrMonthAgg = new Map<string, number[]>();
+  gcDayMap.forEach((gv, day) => {
+    const sv = siDayMap.get(day);
+    if (sv === undefined || sv <= 0) return;
+    const ratio = gv / sv;
+    const m = day.slice(0, 7);
+    const arr = gsrMonthAgg.get(m);
+    if (arr) arr.push(ratio);
+    else gsrMonthAgg.set(m, [ratio]);
+  });
+  const gsrKeys = Array.from(gsrMonthAgg.keys()).sort();
+  const gsrArr = gsrKeys.map((k) => {
+    const a = gsrMonthAgg.get(k) as number[];
+    return a.reduce((s, x) => s + x, 0) / a.length;
+  });
+  const gsrLast = gsrArr.length ? gsrArr[gsrArr.length - 1] : null;
+  const gsrPct =
+    gsrArr.length >= 61
+      ? (() => {
+          const past = gsrArr.slice(-61, -1);
+          return past.filter((x) => x < (gsrLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1874,7 +1902,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2401,6 +2429,23 @@ function CNActivationCard() {
           note={`v51 沪金溢价（AU0 主连 vs COMEX GC 主连×USDCNY/31.1035，2016-11+）：上海金贵过折算价 = 进口配额/资本管制的影子价格——贬值焦虑、避险抢购、资产荒都会推高它。体制：2017-19 管制时代 +1.2~+1.6pp → 2020 疫后折价 −1.2（COMEX 暴涨国内平静）→ 2023-09 记录级 +4.4pp（购房需求崩塌+央行购金+资产荒）→ 2026 折价年 −0.4。机制：溢价 vs 中间价裂口（v50）ρ=+0.54 双影子互证；vs 金价同期涨幅 ρ=−0.35——是逆势抢金而非追涨动量。前瞻：高溢价 &gt;80% 分位后 COMEX 金 12 月 +37.9%（半样本 +28.9%/+39.7% 一致）、沪金 +33.6%、上证 +9.2%；但可评窗口 2021-10 起全落在金牛市内，n=14 集中 2023-24，无法与「金一直涨」干净分离——按纪律降格画像不进记分卡；2026 折价年与本周金价 −9% 互为反向印证。当前月均 ${gpLast !== null ? (gpLast >= 0 ? "+" : "") + gpLast.toFixed(2) + "pp" : ""} = ${gpPct !== null ? Math.round(gpPct * 100) + "%" : ""} 分位。`}
           color={gpPct !== null && gpPct > 0.8 ? "#fbbf24" : gpPct !== null && gpPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="金银比（避险 vs 工业相对定价）"
+          values={gsrArr.slice(-60)}
+          current={gsrLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            gsrLast === null
+              ? { label: "加载中", tone: "warn" }
+              : gsrPct !== null && gsrPct > 0.8
+                ? { label: "高分位·避险主导", tone: "warn" }
+                : gsrPct !== null && gsrPct < 0.2
+                  ? { label: "低分位·银强（工业/投机热）", tone: "warn" }
+                  : { label: "中带", tone: "ok" }
+          }
+          note={`v52 金银比（COMEX 金/银，2016-11+）：金=纯避险+货币，银=半避险半工业——比值走阔=避险主导、工业弱；收窄=工业过热或投机逼仓。机制（最强工业反向同步器）：GSR 12 月变化 vs 铜 ρ=−0.66、vs 标普 −0.51、vs BDI −0.44（工业熄火时金相对银跑赢）。诚实否定：高分位后银 12 月 +62.5% 看似强劲，但 n=13 集中 2025-04/05 单一事件（GSR 100 峰=银逼空前夜），可评窗口全在贵金属牛内——降格画像不进记分卡。体制：2017 低 74 → 2020-04 COVID 峰 112 → 2021 重开 72 → 2026-01 银逼空 GSR 崩至 52.5（银 116.55）→ 银崩 −64% 至 41.6、金距峰 5446 也 −35%，GSR 重新走阔至 ${gsrLast !== null ? gsrLast.toFixed(1) : ""}（${gsrPct !== null ? Math.round(gsrPct * 100) + "%" : ""} 分位、近 3 月 +17.5% 急走阔）——投机泡沫通缩 + 工业读数走弱的合成信号，与铜金比（v38）互证。`}
+          color={gsrPct !== null && (gsrPct > 0.8 || gsrPct < 0.2) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2488,7 +2533,11 @@ function CNActivationCard() {
         溢价 vs 中间价裂口 ρ=+0.54 双影子互证、vs 金价动量 ρ=−0.35
         （逆势抢金非追涨）；当前月均 +0.14pp = 36% 分位中带，从
         2026 深折价区急升 +2.0pp——恰逢本周金价 −9% 暴跌，折价年
-        与金价崩塌互为反向印证。
+        与金价崩塌互为反向印证。v52 金银比：最强工业反向同步器
+        （vs 铜 ρ=−0.66、vs 标普 −0.51）——2026-01 银逼空 GSR 崩至
+        52.5 后，银 −64%、金 −35%，GSR 急走阔 +17.5%/3 月至 85 =
+        投机通缩+工业走弱合成信号，与铜金比（v38）互证；高分位
+        前瞻被 2025-04 单一事件污染诚实归档。
       </p>
     </div>
   );
@@ -2736,7 +2785,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v51 因子检验成果（51 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v52 因子检验成果（52 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

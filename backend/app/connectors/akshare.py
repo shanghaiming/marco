@@ -774,6 +774,8 @@ _CATALOG = [
                  description="2010 起日频（元/克，新浪主连 AU0）：国内金价——对 COMEX×汇率折算价的溢价 = 资本管制/避险需求温度计。"),
     IndicatorDef("GL_GOLD_COMEX", "GL_GOLD_COMEX", "COMEX黄金主力连续收盘价", "D", "usd_per_oz", "commodities", "GL",
                  description="2016-11 起日频（美元/盎司，外盘主连 GC）：国际金价——沪金溢价的国际腿。"),
+    IndicatorDef("GL_SILVER_COMEX", "GL_SILVER_COMEX", "COMEX白银主力连续收盘价", "D", "usd_per_oz", "commodities", "GL",
+                 description="2016-11 起日频（美元/盎司，外盘主连 SI）：国际银价——金银比（避险 vs 工业的相对定价）的银腿。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -890,6 +892,7 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     # v51 — 沪金溢价双腿
     "CN_GOLD_CLOSE": ("futures_main_sina", "AU0", _futures_close_adapter("CN_GOLD_CLOSE")),
     "GL_GOLD_COMEX": ("foreign_hist", "GC", _foreign_hist_close_adapter("GL_GOLD_COMEX")),
+    "GL_SILVER_COMEX": ("foreign_hist", "SI", _foreign_hist_close_adapter("GL_SILVER_COMEX")),
 }
 
 
