@@ -2994,6 +2994,50 @@ function CNActivationCard() {
   const bvHLast = bvH.vals.length ? bvH.vals[bvH.vals.length - 1] : null;
   const bvH3 = bvH.vals.length >= 4 ? bvH.vals[bvH.vals.length - 1] - bvH.vals[bvH.vals.length - 4] : null;
 
+  // v83 财政赤字族（利息负担/债务/赤字/GDP 季频 + GS10 复用 jpUs → r−g 滚雪球计）
+  const fbQ = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const fbIb = fbQ(useIndicatorSeries("INTEREST_BURDEN", { limit: 400 }).data?.observations ?? []);
+  const fbDebt = fbQ(useIndicatorSeries("US_DEBT_GDP", { limit: 400 }).data?.observations ?? []);
+  const fbD = fbQ(useIndicatorSeries("FED_DEFICIT", { limit: 400 }).data?.observations ?? []);
+  const fbG = fbQ(useIndicatorSeries("GDP", { limit: 400 }).data?.observations ?? []);
+  const fbKeys = fbIb.keys.filter((k) => fbDebt.m.has(k) && fbG.m.has(k) && jpUs.m.has(k));
+  const fbK = fbKeys.length ? fbKeys[fbKeys.length - 1] : null;
+  const fbIbLast = fbK ? (fbIb.m.get(fbK) as number) : null;
+  const fbDebtLast = fbK ? (fbDebt.m.get(fbK) as number) : null;
+  // g = 名义 GDP 同季 YoY（日历配对：4 季前 = 去年同月）；赤字源序列为负，翻正
+  const fbPk = fbK ? String(Number(fbK.slice(0, 4)) - 1) + fbK.slice(4) : null;
+  const fbGY =
+    fbK && fbPk && fbG.m.has(fbPk) && (fbG.m.get(fbPk) as number) !== 0
+      ? ((fbG.m.get(fbK) as number) / (fbG.m.get(fbPk) as number) - 1) * 100
+      : null;
+  // GS10 取该季三月均值（季键 YYYY-04=Q2 等，与电池 QE.mean 对齐）
+  const fbGs = (() => {
+    if (!fbK) return null;
+    const qm: number[] = [];
+    const mo = Number(fbK.slice(5, 7));
+    const starts = mo === 1 ? 1 : mo === 4 ? 4 : mo === 7 ? 7 : mo === 10 ? 10 : 0;
+    if (!starts) return fbK && jpUs.m.has(fbK) ? (jpUs.m.get(fbK) as number) : null;
+    for (let j = 0; j < 3; j++) {
+      const mm = starts + j;
+      const k = fbK.slice(0, 4) + "-" + String(mm).padStart(2, "0");
+      const v = jpUs.m.get(k);
+      if (v !== undefined) qm.push(v);
+    }
+    return qm.length ? qm.reduce((a, x) => a + x, 0) / qm.length : null;
+  })();
+  const fbRg = fbGs !== null && fbGY !== null ? fbGs - fbGY : null;
+  const fbDefR =
+    fbK && fbD.m.has(fbK) && (fbG.m.get(fbK) as number) !== 0
+      ? (-(fbD.m.get(fbK) as number) / (fbG.m.get(fbK) as number)) * 100
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -3048,7 +3092,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4189,6 +4233,26 @@ function CNActivationCard() {
           note={`v82 贝弗里奇族（JOLTS 空缺/离职/雇佣 2000-12+ 310 月 + MFG 每周工时 1138 月 + 失业率组 V/U，零新数据）：v80 检验了就业数量，本族检验匹配效率与边际调整——2022-23 软着陆大辩论的复盘。**主发现一（贝弗里奇软着陆实锤）**：空缺-失业曲线 ρ 2010-19 **−0.98**（教科书）→ 2020-22 −0.65（疫情外移混乱）→ 2023+ **−0.86 回归**；空缺从 12.3M 峰（2022-03）降 39% 至 ${bvJoLast !== null ? bvJoLast.toFixed(2) + "M" : ""} 而失业仅 3.4→4.1%——Figura-Powell「空缺先降失业不升」路径真实兑现（萨姆规则也未触发，两者相容）。**主发现二（quits 反向顶带，era 锁定）**：离职率 >2.5%（劳动者最敢辞 = 实体最热）→ 标普 12 月 **−1.4%/45%**（n=22，集中 2021-22 通胀顶）——与 v81 消费 >3% 过热带 +1.7%/55% 同构：实体过热 = 股市顶，⚠ 单事件集中判读级；正常带 2–2.5% 最好 +13.6%/87%（n=113）。**主发现三（当前 quits 逼冰封线 = 微观信心同步降温）**：quits ${bvQuits !== null ? bvQuits.toFixed(1) + "%" : ""}（2021 峰 3.0% → 冰封线 2.0% 边缘，vs 疫情前 ~2.3% 偏低）——微观信心实值版（敢辞）与 v74 宏观信心冰点终于同向（ρ+0.24 弱但方向同步）；quits vs 空缺 ρ+0.78 景气双簧、vs EPU −0.11。**诚实否定**：V/U 水平带无强信号（松带两半 +10.4%/80% 与 +15.4%/84% 平庸）；MFG 工时 3 月降 >0.3h 衰退捕捉 4/26 太弱（但增 >+0.2h 衰退 0/49 + 正比例 92% 平稳顺风）；失业持续 27.1 周偏高（错配）但失业率 4.1% 低——长失业占比与总量低并存 = 结构错配非周期弱。当前 V/U ${bvVU !== null ? bvVU.toFixed(2) : ""} 平衡 × 工时 ${bvHLast !== null ? bvHLast.toFixed(1) + "h" : ""}（3 月 ${bvH3 !== null ? (bvH3 >= 0 ? "+" : "") + bvH3.toFixed(1) + "h" : ""} 无裁员首信号）× 初请 3% 分位（v80）——慢降温不是衰退型；盯 quits 跌破 2.0% 冰封线（微观信心确认）与工时 3 月降 >0.3h（零裁员调整首信号，历史后 6 月衰退月 4/26 + 标普 +19.6% 买点前例）。`}
           color={bvQuits !== null && bvQuits > 2.5 ? "#f87171" : bvQuits !== null && bvQuits <= 2.0 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="财政温度计（r−g 滚雪球计）"
+          subtitle="利息负担 × 债务 × 增长消化"
+          values={fbIb.vals.slice(-100)}
+          current={fbIbLast}
+          fmt={(v) => v.toFixed(2) + "%"}
+          status={
+            fbRg === null || fbIbLast === null
+              ? { label: "加载中", tone: "warn" }
+              : fbRg > 1
+                ? { label: "滚雪球带", tone: "danger" }
+                : fbIbLast > 4
+                  ? { label: "重负回升带", tone: "warn" }
+                  : fbRg < 0 && fbIbLast < 3
+                    ? { label: "消化带", tone: "ok" }
+                    : { label: "过渡带", tone: "ok" }
+          }
+          note={`v83 财政赤字族（INTEREST_BURDEN 利息/GDP 1947+ 319 季 + US_DEBT_GDP 债务/GDP 1966+ 242 季 + FED_DEFICIT/GDP 1947+ + GS10，零新数据；⚠ FED_DEFICIT 源序列按收−支存负值，已翻正为赤字口径）：MMT vs 财政主导之辩的数据面。**主发现一（Blanchard 滚雪球算术史检成立）**：r>g 季（n=102）债务/GDP 年变动 **+1.68pp**、78% 升 vs r<g 季（n=136）仅 **+0.18pp**、51% 升——r−g 差主导债务动态，赤字只是放大器（r>g 且赤字 +1.85pp vs r<g 且赤字 +0.52pp）；年代看仅 1980s 出现长正段（+2.0pp 滚雪球年代），2010s 最负（−2.9pp 大消化）。**主发现二（赤字顺风带单调，反向解读）**：赤字/GDP 4–8% 扩张带标普 4 季 **+16.3%/89%**（n=35）> 战争级 >8% +12.1%/73%（n=15，前半 +8.0%/78% 后半 +20.5%/67% 两半都正）> 常态 +9.6% > 收敛 <2% 仅 +6.6%/62%——大赤字 = 财政注入顺流，且赤字 vs 产出缺口 ρ**−0.55**（n=310）凯恩斯反周期实锤（大赤字集中衰退期 = 自动稳定器，顺风带含反弹混杂非因果利好）；「挤出警报」利息负担 >3% 带反而 +16.4%/100%（n=13 全在 2023+，era 锁定判读级）。**主发现三（机制三项）**：赤字 vs 2s10s ρ**+0.36**（供给挤压期限溢价 → 曲线陡，n=201）✓ 经典传导；赤字 vs 金价 4 季 ρ**+0.42**（n=134）财政主导计季度动量成立（v40 金价实际利率主导的补证）；利息负担 vs GS10 ρ+0.80（利率的财政后果传导实锤）。**当前画像**：债务/GDP ${fbDebtLast !== null ? fbDebtLast.toFixed(0) + "%" : ""}（超二战峰 119%，2020 峰 133% 回落）× 利息负担 ${fbIbLast !== null ? fbIbLast.toFixed(2) + "%" : ""}（2022 低谷 2.34% 后持续回升，距 90s 峰 4.99% 不到 1pp）× 赤字/GDP ${fbDefR !== null ? fbDefR.toFixed(1) + "%" : ""}（4–8% 扩张带）× r−g ${fbRg !== null ? (fbRg >= 0 ? "+" : "") + fbRg.toFixed(1) + "pp" : ""}（GS10 ${fbGs !== null ? fbGs.toFixed(2) + "%" : ""} < 名义增长 ${fbGY !== null ? fbGY.toFixed(1) + "%" : ""}，增长仍在消化）——Blanchard 条件未破但利息负担回升段最陡，盯 r−g 转正（滚雪球带触发）与利息负担破 4.5%（90s 峰区）。`}
+          color={fbRg !== null && fbRg > 1 ? "#f87171" : fbIbLast !== null && fbIbLast > 4 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4577,7 +4641,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v82 因子检验成果（82 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v83 因子检验成果（83 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
