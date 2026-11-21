@@ -2863,6 +2863,36 @@ function CNActivationCard() {
   const nlRLast = nlR.vals.length ? nlR.vals[nlR.vals.length - 1] : null;
   const nlTLast = nlT.vals.length ? nlT.vals[nlT.vals.length - 1] : null;
 
+  // v79 日元套息×平仓计（DEXJPUS 日频 1971+→月末 last；GS10/JP_10Y 月频组美日 10Y 利差）
+  const jpMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const jpFx = jpMonthLast(useIndicatorSeries("DEXJPUS", { limit: 15000 }).data?.observations ?? []);
+  const jpUs = jpMonthLast(useIndicatorSeries("GS10", { limit: 1000 }).data?.observations ?? []);
+  const jpJp = jpMonthLast(useIndicatorSeries("JP_10Y", { limit: 500 }).data?.observations ?? []);
+  const jpLastIdx = jpFx.vals.length - 1;
+  const jpLast = jpLastIdx >= 0 ? jpFx.vals[jpLastIdx] : null;
+  const jp3 = jpLastIdx >= 3 ? (jpFx.vals[jpLastIdx] / jpFx.vals[jpLastIdx - 3] - 1) * 100 : null;
+  const jp12 = jpLastIdx >= 12 ? (jpFx.vals[jpLastIdx] / jpFx.vals[jpLastIdx - 12] - 1) * 100 : null;
+  const jpPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = jpFx.vals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (jpFx.vals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const jpPct = jpPctOf(jpLastIdx);
+  const jpSpKeys = jpUs.keys.filter((k) => jpJp.m.has(k));
+  const jpSpread = jpSpKeys.length
+    ? (jpUs.m.get(jpSpKeys[jpSpKeys.length - 1]) as number) - (jpJp.m.get(jpSpKeys[jpSpKeys.length - 1]) as number)
+    : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2917,7 +2947,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -3976,6 +4006,26 @@ function CNActivationCard() {
           note={`v78 美国流动性三件套（WALCL 联储总资产 / TGA 财政部账户 / RRP 逆回购，周频 2002-12+ 1249 行→288 月末，零新数据）：净流动性 = WALCL − TGA − RRP，是 2020 时代风险资产的核心数量叙事。**主结论（大诚实否定）：「美联储放水 = 买股票」流行叙事全史证伪**——放水段（Δ12>+0.3T）标普 12 月 +13.8%/80% vs 收水段（Δ12<−0.3T）**+13.4%/93% 无差异**（收水正比例反而更高）；放水两半正比例翻转（94%→57%）；缓注平静带最平庸（+7.8%/72%）；水平分位 era 单调上行失效（2008+ 几乎总在 80%+ 分位，n=210 无信号）。机制三件：净流动性 vs 银行准备金 ρ+0.97 = **会计恒等镜像**（净流动性就是准备金，无新信息）；vs 标普同期 ρ**−0.33** = 放水是危机响应（同期股市在跌的救命钱，因果倒置）；vs 金融条件仅 −0.16（数量面与价格面 v75 弱耦合）。**RRP 是三件套唯一活信号**：RRP 大降（Δ12<−0.5T，货基资金流向风险资产）→ 标普 12 月 **+16.4%/100%**（n=17）vs RRP 大升 >+0.5T 仅 +1.0%/55%（对称两向）；收水段尾后 12 月 +13.0%/+27.9%（2019/2023 两段 = 收水结束即底部，n=2 定性）。当前 WALCL ${nlWLast !== null ? nlWLast.toFixed(2) + "T" : ""}（2022 峰 8.94T，QT −2.2T）− TGA ${nlTLast !== null ? nlTLast.toFixed(2) + "T" : ""} − RRP ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 净流动性 ${nlLast !== null ? nlLast.toFixed(2) + "T" : ""}（expanding ${nlPct !== null ? Math.round(nlPct * 100) + "% 分位" : ""}，12 月 Δ ${nl12 !== null ? (nl12 >= 0 ? "+" : "") + nl12.toFixed(2) + "T" : ""}）——QT 后缓注平庸带 × **RRP 已从 2.64T 峰归零至 ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 信号弹药耗尽**（未来 RRP 大降买点失效）× 准备金 ${"2.98T"}：数量面无信号时代，盯价格面（v75 金融条件）与 RRP 若重启回升（货基回流的逆风信号）。`}
           color={nl12 !== null && nl12 > 0.3 ? "#94a3b8" : "#94a3b8"}
         />
+        <GaugeCard
+          title="日元温度计（套息·平仓计）"
+          subtitle="carry 甜点带 · 急升日元=平仓买点"
+          values={jpFx.vals.slice(-60)}
+          current={jpLast}
+          fmt={(v) => v.toFixed(1)}
+          status={
+            jpLast === null
+              ? { label: "加载中", tone: "warn" }
+              : jp3 !== null && jp3 < -7
+                ? { label: "急升·平仓买点带", tone: "ok" }
+                : jp3 !== null && jp3 > 7
+                  ? { label: "大贬·顺风带", tone: "warn" }
+                  : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3
+                    ? { label: "carry 甜点带", tone: "ok" }
+                    : { label: "漂移·平庸带", tone: "ok" }
+          }
+          note={`v79 日元（DEXJPUS 日频 1971+ 14575 行→671 月末 + JP_10Y 组美日 10Y 利差，零新数据）：全球最大套息货币 × 传统避险标签的双核检验。**主发现一（急升日元 = 平仓买点，两半同向）**：3 月急升 <−7%（套息平仓恐慌）→ 标普 12 月 **+16.1%/89%**（n=18，前半 +12.1%/80%、后半 +17.5%/100%）——买恐慌家族第 5 个成员（v36 VIX/v39 FX/v69 EPU/v77 通缩带），V 形两端强中间弱（漂移 ±3 仅 +11.2%）；⚠ 2008-01/03 两段是恐慌中继（后 12 月 −40%），10/12 段为底，2024-08 套息大平仓后 12 月 +16.1% 是最近正例。**主发现二（carry 甜点带非线性）**：美日利差 1.5–3pp 时 carry 实得中位 **+5.01%**（日元反而升值 −2.9%/63% 双赚）vs 利差 >3pp 仅 +0.80%（+2.5% 贬但幅度远小于利差）vs <1.5pp −3.23%——利差越宽 carry 越瘦（贬值已定价），UIP 非线性；两半 >3pp 方向一致（+3.9/57% → +1.1/64%）。**主发现三（era 断点）**：日元极强 <20% 分位 2013 前 −2.2%/45% 延续强 vs **2013+ +10.9%/100% 贬**（安倍体制把极强锁成回归贬，体制内均值回归 n=30 但一次性浪潮，叙事级）。**诚实否定（避险标签月频证伪）**：日元 3 月动量 vs VIX 同期 ρ−0.12/领先 −0.03（不是恐慌计）、vs 金价 **ρ−0.38 反号**（避险双簧否定，金涨日元贬）、vs 标普同期 +0.09 同号（避险镜像否定）——「避险货币」只在事件采样成立，月频上日元与风险资产同向漂移；利差 vs FEDFUNDS ρ+0.60（carry 全由联储侧驱动，BOJ 1998 后钉零）。当前 ${jpLast !== null ? jpLast.toFixed(1) : ""}（expanding ${jpPct !== null ? Math.round(jpPct * 100) + "% 分位" : ""}，3 月 ${jp3 !== null ? (jp3 >= 0 ? "+" : "") + jp3.toFixed(1) + "%" : ""}）× 利差 ${jpSpread !== null ? (jpSpread >= 0 ? "+" : "") + jpSpread.toFixed(2) + "pp" : ""} **甜点带内**（历史 carry 实得 +5.01%）——套息仍在营业、无平仓警报（|3 月|<7%）：盯 3 月急升破 −7%（平仓买点触发器，2024-08 前例）与利差走阔破 3pp（carry 转瘦、贬值定价加深）。`}
+          color={jp3 !== null && jp3 < -7 ? "#34d399" : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3 ? "#60a5fa" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4364,7 +4414,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v78 因子检验成果（78 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v79 因子检验成果（79 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
