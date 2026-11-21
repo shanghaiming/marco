@@ -3151,6 +3151,31 @@ function CNActivationCard() {
     return (hsM.m.get(hsK) as number) - (hsM.m.get(pk) as number);
   })();
 
+  // v87 实体活动综合族（CFNAI/ISM 月 + INDPRO 月末 → CFNAI-MA3 官方带衰退计）
+  const raMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const raCf = raMonthLast(useIndicatorSeries("CFNAI", { limit: 900 }).data?.observations ?? []);
+  const raPmi = raMonthLast(useIndicatorSeries("US_ISM_PMI", { limit: 900 }).data?.observations ?? []);
+  const raIp = raMonthLast(useIndicatorSeries("INDPRO", { limit: 900 }).data?.observations ?? []);
+  const raCf3 = raCf.vals.length >= 3 ? raCf.vals.slice(-3).reduce((a, b) => a + b, 0) / 3 : null;
+  const raCfLast = raCf.vals.length ? raCf.vals[raCf.vals.length - 1] : null;
+  const raPmiLast = raPmi.vals.length ? raPmi.vals[raPmi.vals.length - 1] : null;
+  const raIpY = (() => {
+    if (!raIp.keys.length) return null;
+    const k = raIp.keys[raIp.keys.length - 1];
+    const pk = String(Number(k.slice(0, 4)) - 1) + k.slice(4);
+    const a = raIp.m.get(k);
+    const b = raIp.m.get(pk);
+    return a !== undefined && b !== undefined && b !== 0 ? (a / b - 1) * 100 : null;
+  })();
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3204,7 +3229,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4425,6 +4450,26 @@ function CNActivationCard() {
           note={`v86 住房族（HOUST 1959+ 814 月 0 null + PERMITS 1960+ 802 月 + MORTGAGE30 1971+ 2904 周 0 null，零新数据）：利率传导最敏感部门 × 最大乘数部门。**主发现一（住房是衰退放大器非触发器）**：8 场衰退中 6 场衰退内开工最深跌 **−38%~−55%**（1969 −38.7 / 1973 −48.4 / 1980 −50.6 / 1981 −45.5 / 1990 −48.5 / 2007 −54.8）；例外两场：2001 仅 −0.9%（科技衰退住房旁观）、2020 −26.4%（封锁机械效应）；2007 是唯一住房先触发（前 12 月已 −17.3%）——住房崩通常与衰退同爆而非领先。**主发现二（升息压住房不压股市）**：房贷利率 12 月升 >+1pp → 开工 YoY 中位 **−8.2%**（n=24）但标普 12 月 **+18.0%/96%**——利率传导到实体住房而不传导到股市（2004-06/2013-14/2021 温和升息期股市皆强）；利率敏感度年代减半：开工 vs GS10 ρ 1980s **−0.40** → 2010s+ **−0.20**（供给约束年代住房钝化）；实际房贷利率 vs 开工 ρ+0.04 无信号（名义利率动量才是传导腿）。**主发现三（衰败带前坏后好翻转，不进引擎）**：开工 YoY<−20% 住房衰退带前半 −0.7%/50%（n=34，GFC 段）→ 后半 +24.2%/100%（n=3 仅疫情 V）；许可崩 <−15% 同款翻转（前半 −0.7%/50% n=42 → 后半 +22.7%/100% n=7）——半样本不一致，判读级；许可 vs 开工同期 ρ+0.88 领先性 0 月（现代供应链下纸面与开工同步，许可不是领先腿）；开工景气带 >+15% 两半都好（+14.5%/97% & +13.5%/75% 顺流确认器）。**当前画像**：开工 ${hsK && hsH.m.get(hsK) !== undefined ? Math.round(hsH.m.get(hsK) as number) + "k" : ""}（YoY ${hsHy !== null ? (hsHy >= 0 ? "+" : "") + hsHy.toFixed(1) + "%" : ""}，**vs 2019 均值 1292k 缺口 +1%——7.19% 高利率下开工竟回到疫情前水平，「住房冻结」叙事未兑现**）× 许可 ${hsK && hsP.m.get(hsK) !== undefined ? Math.round(hsP.m.get(hsK) as number) + "k" : ""}（YoY ${hsPy !== null ? (hsPy >= 0 ? "+" : "") + hsPy.toFixed(1) + "%" : ""} 转降 = 短周期暗线）× 房贷利率 ${hsMLast !== null ? hsMLast.toFixed(2) + "%" : ""}（12 月 Δ ${hsMD12 !== null ? (hsMD12 >= 0 ? "+" : "") + hsMD12.toFixed(2) + "pp" : ""}）× 实际房贷利率 +3.1%（vs 1983 峰 +11.4%）——与 v82 慢降温一致：住房不冷不热；盯开工 YoY 破 −20%（住房衰退带）与许可 YoY 破 −15% 且开工转负（双降预警）。`}
           color={hsHy !== null && hsHy < -20 ? "#f87171" : hsPy !== null && hsPy < -15 && hsHy !== null && hsHy < 0 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="实体活动温度计（CFNAI 衰退计）"
+          subtitle="CFNAI-MA3 × ISM × 工业生产"
+          values={raCf.vals.slice(-120)}
+          current={raCfLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+          status={
+            raCf3 === null
+              ? { label: "加载中", tone: "warn" }
+              : raCf3 < -0.7
+                ? { label: "衰退级增长带", tone: "danger" }
+                : raCf3 < -0.2
+                  ? { label: "趋势下带", tone: "warn" }
+                  : raCf3 > 0.2
+                    ? { label: "趋势上带", tone: "ok" }
+                    : { label: "趋势正中带", tone: "ok" }
+          }
+          note={`v87 实体活动综合族（CFNAI 1967+ 715 月 0 null = 85 指标加权 everything index + US_ISM_PMI 1970+ 669 月 + INDPRO 1919+ 1294 月世纪腿，零新数据）：衰退计工业标准的全面史检。**主发现一（NBER 捕捉 8/8 零误报）**：CFNAI-MA3 <−0.7 官方衰退线在 8 场 NBER 衰退 ±3 月窗内全部触发、且 1967+ 无一次无衰退支持的触发段——零误报确认器；但它与衰退同爆而非领先（确认器不是警报器），触发时平均已处衰退下半场。**主发现二（实体越差股市越好，完美单调）**：MA3 带 vs 标普 12 月前瞻单调递增——<−0.7 带 **+22.2%/68%**（n=19）→ 趋势下 +13.3%/80% → 趋势中 +13.1%/86% → **趋势上反而最弱 +7.6%/75%**；ISM 更极致：PMI<45 深衰带 **+26.7%/100%**（前半 +22.9%/100% 后半 +38.4%/100% 零例外）→ >55 强带 +6.8% 最差；IP 世纪腿同款（<−5% +23.5%/96% → >+4% +6.1%）——与 v81 消费过热/v84 MV 过热同构的反向家族第 5 员：实体深衰=股市买点（买恐慌轴第 8 员），实体过热=股市平庸。**主发现三（机制链闭合）**：CFNAI vs 失业 6 月Δ ρ−0.59（实体-劳动链 ✓）；PMI vs CFNAI ρ+0.72 快慢一致；ISM 制造 vs 非制造 ρ+0.70~0.78（制造业占 GDP 仅 11% 但信号未失效、结构转移下仍同步）；非制 <45 带 +30.0%/100%（n=9）。**诚实项**：<−0.7 带后半 n=4 基本是 2020 V 型（n=19 样本小且事件聚集）；可评窗 2004+ 仅含 3 场衰退；ISM 已停更 2025-09（交付滞后，卡片 ISM 读数为 14 月前）。**当前画像**：CFNAI ${raCfLast !== null ? (raCfLast >= 0 ? "+" : "") + raCfLast.toFixed(2) : ""} / MA3 ${raCf3 !== null ? (raCf3 >= 0 ? "+" : "") + raCf3.toFixed(2) : ""}（2026-09，官方线 −0.70/−0.20，**趋势正中——实体既不过热也无衰退迹象**）× ISM 制造 ${raPmiLast !== null ? raPmiLast.toFixed(1) : ""}（2025-09 停更前读数，收缩区）× IP YoY ${raIpY !== null ? (raIpY >= 0 ? "+" : "") + raIpY.toFixed(1) + "%" : ""} 正常——三腿与 v80 劳动极强、v86 住房回 2019 一致：**实体面平稳、衰退计安静**；盯 MA3 破 −0.2（趋势下=逼近线）与 −0.7（衰退级=8/8 确认器触发，历史此后 12 月 +22% 是反弹起点而非卖点）。`}
+          color={raCf3 !== null && raCf3 < -0.7 ? "#f87171" : raCf3 !== null && raCf3 < -0.2 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4813,7 +4858,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v86 因子检验成果（86 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v87 因子检验成果（87 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
