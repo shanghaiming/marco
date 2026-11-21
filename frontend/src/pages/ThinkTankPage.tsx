@@ -2931,6 +2931,44 @@ function CNActivationCard() {
   const lbIcsaPct = lbIcsaPctOf(lbIcsa.length - 1);
   const lbUnrate = lbUIdx >= 0 ? lbU.vals[lbUIdx] : null;
 
+  // v81 美国消费引擎（PSAVERT/REAL_DISP_INCOME 月频 last 全史；REAL_PCE 源仅 2007+ 非空）
+  const ceMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const ceS = ceMonthLast(useIndicatorSeries("PSAVERT", { limit: 900 }).data?.observations ?? []);
+  const ceI = ceMonthLast(useIndicatorSeries("REAL_DISP_INCOME", { limit: 900 }).data?.observations ?? []);
+  const ceP = ceMonthLast(useIndicatorSeries("REAL_PCE", { limit: 900 }).data?.observations ?? []);
+  // 同日历月配对 YoY（v70/v74/v76 教训）
+  const ceYoYOf = (vals: number[], keys: string[], i: number) => {
+    const pk = keys[i].slice(0, 4) - 1 + keys[i].slice(4);
+    const j = keys.indexOf(String(pk));
+    return j >= 0 ? (vals[i] / vals[j] - 1) * 100 : null;
+  };
+  const ceLastIdx = ceS.vals.length - 1;
+  const ceSav = ceLastIdx >= 0 ? ceS.vals[ceLastIdx] : null;
+  const ceSav3Arr = ceS.vals.map((_, i) => (i >= 2 ? (ceS.vals[i - 2] + ceS.vals[i - 1] + ceS.vals[i]) / 3 : null));
+  const ceSav3 = ceSav3Arr[ceLastIdx] ?? null;
+  const ceSav12 = ceLastIdx >= 12 && ceSav3Arr[ceLastIdx - 12] !== null
+    ? (ceSav3Arr[ceLastIdx] as number) - (ceSav3Arr[ceLastIdx - 12] as number) : null;
+  const ceSavPctOf = (i: number) => {
+    if (i < 59) return null;
+    const v = ceS.vals[i];
+    let c = 0;
+    for (let j = 0; j <= i; j++) if (ceS.vals[j] <= v) c++;
+    return c / (i + 1);
+  };
+  const ceSavPct = ceSavPctOf(ceLastIdx);
+  const ceIncLast = ceI.vals.length ? ceI.vals[ceI.vals.length - 1] : null;
+  const ceIncY = ceI.vals.length > 12 ? ceYoYOf(ceI.vals, ceI.keys, ceI.vals.length - 1) : null;
+  const cePceY = ceP.vals.length > 12 ? ceYoYOf(ceP.vals, ceP.keys, ceP.vals.length - 1) : null;
+  const ceGap = ceIncY !== null && cePceY !== null ? ceIncY - cePceY : null;
+
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2985,7 +3023,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4084,6 +4122,28 @@ function CNActivationCard() {
           note={`v80 劳动市场全景（LFPR 参与率 1948+ 946 月 + UNRATE + ICSA 初请周频 1967+ 3124 行，零新数据）：v19 失业率主族的两个盲区拆解。**萨姆法则（诚实定案：衰退时点器，不是股市方向器）**——Sahm = 失业率 3 月均值 − 12 月低点 ≥0.50 触发：全史 14 时点捕捉 NBER 衰退 **11/12**（4 月内，仅 1959/2003 两假信号）**但股市 episode 完全抵消**：2008-01 触发后 12 月 **−40.1%** vs 2020-04 触发后 **+43.6%**（恐慌中继 vs 恐慌底），两半正比例 67%→100% 翻转——按引擎规则门槛（episode 一致性）否决，降级判读级：触发 = 衰退确认（宏观意义），不等于股市方向。**参与率崩 = 买恐慌第 6 成员（两半稳，98%）**：LFPR 12 月降 >0.5pp → 标普 12 月 **+14.6%/98%**（n=42，前半 +11.7%/97%、后半 +28.6%/100%）——工人被推出劳动力 = 联储宽松启动；带间 V 形：崩 98% > 升 72% > 平稳 77%。**初请 = 最快买恐慌信号（两半 95%/93%）**：ICSA >90% 分位 → 标普 **+21.6%/94%**（n=33）vs <20% 仅 +13.0%；2020 年初请首触比萨姆**领先 1 月**（周频 vs 月频）。隐性失业：失业率降 >0.3pp 的月份 21% 时间参与率同降（假改善嫌疑 n=72/348）；广义失业（加灰心工人）当前 6.3% vs 官方 4.1%（隐性 2.2pp）但前瞻力不优于官方（>8% 时 +14.0%/84% vs +14.2%/94%）——诚实否定；LFPR vs UNRATE 同期 ρ+0.27（水平同向漂移：老龄化结构主导，周期性只在变动层 −0.18）。当前 LFPR ${lbLfpr !== null ? lbLfpr.toFixed(1) + "%" : ""}（12 月 ${lbLfpr12 !== null ? (lbLfpr12 >= 0 ? "+" : "") + lbLfpr12.toFixed(1) + "pp" : ""}，疫情缺口 1.4pp 结构性退休）× 失业 ${lbUnrate !== null ? lbUnrate.toFixed(1) + "%" : ""} × **Sahm ${lbSahm !== null ? (lbSahm >= 0 ? "+" : "") + lbSahm.toFixed(2) + "pp" : ""}（离触发线 0.47pp 深度安静）** × 初请 ${lbIcsaLast !== null ? lbIcsaLast.toFixed(0) + "k" : ""}（${lbIcsaPct !== null ? Math.round(lbIcsaPct * 100) + "% 分位" : ""}，54 年人均最低区 = 劳动市场极强）——实体强 × 情绪冷（v74 信心冰点）的 2026 分裂画像：衰退触发器弹药充足，盯 Sahm 爬上 0.25 预警带与初请分位回升穿 80%（历史上最快警报）。`}
           color={lbSahm !== null && lbSahm >= 0.5 ? "#f87171" : lbSahm !== null && lbSahm >= 0.25 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="消费温度计（储蓄垫计）"
+          subtitle="防御急升=买点 · 耗尽=虚假韧性"
+          values={ceS.vals.slice(-60)}
+          current={ceSav}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            ceSav === null
+              ? { label: "加载中", tone: "warn" }
+              : ceSav12 !== null && ceSav12 > 1.5
+                ? { label: "防御急升·买点带", tone: "ok" }
+                : ceSav12 !== null && ceSav12 < -1.5
+                  ? { label: "耗储蓄带", tone: "danger" }
+                  : ceSavPct !== null && ceSavPct > 0.8
+                    ? { label: "高储蓄·蓄水带", tone: "ok" }
+                    : ceSavPct !== null && ceSavPct <= 0.2
+                      ? { label: "耗尽区", tone: "warn" }
+                      : { label: "中带", tone: "ok" }
+          }
+          note={`v81 美国消费引擎（PSAVERT 储蓄率 1959+ 813 月全史 + REAL_DISP_INCOME 实际收入全史 + REAL_PCE 实际消费——⚠ 源数据仅 2007+ 非空，诚实披露；零新数据）：GDP 七成是消费，v74 检验了信心（说的），本族检验消费（做的）。**主发现（储蓄防御急升 = 买恐慌第 7 成员，两半稳）**：3 月均储蓄率 12 月升 >+1.5pp（防御模式启动）→ 标普 12 月 **+24.1%/91%**（n=46，前半 +20.4%/88%、后半 +25.7%/93%）vs 缓升带仅 +9.5%——居民集体囤垫子 = 恐慌顶点；储蓄率 >80% 分位 +28.6%/93%（n=14）同向。**耗储蓄带后半失效（翻转警报）**：12 月降 <−1.5pp（耗垫子）前半 +13.6%/100% → **后半 −0.4%/50%**——靠储蓄维持的消费在垫子变薄时失去股市顺风。**当前正处耗尽区（虚假消费韧性）**：储蓄率 ${ceSav !== null ? ceSav.toFixed(1) + "%" : ""}（vs 疫情前 2019 均值 7.3% = **−3.5pp**，12 月 Δ ${ceSav12 !== null ? (ceSav12 >= 0 ? "+" : "") + ceSav12.toFixed(1) + "pp" : ""} 仍在降）× 消费 YoY ${cePceY !== null ? (cePceY >= 0 ? "+" : "") + cePceY.toFixed(1) + "%" : ""} 稳 × 收入 YoY ${ceIncY !== null ? (ceIncY >= 0 ? "+" : "") + ceIncY.toFixed(1) + "%" : ""} 弱 × 缺口 ${ceGap !== null ? (ceGap >= 0 ? "+" : "") + ceGap.toFixed(1) + "pp" : ""}（消费远超收入）——**信心冰点（v74 说的）但没人多存钱（ρ−0.05 正交）**，消费稳靠垫子维持而垫子快没了：虚假韧性，收入回升或储蓄率触底是消费持续性的两个出口。**诚实否定**：消费是确认器不是领先器（vs GDP 同期 +0.68、GDP 领先 4 季 +0.69 > 消费领先 −0.14——投资先动消费后确认）；消费负增长衰退确认力弱（5/27，2020/2022 污染）vs 收入 YoY<0 稍强（14/93）；消费 >3% 过热带反而 +1.7%/55%（过热=顶部信号 n=49）；财富效应弱（vs 净资产 +0.35 同期、领先 −0.22 反号）。`}
+          color={ceSav12 !== null && ceSav12 > 1.5 ? "#34d399" : ceSavPct !== null && ceSavPct <= 0.2 ? "#f87171" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -4472,7 +4532,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v80 因子检验成果（80 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v81 因子检验成果（81 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
