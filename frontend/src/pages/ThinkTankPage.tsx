@@ -1985,6 +1985,24 @@ function CNActivationCard() {
           return past.filter((x) => x < (mcrLast as number)).length / past.length;
         })()
       : null;
+  // v58：中国实际利率（10Y 月末 − CPI 同比，按月对齐 → 滚动 60 月分位）
+  const crrY10Month = new Map<string, number>();
+  (useIndicatorSeries("CN_YIELD_10Y", { limit: 1400 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) crrY10Month.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const crrMonths = Array.from(cpiMap.keys())
+    .filter((k) => crrY10Month.has(k))
+    .sort();
+  const crrArr = crrMonths.map((k) => (crrY10Month.get(k) as number) - (cpiMap.get(k) as number));
+  const crrLast = crrArr.length ? crrArr[crrArr.length - 1] : null;
+  const crrPct =
+    crrArr.length >= 61
+      ? (() => {
+          const past = crrArr.slice(-61, -1);
+          return past.filter((x) => x < (crrLast as number)).length / past.length;
+        })()
+      : null;
+  const crr12 = crrArr.length >= 13 ? crrArr[crrArr.length - 1] - crrArr[crrArr.length - 13] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2039,7 +2057,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2672,6 +2690,25 @@ function CNActivationCard() {
           note={`v57 猪粮比（猪价 ÷ 玉米价，发改委官方口径，2015+ 143 月）：v53 立了猪周期但缺成本分母——亏损深度才决定能繁去化速度。体制：中位 7.20，年代逐级下移 2016:12.1 → 2020:15.4（非瘟超级利润）→ 2023:5.7 → 2026:4.5（史上最差年）；分布红色 <5 占 10%、丰厚 >8 占 44%（利润市是常态、亏损是脉冲）。去化兑现时钟（单调梯度）：红色 <5 → 猪价 12 月后 +34.2%（5/6，半样本 +53.0%/+24.8%）、黄色 5-6 +11.6%（16/24）、正常 6-8 +0.4%、丰厚 >8 → −20.8%（n=63 亏损大头）——每轮深亏（2015/2021/2022/2023 四段）之后都兑现大反弹，生物学时滞约 10-12 月。但 CPI 传导为零（红色段 12 月后 CPI +1.6% vs 其余 +1.5%）——与 v53 后半传导减弱互证，降格画像不进记分卡。机制：猪粮比 vs 猪价 ρ=+0.83（分子主导）vs 玉米 −0.50（分母次之）；豆粕 vs 猪价 ρ=−0.18（供给推远强于成本推）。当前 ${pgLast !== null ? pgLast.toFixed(2) : ""}${pgMin !== null && pgLast !== null && pgLast <= pgMin + 0.05 ? "（全史最低）" : ""}（60 月 ${pgPct !== null ? Math.round(pgPct * 100) + "%" : ""} 分位）——2025-10 起连续 13 月深亏 = 2015+ 史上最长最深亏损段（均值 4.62 vs 前四段 4.8~5.3），= v53 能繁去化燃料判断的利润端定量确认：2027 反转期权的上弦状态；豆粕/玉米 ${mcrLast !== null ? mcrLast.toFixed(2) : ""}（${mcrPct !== null ? Math.round(mcrPct * 100) + "%" : ""} 分位）蛋白偏贵进一步压利润。`}
           color={pgLast !== null && (pgLast < 6 || pgLast > 8) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="实际利率温度计（现金真实回报）"
+          values={crrArr.slice(-60)}
+          current={crrLast}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+          status={
+            crrLast === null
+              ? { label: "加载中", tone: "warn" }
+              : crrLast < -1
+                ? { label: "通胀税·紧缩前夜", tone: "warn" }
+                : crrLast < 0
+                  ? { label: "负利率带", tone: "warn" }
+                  : crrLast < 1
+                    ? { label: "现金回报温和", tone: "ok" }
+                    : { label: "现金为王·正利率常态", tone: "ok" }
+          }
+          note={`v58 中国实际利率（10Y 名义 − CPI 同比，2002+ 298 月，零新数据）：体制是中国故事——中位 +1.48、70% 月份为正（高正 >1 占 63%）= 结构性正利率国（储蓄国 + 管制存款利率 + CPI 长期温和），与美国叙事相反。极端段：2008-02 −4.6（CPI 8.7% 通胀税顶）vs 2009-07 +5.3（危机通缩）。前瞻（诚实否定）：深负 <−1 → 上证 12 月 −14.9%（n=16，2007-08/2011 聚集——CPI 过热=紧缩前夜，与 v44 PMI 反向、v54 成本冲击同逻辑）；分位两端半样本完全翻转（前半 <20% −22.4%/后半 +9.4%）不进记分卡。机制（美国教科书在中国的诚实否定）：vs 沪金 12 月 ρ=−0.27（美国版 2022+ 为 −0.81——沪金由汇率与 v51 溢价驱动，与实际利率半断开）、vs M1 −0.12（存款搬家对实际利率弹性低）、vs 70 城房价 −0.09、vs 上证 +0.03。当前 ${crrLast !== null ? (crrLast >= 0 ? "+" : "") + crrLast.toFixed(2) + "pp" : ""}（60 月 ${crrPct !== null ? Math.round(crrPct * 100) + "%" : ""} 分位，12 月 ${crr12 !== null ? (crr12 >= 0 ? "+" : "") + crr12.toFixed(2) + "pp" : ""}）——10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""}：2023 年曾达 +2.5（类通缩现金为王），2026 收敛至 +0.9 = 再通胀正在稀释现金回报（与 v54 剪刀差 +5.0pp 同源的再通胀画像），但尚未进入通胀税区。`}
+          color={crrLast !== null && crrLast < 0 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2785,6 +2822,10 @@ function CNActivationCard() {
         （红 &lt;5 → 12 月 +34.2% / 丰厚 &gt;8 → −20.8% n=63）但 CPI 传导
         为零降格画像；当前 3.97 全史最低、连续 13 月深亏 = 史上最长
         亏损段，2027 反转期权的利润端定量确认。
+        v58 实际利率：中国是结构性正利率国（中位 +1.48、70% 月为正）
+        与美国叙事相反；美国教科书传导全断（vs 沪金仅 −0.27 vs 美
+        −0.81）；深负通胀税区 = 紧缩前夜（上证 −14.9%）；当前 +0.95
+        = 2023 年 +2.5 现金为王被再通胀稀释中。
       </p>
     </div>
   );
@@ -3032,7 +3073,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v57 因子检验成果（57 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v58 因子检验成果（58 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
