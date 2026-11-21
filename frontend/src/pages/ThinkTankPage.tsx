@@ -3299,6 +3299,63 @@ function CNActivationCard() {
     return (rows.filter((x) => x <= pfShare).length / rows.length) * 100;
   })();
 
+  // v91 中美联动族（CN_SHCOMP/US_SPX 月末 → 滚动相关 + 相对比值脱钩计）
+  const lnMonthLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const lnSh = lnMonthLast(useIndicatorSeries("CN_SHCOMP", { limit: 900 }).data?.observations ?? []);
+  const lnSpx = lnMonthLast(useIndicatorSeries("US_SPX", { limit: 900 }).data?.observations ?? []);
+  const lnKeys = lnSh.keys.filter((k) => lnSpx.m.has(k));
+  const lnK = lnKeys.length ? lnKeys[lnKeys.length - 1] : null;
+  const lnCorr = (() => {
+    if (lnKeys.length < 14) return null;
+    const ks = lnKeys.slice(-13); // 当月 + 前 12 月
+    const a: number[] = [], u: number[] = [];
+    ks.forEach((k, i) => {
+      if (i === 0) return;
+      const pk = ks[i - 1];
+      const a0 = lnSh.m.get(pk), a1 = lnSh.m.get(k), u0 = lnSpx.m.get(pk), u1 = lnSpx.m.get(k);
+      if (a0 !== undefined && a1 !== undefined && u0 !== undefined && u1 !== undefined && a0 !== 0 && u0 !== 0) {
+        a.push(a1 / a0 - 1);
+        u.push(u1 / u0 - 1);
+      }
+    });
+    if (a.length < 10) return null;
+    const ma = a.reduce((x, y) => x + y, 0) / a.length;
+    const mu = u.reduce((x, y) => x + y, 0) / u.length;
+    let cov = 0, va = 0, vu = 0;
+    for (let i = 0; i < a.length; i++) {
+      cov += (a[i] - ma) * (u[i] - mu);
+      va += (a[i] - ma) ** 2;
+      vu += (u[i] - mu) ** 2;
+    }
+    return va > 0 && vu > 0 ? cov / Math.sqrt(va * vu) : null;
+  })();
+  const lnRatio = (() => {
+    if (!lnK) return null;
+    const a = lnSh.m.get(lnK), u = lnSpx.m.get(lnK);
+    return a !== undefined && u !== undefined && u !== 0 ? a / u : null;
+  })();
+  const lnRatioPct = (() => {
+    // 22 年可评窗滚动分位（全史 20/80 线 0.84/2.06 由 battery 定）
+    if (lnRatio === null) return null;
+    const rows: number[] = [];
+    lnKeys.forEach((k) => {
+      const a = lnSh.m.get(k), u = lnSpx.m.get(k);
+      if (a !== undefined && u !== undefined && u !== 0) rows.push(a / u);
+    });
+    if (!rows.length) return null;
+    return (rows.filter((x) => x <= lnRatio as number).length / rows.length) * 100;
+  })();
+  const lnSh12 = lnKeys.length >= 13 ? (lnSh.m.get(lnK as string) as number) / (lnSh.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
+  const lnSpx12 = lnKeys.length >= 13 ? (lnSpx.m.get(lnK as string) as number) / (lnSpx.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3352,7 +3409,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4651,6 +4708,24 @@ function CNActivationCard() {
           note={`v90 企业利润族（CORP_PROFITS NIPA 真值口径 1946+ 314 季 + GDP，零新数据）：v62 市场隐含盈利的美国真值对照。**主发现一（利润份额 80 年史高活体）**：利润/GDP ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} = **1946 以来最高（${pfSharePct !== null ? Math.round(pfSharePct) + "" : ""}% 分位，1986 谷 3.7% → 2026 峰 13.1% 四十年翻倍）**——年代中枢 5.3%（1980s）→ 10.4%（2010s）→ 11.5%（2020s），与 v76 工资停滞完美镜像（劳动份额下降=资本份额上升）；机制腿：份额 vs GS10 ρ**−0.54**——高利率=资本份额谷（1980s 5.3% × GS10 两位数）、低利率=资本份额峰，「金融压制/低利率把分配从劳动转向资本」的定量骨架。**主发现二（利润热=股市毒，半样本翻转）**：利润 4 季 YoY >+15% 热带标普 12 月前半 +12.0%/98%（n=45）→ 后半 **−9.2%/27%**（n=15）——翻转不进引擎，但与 v62 市场口径「盈利顶 >+20% → 上证 −17.1%」同构：现代利润高增长不再推升股市（分配红利见顶 + 低基数效应）；当前利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""} 正处热带 × 标普 12 月已实现仅 +0.9% = 后半模式活体现场。**主发现三（利润衰退=买点，买恐慌轴第 10 员）**：利润衰退 <−10% 带 +20.4%/100%（前半 100% 后半 100% n=12 零例外，分子崩=底部区）；12 场衰退 10 场衰退内利润崩 −9%~−46%（GFC −46% 最深，例外 1990 +4.3%/2020 −2.0% 现代韧性）；前 6 月利润动量 8/12 为正 = 利润与衰退同爆不领先（与 v87 CFNAI 同款确认器）；利润 β 4.4x 放大（std 15.6pp vs GDP 3.5pp）。**诚实项**：份额带对股市无单调（高份额 +14.0%/76% vs 低份额 +8.4%/83%，前半 +17.9%/100% 后半翻转）——分配失衡不伤害股市（股市就是资本）；当前 +26.6% 含 2025-06 低基数效应；热带 n=15 小。**当前画像**：利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""}（${pfK ?? ""}）热带 × 份额 ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} 80 年史高 × GS10 5.13%——**资本份额极值年代**（税改+低利率+议价权三红利叠加）；盯份额回落（分配再平衡拐点=股市结构逆风）与利润 YoY 破 −10%（衰退买点带）。`}
           color={pfY !== null && pfY >= 15 ? "#fbbf24" : pfY !== null && pfY < -10 ? "#34d399" : "#34d399"}
         />
+        <GaugeCard
+          title="中美联动温度计（脱钩计）"
+          subtitle="滚动 12 月相关 × 上证/标普比值"
+          values={lnSh.vals.slice(-120).map((v, i) => v)}
+          current={lnCorr}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+          status={
+            lnRatioPct === null
+              ? { label: "加载中", tone: "warn" }
+              : lnRatioPct > 80
+                ? { label: "相对泡沫带", tone: "danger" }
+                : lnRatioPct < 20
+                  ? { label: "史低棘轮带", tone: "warn" }
+                  : { label: "脱钩常态带", tone: "ok" }
+          }
+          note={`v91 中美联动族（CN_SHCOMP 1990+ 36 年 × US_SPX，可评重叠 2004+ 274 月，零新数据）：全球因子 vs 本地因子的 A 股定价分野首次直检。**主发现一（美股→A 股月度传导三年代全零，大诚实否定）**：SPX 3 月回报 vs A 股次 3 月 ρ 2005-14 **−0.00**、2015-19 **−0.10**、2020-26 **−0.05**——月度尺度上美股对 A 股零领先信息（「美股涨 A 股跟涨」叙事定量证伪；隔夜情绪或有、月度没有）；美股上月跌 >5% 时 A 股次月反而 **+1.4%**（独立超跌反弹）。**主发现二（单向棘轮：极贵崩、极便宜不涨）**：上证/标普比值 >80 分位（>2.06）→ A 股 12 月 **−16.5%/23%**（2007/2015 双顶确认，与 v34 ERP/v59 大小盘钟同构相对贵=卖）；**<20 分位（<0.84）→ 仅 +1.2%/55% 均值回归失败**——A 股相对便宜不是买点（价值陷阱 20 年），比值是单向棘轮不是钟摆。**主发现三（当前史低活体）**：比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} = **${lnRatioPct !== null ? Math.round(lnRatioPct) + "" : ""}% 分位**（2007 峰 3.84 → 2026-10 史低 0.47，**−87%**；近 10 年 −65%）——A 股 vs 美股超长期跑输幅度史无前例。**相关体制诚实项**：滚动 12 月相关年代稳定 +0.28~+0.39；体制带前半/后半完全翻转（高相关前半 −16.2%/19% 2008 危机体 vs 后半 +8.0%/83% 共振体）判读级；机制腿：相关 vs VIX ρ+0.26 弱（恐慌略趋同）、vs 美元 ρ+0.02 零；高相关体制下美股上月跌 >3% → A 股当月 −0.6% vs 低相关体制 +1.5%（体制放大存在但 n=13 小）。**当前画像**：滚动相关 ${lnCorr !== null ? (lnCorr >= 0 ? "+" : "") + lnCorr.toFixed(2) : ""}（偏高·再挂钩中）× 比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} 史低棘轮带 × 上证 12 月 ${lnSh12 !== null ? (lnSh12 * 100 >= 0 ? "+" : "") + (lnSh12 * 100).toFixed(1) + "%" : ""} vs 标普 ${lnSpx12 !== null ? (lnSpx12 * 100 >= 0 ? "+" : "") + (lnSpx12 * 100).toFixed(1) + "%" : ""} × VIX 28.4——史低比值 + 再挂钩 = 美股若回撤 A 股难独善；盯比值 >0.84（脱离棘轮带=修复开始）与相关破 0.6（全球一体=美股回调放大器）。`}
+          color={lnRatioPct !== null && lnRatioPct > 80 ? "#f87171" : lnRatioPct !== null && lnRatioPct < 20 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5039,7 +5114,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v90 因子检验成果（90 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v91 因子检验成果（91 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
