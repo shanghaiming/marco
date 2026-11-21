@@ -2056,6 +2056,42 @@ function CNActivationCard() {
           (cdtOiMonth.get(cdtKeys[cdtKeys.length - 13]) as number) -
         1
       : null;
+  // v61：沪银双圈（AG0 收盘 + 持仓月末对齐 → 12 月动量 + 滚动 60 月分位 + 沪版金银比）
+  const agtAgMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_AG_CLOSE", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) agtAgMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const agtOiMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_AG_OI", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) agtOiMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const agtAuMonth = new Map<string, number>();
+  auDayMap.forEach((v, day) => agtAuMonth.set(day.slice(0, 7), v)); // 日 map 升序 → 月末覆盖
+  const agtKeys = Array.from(agtAgMonth.keys()).sort();
+  const agtArr = agtKeys.map((k) => agtAgMonth.get(k) as number);
+  const agtLast = agtArr.length ? agtArr[agtArr.length - 1] : null;
+  const agtFullPct =
+    agtLast !== null && agtArr.length > 12 ? agtArr.filter((x) => x < agtLast).length / agtArr.length : null;
+  const agtPct =
+    agtArr.length >= 61
+      ? (() => {
+          const past = agtArr.slice(-61, -1);
+          return past.filter((x) => x < (agtLast as number)).length / past.length;
+        })()
+      : null;
+  const agt12 =
+    agtArr.length >= 13 ? agtArr[agtArr.length - 1] / agtArr[agtArr.length - 13] - 1 : null;
+  const agtOi12 =
+    agtKeys.length >= 13
+      ? (agtOiMonth.get(agtKeys[agtKeys.length - 1]) as number) /
+          (agtOiMonth.get(agtKeys[agtKeys.length - 13]) as number) -
+        1
+      : null;
+  const agtGsrLast =
+    agtKeys.length && agtAuMonth.size
+      ? ((agtAuMonth.get(agtKeys[agtKeys.length - 1]) as number) * 1000) /
+        (agtAgMonth.get(agtKeys[agtKeys.length - 1]) as number)
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2110,7 +2146,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2800,6 +2836,25 @@ function CNActivationCard() {
           note={`v60 铜博士双圈（沪铜主连 CU0 收盘+持仓，2010-01+ 203 月）：铜 = 全球需求 + 中国信贷 + 金融属性三合一风向标。体制：中位 55580 元/吨，年代台阶清晰 2011:65872 → 2015-16 熊底 38400 → 2021:68798 → 2026:103359 史上最高年（2026-09 峰 109680），当前 92400 = 全史 94% 分位。前瞻（铜博士在中国是反向指标）：强动量 >+20% 后上证 12 月 −10.8%（n=33，正比例仅 21%、PPI 下行 85% 概率 −3.3pp），半样本一致（前半 −12.8%/后半 −5.5%）；episode 4/7 段负但 2020-11、2024-04 两个新鲜正反例——与 v56 同款瑕疵降格画像不进记分卡；分位口径翻转（前半 >80% −20.4%/后半 +3.8%）再次验证 v23 定律：动量有效水平无效。持仓四象限移植失败（诚实否定）：前半全负/后半全正——铜的绝对收益被 2011-17 熊市 vs 2018+ 牛市时代 beta 淹没，与 v56 债券 20/20 全正的微观结构不可比。机制：vs LME ρ=+0.94（内外盘定价一体，沪铜无独立信息）、vs 能源 +0.63、vs 螺纹 +0.70 = 商品 beta 的表达器。当前 12 月动量 +5.7% 未过热（2026-09 峰后已回落 −16%），60 月 81% 分位偏热；持仓 12 月 ${cdtOi12 !== null ? (cdtOi12 >= 0 ? "+" : "") + (cdtOi12 * 100).toFixed(1) + "%" : ""}，象限 ${(cdt12 !== null && cdtOi12 !== null) ? (cdt12 > -0.017 ? (cdtOi12 > 0.036 ? "增仓牛市" : "减仓逼空") : cdtOi12 > 0.036 ? "增仓投机" : "减仓出清") : ""}（四象限仅画像）。`}
           color={cdt12 !== null && (cdt12 > 0.2 || cdt12 <= -0.2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="沪银温度计（贵金属高 beta 腿）"
+          values={agtArr.slice(-60)}
+          current={agtLast}
+          fmt={(v) => Math.round(v).toLocaleString()}
+          status={
+            agt12 === null
+              ? { label: "加载中", tone: "warn" }
+              : agt12 > 0.3
+                ? { label: "暴涨·投机顶预警", tone: "warn" }
+                : agt12 > 0.1
+                  ? { label: "温和上行·risk-on", tone: "ok" }
+                  : agt12 > -0.3
+                    ? { label: "回落带", tone: "ok" }
+                    : { label: "崩塌·出清", tone: "warn" }
+          }
+          note={`v61 沪银双圈（AG0 收盘+持仓，2012-05+ 175 月）：贵金属高 beta 腿 + 逼空崩塌现场显微镜。体制：中位 4527 元/千克，2015-11 熊底 3202 → 2026-01 泡沫峰 27941（史上最高年 2026 均值 17060）→ 当前 10038（−64%）。当前微观：价 12 月动量 −21%、持仓 12 月动量 −36% = 减仓出清象限（多头认赔离场中）。四象限第三代移植失败（诚实否定）：铜败于时代 beta、银败于 episode 碎片化（减仓出清段 15 段 12 个单月，正负混杂）——v56 的 20/20 全正是国债特有（存量博弈市）。正向确认器（画像）：银温和涨带 +10~30% → 上证 12 月 +10.0%（n=46，半样本 +8.9/+10.5 同向）= risk-on 的贵金属表达；暴涨 >+30% 反而仅 +2.6%（过热衰减）。金银比预警（单一 era 活体复检）：沪版金银比 <60（银贵）后沪金 12 月 −20.5%（15/16 月全负）——但样本全在 2012-13 后泡沫 era；2025-12 起第二次进入 <60 区，正在活体复检中。机制：vs 沪金 ρ=+0.81（货币属性主导）、vs 铜 +0.58（半工业）。当前 ${agtLast !== null ? Math.round(agtLast).toLocaleString() : ""} 元/千克（60 月 ${agtPct !== null ? Math.round(agtPct * 100) + "%" : ""} 分位、全史 ${agtFullPct !== null ? Math.round(agtFullPct * 100) + "%" : ""}），沪金银银比 ${agtGsrLast !== null ? agtGsrLast.toFixed(1) : ""}（中位 72.2，走阔中）——与 v52 国际金银比急走阔互证：银崩后金的下一站是金银比给的。`}
+          color={agt12 !== null && (agt12 > 0.3 || agt12 <= -0.3) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2927,6 +2982,11 @@ function CNActivationCard() {
         新鲜反例降格）；四象限被时代 beta 淹没（前半全负/后半全正）诚实
         否定；vs LME ρ=+0.94 无独立信息；当前 92400 = 全史 94% 分位、
         动量 +5.7% 未过热（2026-09 峰后回落 −16%）。
+        v61 沪银：2026-01 泡沫峰 27941 崩至 10038（−64%）、持仓 −36%
+        = 减仓出清现场；四象限三代移植皆败（v56 的 20/20 是国债特有）；
+        温和涨带 → 上证 +10% 半样本同向（risk-on 确认器）；金银比 &lt;60
+        银贵 → 沪金 12 月 −20.5%（15/16 负但 2012-13 单一 era，2025-12
+        起活体复检中）。
       </p>
     </div>
   );
@@ -3174,7 +3234,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v60 因子检验成果（60 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v61 因子检验成果（61 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

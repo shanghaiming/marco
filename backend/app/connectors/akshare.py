@@ -871,6 +871,11 @@ _CATALOG = [
                  description="2010-01 起日频（元/吨，新浪主连 CU0）：铜博士——全球需求+中国信贷+金融属性三合一的宏观风向标，配合持仓量做微观结构四象限。"),
     IndicatorDef("CN_CU_OI", "CN_CU_OI", "沪铜主连持仓量", "D", "contracts", "commodities", "CN",
                  description="2010-01 起日频（手，新浪主连 CU0）：沪铜持仓——增仓=新增趋势资金入场，减仓上行=逼空/空头回补（v56 四象限方法移植到铜）。"),
+    # v61 — 沪银双圈（价格 + 持仓，2026 逼空崩塌微观结构第一现场）
+    IndicatorDef("CN_AG_CLOSE", "CN_AG_CLOSE", "沪银主连收盘价", "D", "cny_per_kg", "commodities", "CN",
+                 description="2012-05 起日频（元/千克，新浪主连 AG0）：贵金属高 beta 腿——金银比的分子端弹性，2024-26 逼空与崩塌的现场。"),
+    IndicatorDef("CN_AG_OI", "CN_AG_OI", "沪银主连持仓量", "D", "contracts", "commodities", "CN",
+                 description="2012-05 起日频（手，新浪主连 AG0）：沪银持仓——逼空（减仓暴涨）与投机顶（增仓滞涨）的显微镜。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -1000,6 +1005,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_CHINEXT": ("cn_index_daily", "sz399006", _index_close_adapter_factory("CN_CHINEXT")),
     "CN_CU_CLOSE": ("futures_main_sina", "CU0", _futures_close_adapter("CN_CU_CLOSE")),
     "CN_CU_OI": ("futures_main_sina", "CU0", _futures_oi_adapter("CN_CU_OI")),
+    "CN_AG_CLOSE": ("futures_main_sina", "AG0", _futures_close_adapter("CN_AG_CLOSE")),
+    "CN_AG_OI": ("futures_main_sina", "AG0", _futures_oi_adapter("CN_AG_OI")),
 }
 
 
