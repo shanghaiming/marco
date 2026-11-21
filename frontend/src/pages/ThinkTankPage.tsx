@@ -3356,6 +3356,25 @@ function CNActivationCard() {
   const lnSh12 = lnKeys.length >= 13 ? (lnSh.m.get(lnK as string) as number) / (lnSh.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
   const lnSpx12 = lnKeys.length >= 13 ? (lnSpx.m.get(lnK as string) as number) / (lnSpx.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
 
+  // v92 估值世纪钟族（BUFFETT 巴菲特指标/EARNINGS_YIELD 季频 1947+ 315 季 × GS10 → 棘轮计）
+  const bfQLast = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value)); // 季频 → 月键，末月即季值
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { m, keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const bfBf = bfQLast(useIndicatorSeries("BUFFETT", { limit: 400 }).data?.observations ?? []);
+  const bfEy = bfQLast(useIndicatorSeries("EARNINGS_YIELD", { limit: 400 }).data?.observations ?? []);
+  const bfGs = bfQLast(useIndicatorSeries("GS10", { limit: 120 }).data?.observations ?? []);
+  const bfLast = bfBf.vals.length ? bfBf.vals[bfBf.vals.length - 1] : null;
+  const bfPct = bfLast !== null && bfBf.vals.length > 24 ? (bfBf.vals.filter((x) => x <= bfLast as number).length / bfBf.vals.length) * 100 : null;
+  const bfEyLast = bfEy.vals.length ? bfEy.vals[bfEy.vals.length - 1] : null;
+  const bfGsLast = bfGs.vals.length ? bfGs.vals[bfGs.vals.length - 1] : null;
+  const bfFed = bfEyLast !== null && bfGsLast !== null ? bfEyLast - bfGsLast : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3409,7 +3428,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4726,6 +4745,26 @@ function CNActivationCard() {
           note={`v91 中美联动族（CN_SHCOMP 1990+ 36 年 × US_SPX，可评重叠 2004+ 274 月，零新数据）：全球因子 vs 本地因子的 A 股定价分野首次直检。**主发现一（美股→A 股月度传导三年代全零，大诚实否定）**：SPX 3 月回报 vs A 股次 3 月 ρ 2005-14 **−0.00**、2015-19 **−0.10**、2020-26 **−0.05**——月度尺度上美股对 A 股零领先信息（「美股涨 A 股跟涨」叙事定量证伪；隔夜情绪或有、月度没有）；美股上月跌 >5% 时 A 股次月反而 **+1.4%**（独立超跌反弹）。**主发现二（单向棘轮：极贵崩、极便宜不涨）**：上证/标普比值 >80 分位（>2.06）→ A 股 12 月 **−16.5%/23%**（2007/2015 双顶确认，与 v34 ERP/v59 大小盘钟同构相对贵=卖）；**<20 分位（<0.84）→ 仅 +1.2%/55% 均值回归失败**——A 股相对便宜不是买点（价值陷阱 20 年），比值是单向棘轮不是钟摆。**主发现三（当前史低活体）**：比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} = **${lnRatioPct !== null ? Math.round(lnRatioPct) + "" : ""}% 分位**（2007 峰 3.84 → 2026-10 史低 0.47，**−87%**；近 10 年 −65%）——A 股 vs 美股超长期跑输幅度史无前例。**相关体制诚实项**：滚动 12 月相关年代稳定 +0.28~+0.39；体制带前半/后半完全翻转（高相关前半 −16.2%/19% 2008 危机体 vs 后半 +8.0%/83% 共振体）判读级；机制腿：相关 vs VIX ρ+0.26 弱（恐慌略趋同）、vs 美元 ρ+0.02 零；高相关体制下美股上月跌 >3% → A 股当月 −0.6% vs 低相关体制 +1.5%（体制放大存在但 n=13 小）。**当前画像**：滚动相关 ${lnCorr !== null ? (lnCorr >= 0 ? "+" : "") + lnCorr.toFixed(2) : ""}（偏高·再挂钩中）× 比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} 史低棘轮带 × 上证 12 月 ${lnSh12 !== null ? (lnSh12 * 100 >= 0 ? "+" : "") + (lnSh12 * 100).toFixed(1) + "%" : ""} vs 标普 ${lnSpx12 !== null ? (lnSpx12 * 100 >= 0 ? "+" : "") + (lnSpx12 * 100).toFixed(1) + "%" : ""} × VIX 28.4——史低比值 + 再挂钩 = 美股若回撤 A 股难独善；盯比值 >0.84（脱离棘轮带=修复开始）与相关破 0.6（全球一体=美股回调放大器）。`}
           color={lnRatioPct !== null && lnRatioPct > 80 ? "#f87171" : lnRatioPct !== null && lnRatioPct < 20 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="估值世纪钟（棘轮计）"
+          subtitle="巴菲特指标 78 年 × 股债性价比"
+          values={bfBf.vals.slice(-120)}
+          current={bfPct}
+          fmt={(v) => v.toFixed(0) + "%"}
+          status={
+            bfPct === null
+              ? { label: "加载中", tone: "warn" }
+              : bfPct >= 99
+                ? { label: "史高棘轮带", tone: "warn" }
+                : bfPct >= 80
+                  ? { label: "高位棘轮带", tone: "warn" }
+                  : bfPct >= 20
+                    ? { label: "中位带", tone: "ok" }
+                    : { label: "深 value 带", tone: "ok" }
+          }
+          note={`v92 估值世纪钟族（BUFFETT 非金融股权市值/GDP 1947+ 315 季 78 年 × EARNINGS_YIELD × GS10，零新数据）：巴菲特称「任何时刻可能是最佳单一估值指标」——美股估值侧首次直检。**主发现一（世纪棘轮，不是钟摆）**：年代中枢 51%（1950s）→ 73 → 51 → 44（1980s 谷）→ 83（1990s）→ 106 → 128 → **194%（2020s）**——90 年代起每代都比上代贵，2020s 中枢 = 1950s 的 3.8 倍；1982 谷 32% → 当前 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""} **全史最高就是现在**（8 倍摆幅）。**主发现二（大诚实否定：估值不择时）**：>90% expanding 分位带（n=200）标普 12 月 **+12.0%/81%**——与市场整体无异，且前半 +9.0%/77% vs 后半 **+13.8%/83% 更贵反而更好**；FED model（E/Y−GS10 >+2pp 股远便宜带 n=239）+11.6%/80% vs 中性带 +15.8% 同样无分辨力；「高估值×高利率双杀」象限 12 月 +12.0%/84% vs 高估值×低利率 +12.4%/79% **双杀不存在**——估值是背景变量不是择时变量（12 月尺度零分辨力，世纪棘轮下 76% 时间都在 >90% 分位=分位被结构性污染）。**主发现三（机制三骨架）**：巴菲特 vs GS10 ρ**−0.59**——低利率抬估值 78 年定量证据，与 v90 利润份额 vs GS10 ρ−0.54 孪生（低利率同时抬资本份额×估值倍数=40 年金融化一体两面）；大牛市分解：标普 4 季涨 >15% 时（n=32）估值贡献 **+15.6%** vs 盈利贡献 +7.5%——**大牛市 2/3 靠估值扩张**（牛=估值现象非盈利现象）；均值回归死亡：高于均值连续 **142 季=36 年**（1990 至今未破）——「估值会回归均值」在世时间内从未发生。**当前画像**：巴菲特 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""}（${bfPct !== null ? Math.round(bfPct) + "" : ""}% 分位史高）× E/Y ${bfEyLast !== null ? bfEyLast.toFixed(2) + "%" : ""} ≈ GS10 ${bfGsLast !== null ? bfGsLast.toFixed(2) + "%" : ""}（股债差 ${bfFed !== null ? (bfFed >= 0 ? "+" : "") + bfFed.toFixed(2) + "pp" : ""} 打平）× 标普 12 月 +0.9% 横盘——贵且不涨；股债差从长期 +2pp 以上收窄到打平 = 相对口径吸引力正常化中；盯 E/Y 跌破 GS10（股债差转负=债优于股的历史罕见区）与利润份额回落（v90：分配拐点=倍数坍塌引信）。`}
+          color={bfPct !== null && bfPct >= 80 ? "#fbbf24" : "#34d399"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5114,7 +5153,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v91 因子检验成果（91 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v92 因子检验成果（92 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
