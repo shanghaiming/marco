@@ -683,6 +683,51 @@ def test_fetch_cn_usdcny_spot(monkeypatch):
     assert got == [(2010, 6.827), (2026, 6.6764)]
 
 
+def test_fetch_gold_legs(monkeypatch):
+    """v51：沪金 AU0（内盘主连 日期|收盘价）与 COMEX GC（外盘主连 date|close）。"""
+    from datetime import date
+
+    from app.connectors.akshare import _fetch_foreign_hist
+
+    c = AKShareConnector()
+    fake_au = pd.DataFrame(
+        {
+            "日期": [date(2010, 1, 4), date(2026, 11, 20), "坏行"],
+            "收盘价": [245.96, 768.56, None],
+        }
+    )
+    fake_gc = pd.DataFrame(
+        {
+            "date": [date(2016, 11, 21), date(2026, 11, 20), "坏行"],
+            "close": [1210.5, 3538.5, -1],
+        }
+    )
+    calls = {"n": 0}
+
+    def fake_foreign(symbol):
+        calls["n"] += 1
+        assert symbol == "GC"
+        return fake_gc
+
+    monkeypatch.setattr(
+        "app.connectors.akshare.ak.futures_main_sina",
+        lambda symbol, start_date, end_date: fake_au,
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.futures_foreign_hist", fake_foreign)
+    obs_au = c.fetch_series("CN_GOLD_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    obs_gc = c.fetch_series("GL_GOLD_COMEX")
+    assert calls["n"] == 1  # lru_cache：按 symbol 缓存一次抓取
+    assert [(o.timestamp.year, float(o.value)) for o in obs_au] == [
+        (2010, 245.96),
+        (2026, 768.56),
+    ]
+    assert [(o.timestamp.year, float(o.value)) for o in obs_gc] == [
+        (2016, 1210.5),
+        (2026, 3538.5),
+    ]
+    _fetch_foreign_hist.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

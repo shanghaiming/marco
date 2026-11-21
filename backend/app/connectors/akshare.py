@@ -528,6 +528,31 @@ def _freight_adapter_factory(series_id: str, col: str):
     return _adapter
 
 
+@lru_cache(maxsize=8)
+def _fetch_foreign_hist(symbol: str) -> pd.DataFrame:
+    """外盘期货主连日线（新浪，全量历史一次拉取）：date | close 列。"""
+    try:
+        df = ak.futures_foreign_hist(symbol=symbol)
+        return df if df is not None and not df.empty else pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+
+
+def _foreign_hist_close_adapter(series_id: str):
+    """外盘主连日线（新浪）：date | close（小写列名，区别于内盘的 日期|收盘价）。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("date"))
+            value = _safe_decimal(row.get("close"))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
 def _futures_close_adapter(series_id: str):
     """期货主连日线（新浪）：日期 | 收盘价。"""
     def _adapter(df: pd.DataFrame) -> list[Observation]:
@@ -744,6 +769,11 @@ _CATALOG = [
     # v50 — 人民币中间价压力（市场价腿）
     IndicatorDef("CN_USDCNY_SPOT", "CN_USDCNY_SPOT", "美元兑人民币市场价（中行牌价中间）", "D", "cny_per_usd", "fx", "CN",
                  description="2010 起日频：现汇买卖中间价——与央行中间价之差 = 贬值压力/逆周期因子影子。"),
+    # v51 — 沪金溢价双腿（上海金 vs COMEX 金×汇率折算）
+    IndicatorDef("CN_GOLD_CLOSE", "CN_GOLD_CLOSE", "沪金主力连续收盘价", "D", "cny_per_gram", "commodities", "CN",
+                 description="2010 起日频（元/克，新浪主连 AU0）：国内金价——对 COMEX×汇率折算价的溢价 = 资本管制/避险需求温度计。"),
+    IndicatorDef("GL_GOLD_COMEX", "GL_GOLD_COMEX", "COMEX黄金主力连续收盘价", "D", "usd_per_oz", "commodities", "GL",
+                 description="2016-11 起日频（美元/盎司，外盘主连 GC）：国际金价——沪金溢价的国际腿。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -857,6 +887,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "GL_BCI": ("freight_index", None, _freight_adapter_factory("GL_BCI", "波罗的海好望角型船运价指数BCI")),
     # v50 — 市场价腿（与 CN_USDCNY 的央行中间价同源同表）
     "CN_USDCNY_SPOT": ("usdcny", "美元", _boc_spot_adapter("CN_USDCNY_SPOT")),
+    # v51 — 沪金溢价双腿
+    "CN_GOLD_CLOSE": ("futures_main_sina", "AU0", _futures_close_adapter("CN_GOLD_CLOSE")),
+    "GL_GOLD_COMEX": ("foreign_hist", "GC", _foreign_hist_close_adapter("GL_GOLD_COMEX")),
 }
 
 
@@ -935,6 +968,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_bond_china_yield()
             elif kind == "freight_index":
                 df = _fetch_freight_index()
+            elif kind == "foreign_hist":
+                df = _fetch_foreign_hist(payload or "")
             elif kind == "futures_main_sina":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")
