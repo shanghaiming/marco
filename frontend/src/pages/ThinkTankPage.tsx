@@ -2027,6 +2027,35 @@ function CNActivationCard() {
         })()
       : null;
   const mxr12 = mxrArr.length >= 13 ? mxrArr[mxrArr.length - 1] - mxrArr[mxrArr.length - 13] : null;
+  // v60：铜博士双圈（沪铜收盘 + 持仓，月末对齐 → 12 月动量 + 滚动 60 月分位）
+  const cdtCuMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_CU_CLOSE", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) cdtCuMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const cdtOiMonth = new Map<string, number>();
+  (useIndicatorSeries("CN_CU_OI", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) cdtOiMonth.set(o.timestamp.slice(0, 7), Number(o.value)); // 升序覆盖 = 月末
+  });
+  const cdtKeys = Array.from(cdtCuMonth.keys()).sort();
+  const cdtArr = cdtKeys.map((k) => cdtCuMonth.get(k) as number);
+  const cdtLast = cdtArr.length ? cdtArr[cdtArr.length - 1] : null;
+  const cdtFullPct =
+    cdtLast !== null && cdtArr.length > 12 ? cdtArr.filter((x) => x < cdtLast).length / cdtArr.length : null;
+  const cdtPct =
+    cdtArr.length >= 61
+      ? (() => {
+          const past = cdtArr.slice(-61, -1);
+          return past.filter((x) => x < (cdtLast as number)).length / past.length;
+        })()
+      : null;
+  const cdt12 =
+    cdtArr.length >= 13 ? cdtArr[cdtArr.length - 1] / cdtArr[cdtArr.length - 13] - 1 : null;
+  const cdtOi12 =
+    cdtKeys.length >= 13
+      ? (cdtOiMonth.get(cdtKeys[cdtKeys.length - 1]) as number) /
+          (cdtOiMonth.get(cdtKeys[cdtKeys.length - 13]) as number) -
+        1
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -2081,7 +2110,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2752,6 +2781,25 @@ function CNActivationCard() {
           note={`v59 大小盘轮动（沪深300 ÷ 创业板指，2010-06+ 198 月）：A股风格钟——比值↑=大盘/价值占优。体制四段完整叙事：2012 峰 3.50 → 2013-15 小盘疯牛 −51%（并购潮+杠杆牛）→ 2016-17 价值回归 +61%（供改+外资）→ 2019-21 核心资产 −30% → 2023-24 +28%（微盘量化）→ 2026 均值 1.40 = 全史最低年度、2026-06 触全史低 1.15。前瞻（相对有效、绝对降格）：极端区相对差单调回归——小盘极致 <20% 分位时未来 12 月大盘跑赢中位 +5.4pp、76% 月份跑赢（半样本 +22.7/+6.9 同向）；大盘极致 >80% 时创业板跑赢 −7.7pp（后半仅 n=6 脆弱）；但绝对收益端半样本翻转（前半 +9.6%/后半 −13.7%）= 极端后是普跌中大盘跌得少、非方向信号，不进记分卡。机制：Δ比值 vs 两融 12 月增速 ρ=−0.56（杠杆追小弹性——风格由保证金杠杆驱动）；vs M1 −0.09 / 量能 −0.12 / 信用利差 +0.15 皆弱（货币量不选边）。当前 ${mxrLast !== null ? mxrLast.toFixed(2) : ""}（60 月 ${mxrPct !== null ? Math.round(mxrPct * 100) + "%" : ""} 分位，12 月 ${mxr12 !== null ? (mxr12 >= 0 ? "+" : "") + mxr12.toFixed(2) : ""}）——近 12 月 CSI300 −12.6% vs 创业板 −27.5%（相对 +14.9pp）= 2026-06 全史低 1.15 后的暴力价值修复段，风格钟从成长极致摆回中上带。`}
           color={mxrPct !== null && (mxrPct < 0.2 || mxrPct >= 0.8) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="铜博士温度计（需求+金融风向标）"
+          values={cdtArr.slice(-60)}
+          current={cdtLast}
+          fmt={(v) => Math.round(v).toLocaleString()}
+          status={
+            cdt12 === null
+              ? { label: "加载中", tone: "warn" }
+              : cdt12 > 0.2
+                ? { label: "过热·反向预警", tone: "warn" }
+                : cdt12 > 0
+                  ? { label: "偏热带", tone: "ok" }
+                  : cdt12 > -0.2
+                    ? { label: "降温带", tone: "ok" }
+                    : { label: "需求崩·宽松预期", tone: "warn" }
+          }
+          note={`v60 铜博士双圈（沪铜主连 CU0 收盘+持仓，2010-01+ 203 月）：铜 = 全球需求 + 中国信贷 + 金融属性三合一风向标。体制：中位 55580 元/吨，年代台阶清晰 2011:65872 → 2015-16 熊底 38400 → 2021:68798 → 2026:103359 史上最高年（2026-09 峰 109680），当前 92400 = 全史 94% 分位。前瞻（铜博士在中国是反向指标）：强动量 >+20% 后上证 12 月 −10.8%（n=33，正比例仅 21%、PPI 下行 85% 概率 −3.3pp），半样本一致（前半 −12.8%/后半 −5.5%）；episode 4/7 段负但 2020-11、2024-04 两个新鲜正反例——与 v56 同款瑕疵降格画像不进记分卡；分位口径翻转（前半 >80% −20.4%/后半 +3.8%）再次验证 v23 定律：动量有效水平无效。持仓四象限移植失败（诚实否定）：前半全负/后半全正——铜的绝对收益被 2011-17 熊市 vs 2018+ 牛市时代 beta 淹没，与 v56 债券 20/20 全正的微观结构不可比。机制：vs LME ρ=+0.94（内外盘定价一体，沪铜无独立信息）、vs 能源 +0.63、vs 螺纹 +0.70 = 商品 beta 的表达器。当前 12 月动量 +5.7% 未过热（2026-09 峰后已回落 −16%），60 月 81% 分位偏热；持仓 12 月 ${cdtOi12 !== null ? (cdtOi12 >= 0 ? "+" : "") + (cdtOi12 * 100).toFixed(1) + "%" : ""}，象限 ${(cdt12 !== null && cdtOi12 !== null) ? (cdt12 > -0.017 ? (cdtOi12 > 0.036 ? "增仓牛市" : "减仓逼空") : cdtOi12 > 0.036 ? "增仓投机" : "减仓出清") : ""}（四象限仅画像）。`}
+          color={cdt12 !== null && (cdt12 > 0.2 || cdt12 <= -0.2) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2874,6 +2922,11 @@ function CNActivationCard() {
         回归（小盘极致 &lt;20% 分位后 76% 月大盘跑赢）但绝对端半样本翻转
         不进记分卡；风格由两融杠杆驱动（ρ=−0.56）非货币量；2026-06 全史
         低 1.15 后暴力修复，当前 1.79（61% 分位）。
+        v60 铜博士：沪铜收盘+持仓双圈；铜博士在中国是反向指标（强动量
+        &gt;+20% 后上证 12 月 −10.8%、PPI 85% 概率下行，半样本一致但两个
+        新鲜反例降格）；四象限被时代 beta 淹没（前半全负/后半全正）诚实
+        否定；vs LME ρ=+0.94 无独立信息；当前 92400 = 全史 94% 分位、
+        动量 +5.7% 未过热（2026-09 峰后回落 −16%）。
       </p>
     </div>
   );
@@ -3121,7 +3174,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v59 因子检验成果（59 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v60 因子检验成果（60 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

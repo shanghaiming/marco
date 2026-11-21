@@ -595,6 +595,37 @@ def test_fetch_cn_csi300_and_if(monkeypatch):
     ]
 
 
+def test_fetch_cn_cu_futures(monkeypatch):
+    """v60：铜博士双腿——收盘价与持仓量（futures_main_sina CU0）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    cu_df = pd.DataFrame(
+        {"日期": [date(2010, 1, 4), date(2026, 11, 20), "坏行"],
+         "收盘价": [59990.0, 92400.0, None],
+         "持仓量": [250000, 216667, -1]}
+    )
+    calls = []
+
+    def fake_futures(symbol, start_date, end_date):
+        calls.append((symbol, start_date, end_date))
+        return cu_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.futures_main_sina", fake_futures)
+    obs_px = c.fetch_series("CN_CU_CLOSE", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    assert calls[0] == ("CU0", "20100101", "20261121")
+    assert [(o.timestamp.year, o.value) for o in obs_px] == [
+        (2010, Decimal("59990")),
+        (2026, Decimal("92400")),
+    ]
+    obs_oi = c.fetch_series("CN_CU_OI", start=date(2010, 1, 1), end=date(2026, 11, 21))
+    assert calls[1] == ("CU0", "20100101", "20261121")
+    assert [(o.timestamp.year, o.value) for o in obs_oi] == [
+        (2010, Decimal("250000")),
+        (2026, Decimal("216667")),
+    ]
+
+
 def test_fetch_cn_chinext(monkeypatch):
     """v59：创业板指（新浪指数 date/close，sz399006）大小盘轮动分母腿。"""
     from datetime import date
