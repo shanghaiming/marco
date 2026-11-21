@@ -1508,6 +1508,26 @@ function CNActivationCard() {
       : null;
   // 特有成分 = 人民币 12 月变化 − (−0.011 + 0.36 × 美元 12 月变化)×100，回归系数取自 validate39
   const fxIdio = fx12 !== null && dxy12 !== null ? fx12 - (-1.1 + 0.36 * dxy12) : null;
+  // v40：10Y 实际利率×金价（DFII10 月末 → 滚动 60 月分位；金价复用 auMap）
+  const rrMap = new Map<string, number>();
+  (useIndicatorSeries("DFII10", { limit: 1600 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) rrMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const rrKeys = Array.from(rrMap.keys()).sort();
+  const rrArr = rrKeys.map((k) => rrMap.get(k) as number);
+  const rrLast = rrArr.length ? rrArr[rrArr.length - 1] : null;
+  const rrPct =
+    rrArr.length >= 61
+      ? (() => {
+          const past = rrArr.slice(-61, -1);
+          return past.filter((x) => x < (rrLast as number)).length / past.length;
+        })()
+      : null;
+  const rr12 = rrArr.length >= 13 ? rrArr[rrArr.length - 1] - rrArr[rrArr.length - 13] : null;
+  const auArr = rrKeys
+    .map((k) => auMap.get(k))
+    .filter((v): v is number => v !== undefined);
+  const au12v = auArr.length >= 13 ? (auArr[auArr.length - 1] / auArr[auArr.length - 13] - 1) * 100 : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1562,7 +1582,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -1900,6 +1920,23 @@ function CNActivationCard() {
           note={`v39 人民币→A 股传导（1994+）：民间「贬值=坏」不成立——3 月急贬后上证 12 月中位 +3.0%（贬值利好出口+政策松）；反向才是风险：3 月急升 → −3.5%、特有升值（剔除美元解释）&lt;20% 分位 → −5.5%（主动升值=紧缩，两半 −31.5%/−5.4% 同号但 2008 主导前半）；弱币极弱分位（&gt;80%）是买点 +9.6%（n=68，全在 2012+ episode 聚集、体制前无样本）。当前 USDCNY ${fxLast !== null ? fxLast.toFixed(2) : ""}、12 月 ${fx12 !== null ? (fx12 >= 0 ? "+" : "") + fx12.toFixed(1) + "%" : ""}（正=贬值）、3 月 ${fx3 !== null ? (fx3 >= 0 ? "+" : "") + fx3.toFixed(1) + "%" : ""}、水平 ${fxPct !== null ? Math.round(fxPct * 100) + "%" : ""} 分位、特有成分 ${fxIdio !== null ? (fxIdio >= 0 ? "+" : "") + fxIdio.toFixed(1) + "pp" : ""}——正处急升逆风形态（与 v37 强势段/VIX 买恐慌区多空并存）。`}
           color={fxPct !== null && fxPct > 0.8 ? "#5eead4" : (fx12 !== null && fx12 < -2) || (fx3 !== null && fx3 < -2) ? "#fbbf24" : "#94a3b8"}
         />
+        <GaugeCard
+          title="实际利率×金价（压制修复）"
+          values={rrArr.slice(-60)}
+          current={rrLast}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
+          status={
+            rrLast === null
+              ? { label: "加载中", tone: "warn" }
+              : rrPct !== null && rrPct > 0.8
+                ? { label: "利率极高位·金价买点形态", tone: "ok" }
+                : rrPct !== null && rrPct < 0.2
+                  ? { label: "利率极低位·金价已兑现", tone: "warn" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v40 反教科书（2003+）：同期负相关真实且强（ρ=−0.45；2022+ 反而更紧 −0.81 vs −0.52——「实际利率-金价失效」是日线观感、月频 12 月变化口径不成立，只是 beta 从 −0.19 减半至 −0.08，官方买盘垫底，中国储备 2023-24 +14.7%/+13.4%）；但前瞻正号——实际利率 12 月急升后金价 12 月 +12.3%、水平 &gt;80% 分位 → +21.5%（n=54；剔除 2022+ 仍 +14.0%）：金价是「被利率压制的修复」不是「利率的朋友」，利率急降时涨幅已同期兑现（+26.9%）前瞻只剩 +1.6%。当前 10Y 实际利率 ${rrLast !== null ? (rrLast >= 0 ? "+" : "") + rrLast.toFixed(2) + "%" : ""}、12 月 ${rr12 !== null ? (rr12 >= 0 ? "+" : "") + rr12.toFixed(2) + "pp" : ""}、滚动 ${rrPct !== null ? Math.round(rrPct * 100) + "%" : ""} 分位 = 极高位买点形态；金价 12 月 ${au12v !== null ? (au12v >= 0 ? "+" : "") + au12v.toFixed(1) + "%" : ""} 同期被压（与 v38 恐慌期不兑现、v26 购金潮三重印证）。`}
+          color={rrPct !== null && rrPct > 0.8 ? "#5eead4" : rrPct !== null && rrPct < 0.2 ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2191,7 +2228,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v39 因子检验成果（39 族 · 32 条记分卡规则）
+        研究仪表盘 · v4–v40 因子检验成果（40 族 · 32 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
