@@ -611,6 +611,9 @@ _CATALOG = [
                  description="2012-09 起日频（亿元）：杠杆资金情绪主表——杠杆堆积/撤退与强平风险监控。"),
     IndicatorDef("CN_MARGIN_MAINT", "CN_MARGIN_MAINT", "两融平均维持担保比例", "D", "%", "sentiment", "CN",
                  description="2012-09 起日频：越低越贴近预警线/强平——系统性去杠杆压力计。"),
+    # v45 — 中国能源指数
+    IndicatorDef("CN_ENERGY_INDEX", "CN_ENERGY_INDEX", "中国能源指数（生意社）", "D", "index", "commodities", "CN",
+                 description="2011-12 起周更：煤油气能源综合价格——成本冲击与再通胀的国产温度计。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -710,6 +713,8 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     # v43 — 两融杠杆（东财汇总表两条序列同源）
     "CN_MARGIN_BALANCE": ("margin_account", None, _margin_adapter_factory("CN_MARGIN_BALANCE", "融资余额")),
     "CN_MARGIN_MAINT": ("margin_account", None, _margin_adapter_factory("CN_MARGIN_MAINT", "平均维持担保比例")),
+    # v45 — 中国能源指数（金十 日期/最新值 schema，复用 latest_value 适配器）
+    "CN_ENERGY_INDEX": ("simple", "macro_china_energy_index", _latest_value_adapter("CN_ENERGY_INDEX")),
 }
 
 

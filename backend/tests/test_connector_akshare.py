@@ -514,6 +514,26 @@ def test_fetch_cn_margin(monkeypatch):
     _fetch_margin_account.cache_clear()
 
 
+def test_fetch_cn_energy_index(monkeypatch):
+    """v45：中国能源指数走金十 日期/最新值 schema（复用 latest_value 适配器）。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2011, 12, 5), date(2026, 11, 20), "坏行"],
+            "最新值": [1003, 1139, None],
+            "涨跌幅": [-0.8, -0.697, None],
+        }
+    )
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_energy_index", lambda: fake_df)
+    obs = c.fetch_series("CN_ENERGY_INDEX")
+    assert [(o.timestamp.year, o.value) for o in obs] == [
+        (2011, Decimal("1003")),
+        (2026, Decimal("1139")),
+    ]
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

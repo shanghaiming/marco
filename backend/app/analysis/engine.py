@@ -1164,6 +1164,43 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
             triggered=(pm_cur >= 51 or np_cur >= 55), severity="warn",
         ))
 
+    # ---- v45 研究规则（检验 45 能源成本冲击） ----
+    # 能源 12 月变化 >80% 滚动分位 = 成本冲击区 → 上证 12 月 −8.0%（n=14，
+    # 半样本 −2.3%/−7.0% 同向）；机制：能源 vs PPI 同期 ρ=+0.89（上游源头），
+    # 与 v28 PPI 动量互证。镜像急跌 <20% → +13.6%（正向确认器不进记分卡）。
+    en_got = cache.get("CN_ENERGY_INDEX")
+    if en_got and len(en_got[1]) > 300:
+        en_m: dict[tuple[int, int], float] = {}
+        for d, v in zip(*en_got):
+            dd = _as_date(d)
+            if v > 0:
+                en_m[(dd.year, dd.month)] = v
+        en_months = sorted(en_m)
+        if len(en_months) >= 73:
+            # 量比 12 月变化 → 滚动 60 月分位（无前视：分位用当月之前的 60 个变化）
+            en12_m: dict[tuple[int, int], float] = {}
+            for i in range(12, len(en_months)):
+                prev = en_months[i - 12]
+                if en_months[i][0] - prev[0] == 1 and en_months[i][1] == prev[1] and en_m[prev] > 0:
+                    en12_m[en_months[i]] = en_m[en_months[i]] / en_m[prev] - 1
+            keys = sorted(en12_m)
+            if len(keys) >= 61:
+                cur_k = keys[-1]
+                cur_chg = en12_m[cur_k]
+                past = [en12_m[k] for k in keys[:-1][-60:]]
+                en_pct = sum(1 for x in past if x < cur_chg) / len(past)
+                rules.append(ScorecardRule(
+                    id="cn_energy_shock", label="能源成本冲击（指数 12 月变化 >80% 滚动分位）",
+                    current=f"能源指数 12 月 {cur_chg:+.1%}（{en_pct:.0%} 分位）",
+                    detail="能源成本冲击规则（检验 45，生意社能源综合 2011-12+）：急涨 >80% 滚动"
+                           "60 月分位 → 上证 12 月中位 −8.0%（n=14，半样本 −2.3%/−7.0% 同向；2021 煤荒"
+                           " +105% 后 −18.4% 为极值，2022 俄乌是唯一正例外）；机制：能源 12 月变化 vs "
+                           "PPI 同比同期 ρ=+0.89——煤油气是 PPI 的上游源头，与 v28 PPI 动量规则（+2.2pp "
+                           "→ 6 月 −2.9%）独立互证。镜像「能源急跌」<20% 分位 → +13.6%（半样本 "
+                           "+12.7%/+8.2%，正向确认器不进记分卡）",
+                    triggered=(en_pct > 0.8), severity="warn",
+                ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

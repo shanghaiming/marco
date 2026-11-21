@@ -1610,6 +1610,25 @@ function CNActivationCard() {
   const pmiLast = pmiArr.length ? pmiArr[pmiArr.length - 1] : null;
   const npmiLast = npmiMap.size ? (npmiMap.get(Array.from(npmiMap.keys()).sort().slice(-1)[0]) as number) : null;
   const pmiMom3 = pmiArr.length >= 4 ? pmiArr[pmiArr.length - 1] - pmiArr[pmiArr.length - 4] : null;
+  // v45：中国能源指数（周更 → 月频化 → 12 月变化滚动 60 月分位）
+  const enMap = new Map<string, number>();
+  (useIndicatorSeries("CN_ENERGY_INDEX", { limit: 4000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) enMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const enKeys = Array.from(enMap.keys()).sort();
+  const enArr = enKeys.map((k) => enMap.get(k) as number);
+  const enChgArr: number[] = [];
+  enArr.forEach((v, i) => {
+    if (i >= 12 && enArr[i - 12] > 0) enChgArr.push(v / enArr[i - 12] - 1);
+  });
+  const enChgLast = enChgArr.length ? enChgArr[enChgArr.length - 1] : null;
+  const enPct =
+    enChgArr.length >= 61
+      ? (() => {
+          const past = enChgArr.slice(-61, -1);
+          return past.filter((x) => x < (enChgLast as number)).length / past.length;
+        })()
+      : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1664,7 +1683,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2072,6 +2091,23 @@ function CNActivationCard() {
           note={`v44 中国 PMI（2008+）：荣枯线在 A 股是反向温度计——制造业 ≥51（强扩张=刺激退坡+周期后段）→ 上证 12 月中位 −2.5%（n=82），阈值单调 ≥51.5 → −6.9%、≥52 → −11.2%，半样本 −2.7%/−2.3% 同向 = 记分卡第 35 条；非制造业 ≥55 同构（−6.2%）；水平 ρ=−0.33。诚实否定：PMI 动量零信号（3 月动量 ρ=−0.03，与 v28 PPI 动量相反）；深收缩 &lt;49 → +21.8% 看似买点但半样本翻转（2008-4万亿 +60.5% vs 后半 −3.7%）episode 驱动降格画像；史上 &lt;50 占比 31%——荣枯线以下在中国是常态。当前制造业 ${pmiLast !== null ? pmiLast.toFixed(1) : ""}（3 月动量 ${pmiMom3 !== null ? (pmiMom3 >= 0 ? "+" : "") + pmiMom3.toFixed(1) : ""}）、非制造业 ${npmiLast !== null ? npmiLast.toFixed(1) : ""}——收缩区安静。`}
           color={pmiLast !== null && (pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)) ? "#fbbf24" : pmiLast !== null && pmiLast < 49 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="能源成本冲击（煤油气综合）"
+          values={enArr.slice(-60)}
+          current={enArr.length ? enArr[enArr.length - 1] : null}
+          fmt={(v) => v.toFixed(0)}
+          status={
+            enChgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : enPct !== null && enPct > 0.8
+                ? { label: "成本冲击区", tone: "warn" }
+                : enPct !== null && enPct < 0.2
+                  ? { label: "能源通缩·宽松预期", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v45 能源成本冲击（生意社煤油气综合 2011-12+）：急涨 &gt;80% 滚动分位 → 上证 12 月中位 −8.0%（n=14，半样本 −2.3%/−7.0% 同向；2021 煤荒 +105% 后 −18.4% 为极值、2022 俄乌唯一正例外）= 记分卡第 36 条；镜像急跌 &lt;20% 分位 → +13.6%（半样本 +12.7%/+8.2%，正向确认器不进记分卡）；机制：能源 12 月变化 vs PPI 同比同期 ρ=+0.89——煤油气是 PPI 上游源头，与 v28 PPI 动量（+2.2pp → 6 月 −2.9%）独立互证。当前指数 ${enArr.length ? enArr[enArr.length - 1].toFixed(0) : ""}、12 月 ${enChgLast !== null ? (enChgLast >= 0 ? "+" : "") + (enChgLast * 100).toFixed(1) + "%" : ""}、滚动 ${enPct !== null ? Math.round(enPct * 100) + "%" : ""} 分位——正处成本冲击区（距 2021 煤荒峰 −17%）。`}
+          color={enPct !== null && enPct > 0.8 ? "#fbbf24" : enPct !== null && enPct < 0.2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2128,7 +2164,11 @@ function CNActivationCard() {
         反向——制造业 ≥51 过热 −2.5%（阈值单调至 −11.2%，记分卡第
         35 条）、非制造业 ≥55 同构；动量零信号（与 v28 PPI 相反）、
         深收缩买点半样本翻转（4万亿 episode）降格画像；当前 49.3
-        收缩区安静、荣枯线以下占史上 31% 是常态。
+        收缩区安静、荣枯线以下占史上 31% 是常态。v45 能源成本冲击：
+        煤油气综合 12 月急涨 &gt;80% 分位 → 上证 12 月 −8.0%（半样本
+        同向、2021 煤荒极值 −18.4%、与 v28 PPI 动量互证 ρ=+0.89）
+        = 记分卡第 36 条；镜像能源急跌 → +13.6% 不进记分卡；当前
+        12 月 +37.7% = 93% 分位正处成本冲击区（已触发）。
       </p>
     </div>
   );
@@ -2376,7 +2416,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v44 因子检验成果（44 族 · 35 条记分卡规则）
+        研究仪表盘 · v4–v45 因子检验成果（45 族 · 36 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
