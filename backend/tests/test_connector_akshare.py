@@ -480,6 +480,40 @@ def test_fetch_cn_shcomp_volume(monkeypatch):
     ]
 
 
+def test_fetch_cn_margin(monkeypatch):
+    """v43：两融汇总表（东财）——融资余额与维持担保比例同表不同列，缓存只拉一次。"""
+    from datetime import date
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "日期": [date(2015, 6, 12), date(2026, 11, 19), "坏行"],
+            "融资余额": [22730.0, 21927.3, None],
+            "平均维持担保比例": [185.0, 247.7, None],
+        }
+    )
+    calls = {"n": 0}
+
+    def fake_fetch():
+        calls["n"] += 1
+        return fake_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.stock_margin_account_info", fake_fetch)
+    obs_b = c.fetch_series("CN_MARGIN_BALANCE")
+    obs_m = c.fetch_series("CN_MARGIN_MAINT")
+    assert [(o.timestamp.year, o.value) for o in obs_b] == [
+        (2015, Decimal("22730.0")),
+        (2026, Decimal("21927.3")),
+    ]
+    assert [(o.timestamp.year, o.value) for o in obs_m] == [
+        (2015, Decimal("185.0")),
+        (2026, Decimal("247.7")),
+    ]
+    assert calls["n"] == 1  # cached
+    from app.connectors.akshare import _fetch_margin_account
+    _fetch_margin_account.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()

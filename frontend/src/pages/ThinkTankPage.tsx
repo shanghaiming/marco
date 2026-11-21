@@ -1572,6 +1572,30 @@ function CNActivationCard() {
           1) *
         100
       : null;
+  // v43：两融杠杆（融资余额 + 维持担保比例，月频取月末 → 滚动 60 月分位）
+  const mgMap = new Map<string, number>();
+  (useIndicatorSeries("CN_MARGIN_BALANCE", { limit: 4000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) mgMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const mtMap = new Map<string, number>();
+  (useIndicatorSeries("CN_MARGIN_MAINT", { limit: 4000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) mtMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const mtKeys = Array.from(mtMap.keys()).sort();
+  const mtArr = mtKeys.map((k) => mtMap.get(k) as number);
+  const mtLast = mtArr.length ? mtArr[mtArr.length - 1] : null;
+  const mtPct =
+    mtArr.length >= 61
+      ? (() => {
+          const past = mtArr.slice(-61, -1);
+          return past.filter((x) => x < (mtLast as number)).length / past.length;
+        })()
+      : null;
+  const mgKeys = Array.from(mgMap.keys()).sort();
+  const mgArr = mgKeys.map((k) => mgMap.get(k) as number);
+  const mgLast = mgArr.length ? mgArr[mgArr.length - 1] : null;
+  const mg12 = mgArr.length >= 13 ? (mgArr[mgArr.length - 1] / mgArr[mgArr.length - 13] - 1) * 100 : null;
+  const mgPeak = mgArr.length ? Math.max(...mgArr) : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1626,7 +1650,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2000,6 +2024,23 @@ function CNActivationCard() {
           note={`v42 量能体制（1990-12+）：成交量是确认器不是择时器——「天量见顶/地量见底」单列分位双双被否（天量 &gt;80% 分位后 12 月 +6.7%、地量 &lt;20% −4.8%，ρ=+0.14 动量向；半样本翻转）。成立的是量价四象限：价升量缩（背离）→ 上证 12 月 −4.8%（n=45，胜率 42%）vs 价升量增 +3.8%，半样本 −7.2%/−1.1% 同向 = 记分卡第 33 条（风险侧）；镜像「价跌量缩」= 条件版地量见底 +3.2%（胜率 64%）。当前量比 ${vrLast !== null ? vrLast.toFixed(2) : ""}（滚动 ${vrPct !== null ? Math.round(vrPct * 100) + "%" : ""} 分位）、价 12 月 ${prc12 !== null ? (prc12 >= 0 ? "+" : "") + prc12.toFixed(1) + "%" : ""}——量能地量区、价贴 −10% 跌幅线未入象限（若跌破即进卖压衰竭象限，弱确认与 v36 买恐慌/VIX 93% 分位同向）。`}
           color={prc12 !== null && prc12 > 10 && vrLast !== null && vrLast < 0.9 ? "#fbbf24" : vrLast !== null && vrLast < 0.9 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="两融杠杆（安逸区/强平疼过）"
+          values={mtArr.slice(-60)}
+          current={mtLast}
+          fmt={(v) => `${v.toFixed(0)}%`}
+          status={
+            mtLast === null
+              ? { label: "加载中", tone: "warn" }
+              : mtPct !== null && mtPct > 0.8
+                ? { label: "杠杆安逸区", tone: "warn" }
+                : mtPct !== null && mtPct < 0.2
+                  ? { label: "强平疼过·反向支撑", tone: "ok" }
+                  : { label: "中性", tone: "ok" }
+          }
+          note={`v43 两融杠杆（2012-09+）：融资余额动量零前瞻（12 月变化 vs 随后 12 月 ρ=+0.04、同期追价 +0.74——杠杆只确认不领先，诚实否定）；有效的是维持担保比例反向：&gt;80% 滚动分位（安全垫厚=安逸满仓）→ 上证 12 月 −5.6%（n=22 散布 2017-2025，半样本 −4.8%/−7.4% 同向）= 记分卡第 34 条；镜像 &lt;20% 分位（强平疼过）→ +10.0%（4 个 episode 聚集、2018 后 16/16 期 12 月为正，正向确认器不进记分卡）。当前担保比例 ${mtLast !== null ? mtLast.toFixed(0) + "%" : ""}（滚动 ${mtPct !== null ? Math.round(mtPct * 100) + "%" : ""} 分位 = 疼过区间）；融资余额 ${mgLast !== null ? (mgLast / 10000).toFixed(2) + " 万亿" : ""}、12 月 ${mg12 !== null ? (mg12 >= 0 ? "+" : "") + mg12.toFixed(1) + "%" : ""}（距 2026-06 峰 ${mgPeak !== null && mgLast !== null ? ((mgLast / mgPeak - 1) * 100).toFixed(0) + "%" : ""}）——去杠杆已过半程。`}
+          color={mtPct !== null && mtPct > 0.8 ? "#fbbf24" : mtPct !== null && mtPct < 0.2 ? "#5eead4" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2048,7 +2089,11 @@ function CNActivationCard() {
         样本翻转——量是确认器非择时器）；成立的是四象限：价升量缩
         背离 −4.8%（胜率 42%）= 记分卡第 33 条，镜像「价跌量缩」卖压
         衰竭 +3.2%（胜率 64%）；当前量比 0.81 地量区 × 价 12 月 −9.1%
-        贴线未入象限（跌破 −10% 即入卖压衰竭象限）。
+        贴线未入象限（跌破 −10% 即入卖压衰竭象限）。v43 两融杠杆：融资
+        余额动量零前瞻（追价确认器 ρ=+0.04）；维持担保比例反向——安逸
+        区 &gt;80% 分位 −5.6% = 记分卡第 34 条，镜像「强平疼过」&lt;20%
+        分位 +10.0%（episode 聚集画像级）；当前 8% 分位疼过区间 + 融资
+        余额距 2026-06 峰 −27% = 去杠杆过半程。
       </p>
     </div>
   );
@@ -2296,7 +2341,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v42 因子检验成果（42 族 · 33 条记分卡规则）
+        研究仪表盘 · v4–v43 因子检验成果（43 族 · 34 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

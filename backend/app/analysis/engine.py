@@ -1112,6 +1112,33 @@ def _scorecard(cache: _SeriesCache) -> Scorecard | None:
                         triggered=(prc12 > 0.10 and vr < 0.9), severity="warn",
                     ))
 
+    # ---- v43 研究规则（检验 43 两融杠杆：担保比例安逸区风险侧） ----
+    # 融资余额动量无前瞻（ρ=+0.04，追价确认器）；有效的是维持担保比例反向——
+    # 安逸区（>80% 滚动分位，安全垫厚=杠杆客满仓安逸）→ 上证 12 月 −5.6%
+    mt_got = cache.get("CN_MARGIN_MAINT")
+    if mt_got and len(mt_got[1]) > 1400:
+        mt_m: dict[tuple[int, int], float] = {}
+        for d, v in zip(*mt_got):
+            dd = _as_date(d)
+            if v > 0:
+                mt_m[(dd.year, dd.month)] = v
+        mt_months = sorted(mt_m)
+        if len(mt_months) >= 61:
+            cur_mt = mt_m[mt_months[-1]]
+            mt_past = [mt_m[k] for k in mt_months[:-1][-60:]]
+            mt_pct = sum(1 for x in mt_past if x < cur_mt) / len(mt_past)
+            rules.append(ScorecardRule(
+                id="cn_margin_complacency", label="两融杠杆安逸区（维持担保比例 >80% 滚动分位）",
+                current=f"担保比例 {cur_mt:.0f}%（{mt_pct:.0%} 分位）",
+                detail="两融杠杆规则（检验 43）：融资余额动量零前瞻（12 月变化 vs 随后 12 月 ρ=+0.04，"
+                       "同期追价 ρ=+0.74——杠杆只确认不领先）。有效的是反向端：担保比例极高（>80% 滚动"
+                       "60 月分位 = 杠杆客安全垫厚、安逸满仓）→ 上证 12 月中位 −5.6%（n=22，非 episode "
+                       "聚集、散布 2017-2025 八年，半样本 −4.8%/−7.4% 同向，>90% 口径 −5.4%）；镜像"
+                       "低分位（强平已疼过）→ +10.0%（n=16 但 4 个 episode 聚集、2018 后 16/16 期 12 月"
+                       "为正，正向确认器不进记分卡）。当前 8% 分位 = 疼过区间（画像级反向支撑）",
+                triggered=(mt_pct > 0.8), severity="warn",
+            ))
+
     if not rules:
         return None
     red = sum(1 for r in rules if r.triggered)

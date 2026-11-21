@@ -416,6 +416,22 @@ def _shcomp_volume_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _margin_adapter_factory(code: str, col: str):
+    """全市场融资融券汇总（东财，2012-09 起日频）：融资余额/维持担保比例同表不同列。"""
+
+    def adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get(col))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(code, ts, value))
+        return obs
+
+    return adapter
+
+
 def _retail_adapter(df: pd.DataFrame) -> list[Observation]:
     """社会消费品零售总额当月同比：月份为 '2008年02月份'。"""
     obs: list[Observation] = []
@@ -590,6 +606,11 @@ _CATALOG = [
                  description="1990-12 起，中国股市主代理。"),
     IndicatorDef("CN_SHCOMP_VOLUME", "CN_SHCOMP_VOLUME", "上证综指成交量", "D", "shares", "equity_index", "CN",
                  description="1990-12 起日频（股）：天量见顶/地量见底的情绪温度计——量价背离与量能体制原料。"),
+    # v43 — 两融杠杆体制
+    IndicatorDef("CN_MARGIN_BALANCE", "CN_MARGIN_BALANCE", "融资余额（全市场）", "D", "100m_cny", "sentiment", "CN",
+                 description="2012-09 起日频（亿元）：杠杆资金情绪主表——杠杆堆积/撤退与强平风险监控。"),
+    IndicatorDef("CN_MARGIN_MAINT", "CN_MARGIN_MAINT", "两融平均维持担保比例", "D", "%", "sentiment", "CN",
+                 description="2012-09 起日频：越低越贴近预警线/强平——系统性去杠杆压力计。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -686,6 +707,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_HH_DEPOSIT_YOY": ("simple", "macro_rmb_deposit", _hh_deposit_adapter),
     "CN_SHCOMP": ("cn_index_daily", "sh000001", _shcomp_adapter),
     "CN_SHCOMP_VOLUME": ("cn_index_daily", "sh000001", _shcomp_volume_adapter),
+    # v43 — 两融杠杆（东财汇总表两条序列同源）
+    "CN_MARGIN_BALANCE": ("margin_account", None, _margin_adapter_factory("CN_MARGIN_BALANCE", "融资余额")),
+    "CN_MARGIN_MAINT": ("margin_account", None, _margin_adapter_factory("CN_MARGIN_MAINT", "平均维持担保比例")),
 }
 
 
@@ -717,6 +741,12 @@ def _fetch_cnbs() -> pd.DataFrame:
 def _fetch_pbo_cbs() -> pd.DataFrame:
     """Cached call — 货币当局资产负债表同时供储备货币/总资产/外汇/对其他存款性公司债权。"""
     return ak.macro_china_central_bank_balance()
+
+
+@lru_cache(maxsize=1)
+def _fetch_margin_account() -> pd.DataFrame:
+    """Cached call — 两融汇总表同时供融资余额/维持担保比例。"""
+    return ak.stock_margin_account_info()
 
 
 class AKShareConnector(BaseConnector):
@@ -752,6 +782,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_cnbs()
             elif kind == "pbo_cbs":
                 df = _fetch_pbo_cbs()
+            elif kind == "margin_account":
+                df = _fetch_margin_account()
             elif kind == "shibor":
                 df = ak.rate_interbank(
                     market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload
