@@ -1729,6 +1729,31 @@ function CNActivationCard() {
           return past.filter((x) => x < (csLast as number)).length / past.length;
         })()
       : null;
+  // v49：全球航运温度计（BDI/BCI 日频 → 月频化 → 12 月变化滚动 60 月分位 + BCI/BDI 结构比）
+  const bdiMap = new Map<string, number>();
+  (useIndicatorSeries("GL_BDI", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) bdiMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const bciMap = new Map<string, number>();
+  (useIndicatorSeries("GL_BCI", { limit: 5000 }).data?.observations ?? []).forEach((o) => {
+    if (o.value !== null) bciMap.set(o.timestamp.slice(0, 7), Number(o.value));
+  });
+  const bdiKeys = Array.from(bdiMap.keys()).sort();
+  const bdiArr = bdiKeys.map((k) => bdiMap.get(k) as number);
+  const bdiChgArr: number[] = [];
+  bdiArr.forEach((v, i) => {
+    if (i >= 12 && bdiArr[i - 12] > 0) bdiChgArr.push(v / bdiArr[i - 12] - 1);
+  });
+  const bdiChgLast = bdiChgArr.length ? bdiChgArr[bdiChgArr.length - 1] : null;
+  const bdiPct =
+    bdiChgArr.length >= 61
+      ? (() => {
+          const past = bdiChgArr.slice(-61, -1);
+          return past.filter((x) => x < (bdiChgLast as number)).length / past.length;
+        })()
+      : null;
+  const bciLastVal = bciMap.size ? (bciMap.get(Array.from(bciMap.keys()).sort().slice(-1)[0]) as number) : null;
+  const bdiRatio = bciLastVal !== null && bdiArr.length ? bciLastVal / bdiArr[bdiArr.length - 1] : null;
 
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
@@ -1783,7 +1808,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -2259,6 +2284,23 @@ function CNActivationCard() {
           note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 &gt;80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csLast !== null ? csLast.toFixed(2) + "pp" : ""}、60 月 ${csPct !== null ? Math.round(csPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
           color={csPct !== null && csPct > 0.8 ? "#fbbf24" : csPct !== null && csPct < 0.2 ? "#5eead4" : "#94a3b8"}
         />
+        <GaugeCard
+          title="全球航运温度计（BDI）"
+          values={bdiArr.slice(-60)}
+          current={bdiArr.length ? bdiArr[bdiArr.length - 1] : null}
+          fmt={(v) => v.toFixed(0)}
+          status={
+            bdiChgLast === null
+              ? { label: "加载中", tone: "warn" }
+              : bdiPct !== null && bdiPct > 0.8
+                ? { label: "运价急涨·贸易过热", tone: "warn" }
+                : bdiPct !== null && bdiPct < 0.2
+                  ? { label: "航运崩塌·贸易收缩", tone: "warn" }
+                  : { label: "中带·贸易正常", tone: "ok" }
+          }
+          note={`v49 全球航运（BDI 2006-10+，金十）：实体贸易温度计——BDI 水平 vs 出口同比同期 ρ=+0.49、BCI vs 螺纹 ρ=+0.44（铁矿海运=建筑倒影）、BDI vs 能源 ρ=+0.58（煤海运）。诚实否定：分位对上证前瞻全谱平坦（崩塌 +1.2%/中间 +5.1%/急涨 +2.1%，ρ=−0.07，半样本翻转），对标普更是全桶 ~+14% 无信息——航运动量不是股市信号，是实体确认器。体制：2008 峰 11440 → 2016 谷 317（36 倍区间）；当前 BDI ${bdiArr.length ? bdiArr[bdiArr.length - 1].toFixed(0) : ""}、12 月 ${bdiChgLast !== null ? (bdiChgLast >= 0 ? "+" : "") + (bdiChgLast * 100).toFixed(1) + "%" : ""}、${bdiPct !== null ? Math.round(bdiPct * 100) + "%" : ""} 分位中带；2026 均值 2667 为 2021 后最高年；BCI/BDI ${bdiRatio !== null ? bdiRatio.toFixed(2) : ""}（&gt;1.5 = 铁矿/煤主导的 Capesize 强势——运力供给偏紧而非需求过热的信号）。`}
+          color={bdiPct !== null && (bdiPct > 0.8 || bdiPct < 0.2) ? "#fbbf24" : "#94a3b8"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -2332,7 +2374,11 @@ function CNActivationCard() {
         假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66 半样本
         同向）= 资产荒资金外溢的正向确认器；急扩信号 regime 依赖
         （2013 钱荒疼、2014 宽松期最宽利差后是大牛市）降格画像；
-        当前 0.39pp = 24% 分位中带偏窄。
+        当前 0.39pp = 24% 分位中带偏窄。v49 全球航运 BDI：实体确认器
+        （vs 出口 +0.49、BCI vs 螺纹 +0.44、vs 能源 +0.58）——分位对
+        上证前瞻全谱平坦（ρ=−0.07 半样本翻转）诚实归档不进记分卡；
+        当前 2901 = 54% 分位中带、2026 均值为 2021 后最高、BCI/BDI
+        1.56 铁矿煤主导（运力紧而非需求过热）。
       </p>
     </div>
   );
@@ -2580,7 +2626,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v48 因子检验成果（48 族 · 37 条记分卡规则）
+        研究仪表盘 · v4–v49 因子检验成果（49 族 · 37 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

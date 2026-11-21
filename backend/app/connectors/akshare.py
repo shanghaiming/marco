@@ -465,6 +465,16 @@ def _fetch_bond_china_yield() -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+@lru_cache(maxsize=1)
+def _fetch_freight_index() -> pd.DataFrame:
+    """航运运价指数表（金十，返回最近 5000 行倒序，2006-10 起）。"""
+    try:
+        df = ak.macro_china_freight_index()
+        return df if df is not None and not df.empty else pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+
+
 def _credit_spread_adapter(df: pd.DataFrame) -> list[Observation]:
     """信用利差（日，%）：AAA 中短期票据 3Y − 国债 3Y = 信用风险偏好。"""
     aaa: dict = {}
@@ -485,6 +495,21 @@ def _credit_spread_adapter(df: pd.DataFrame) -> list[Observation]:
         if spread > 0:
             obs.append(Observation("CN_CREDIT_SPREAD", ts, spread))
     return obs
+
+
+def _freight_adapter_factory(series_id: str, col: str):
+    """航运运价指数（金十，2006-10 起 5000 行倒序）：截止日期 | BDI/BCI 列。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("截止日期"))
+            value = _safe_decimal(row.get(col))
+            if ts is None or value is None or value <= 0:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
 
 
 def _futures_close_adapter(series_id: str):
@@ -695,6 +720,11 @@ _CATALOG = [
     # v48 — 信用利差
     IndicatorDef("CN_CREDIT_SPREAD", "CN_CREDIT_SPREAD", "信用利差（AAA 中票 3Y − 国债 3Y）", "D", "%", "credit", "CN",
                  description="2006 起日频（百分点）：信用风险偏好温度计——利差急扩=risk-off、极致压缩=信用泡沫。"),
+    # v49 — 全球航运运价（金十 freight_index 表）
+    IndicatorDef("GL_BDI", "GL_BDI", "波罗的海干散货指数 BDI", "D", "index", "commodities", "GL",
+                 description="2006-10 起日频：全球干散货贸易温度计——铁矿石/煤/粮运价的综合，全球周期最老牌领先指标。"),
+    IndicatorDef("GL_BCI", "GL_BCI", "波罗的海好望角型运价指数 BCI", "D", "index", "commodities", "GL",
+                 description="2006-10 起日频：Capesize 大船运价——铁矿石/煤炭贸易的专属脉搏（中国建筑周期海上倒影）。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -803,6 +833,9 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_IF_CLOSE": ("futures_main_sina", "IF0", _futures_close_adapter("CN_IF_CLOSE")),
     # v48 — 信用利差（中债收益率曲线 AAA 中票 3Y − 国债 3Y）
     "CN_CREDIT_SPREAD": ("bond_china_yield", None, _credit_spread_adapter),
+    # v49 — 全球航运运价（金十同表多列）
+    "GL_BDI": ("freight_index", None, _freight_adapter_factory("GL_BDI", "波罗的海综合运价指数BDI")),
+    "GL_BCI": ("freight_index", None, _freight_adapter_factory("GL_BCI", "波罗的海好望角型船运价指数BCI")),
 }
 
 
@@ -879,6 +912,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_margin_account()
             elif kind == "bond_china_yield":
                 df = _fetch_bond_china_yield()
+            elif kind == "freight_index":
+                df = _fetch_freight_index()
             elif kind == "futures_main_sina":
                 end_str = (end or date.today()).strftime("%Y%m%d")
                 start_str = (start or date(2010, 1, 1)).strftime("%Y%m%d")

@@ -627,6 +627,41 @@ def test_fetch_cn_credit_spread(monkeypatch):
     _fetch_bond_china_yield.cache_clear()
 
 
+def test_fetch_gl_freight(monkeypatch):
+    """v49：BDI/BCI 同表多列（金十 freight_index），坏行与倒序共用一次抓取。"""
+    from datetime import date
+
+    from app.connectors.akshare import _fetch_freight_index
+
+    c = AKShareConnector()
+    fake_df = pd.DataFrame(
+        {
+            "截止日期": [date(2026, 11, 19), date(2006, 10, 2), "坏行"],
+            "波罗的海综合运价指数BDI": [2901.0, 3956.0, None],
+            "波罗的海好望角型船运价指数BCI": [4514.0, 5133.0, -1],
+        }
+    )
+    calls = {"n": 0}
+
+    def fake_freight():
+        calls["n"] += 1
+        return fake_df
+
+    monkeypatch.setattr("app.connectors.akshare.ak.macro_china_freight_index", fake_freight)
+    obs_bdi = c.fetch_series("GL_BDI")
+    obs_bci = c.fetch_series("GL_BCI")
+    assert calls["n"] == 1  # lru_cache：两序列共用一次抓取
+    assert [(o.timestamp.year, o.value) for o in obs_bdi] == [
+        (2026, Decimal("2901")),
+        (2006, Decimal("3956")),
+    ]
+    assert [(o.timestamp.year, o.value) for o in obs_bci] == [
+        (2026, Decimal("4514")),
+        (2006, Decimal("5133")),
+    ]
+    _fetch_freight_index.cache_clear()
+
+
 def test_fetch_extended_unknown_returns_empty():
     """Unknown series still returns empty list."""
     c = AKShareConnector()
