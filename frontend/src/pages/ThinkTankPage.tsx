@@ -3438,6 +3438,24 @@ function CNActivationCard() {
   const fxJ3Series = fxJpy.length >= 4 ? fxJpy.slice(3).map((v, i) => (v / fxJpy[i] - 1) * 100) : [];
   const fxG12 = fxG.vals.length >= 13 ? (fxG.vals[fxG.vals.length - 1] / fxG.vals[fxG.vals.length - 13] - 1) * 100 : null;
 
+  // v97 公司债世纪族（AAA/BAA 1919+ 107 年月频 → 世纪利差计；两腿同月频同端点尾对齐，质量利差 + 全史分位 + 12 月 Δ）
+  const cbAaa = obsToNums(useIndicatorSeries("AAA_YIELD", { limit: 1400 }).data?.observations ?? []);
+  const cbBaa = obsToNums(useIndicatorSeries("BAA_YIELD", { limit: 1400 }).data?.observations ?? []);
+  const cbN = Math.min(cbAaa.length, cbBaa.length);
+  const cbSpreadSeries: number[] = [];
+  for (let i = 0; i < cbN; i++) {
+    const a = cbAaa[cbAaa.length - 1 - i];
+    const b = cbBaa[cbBaa.length - 1 - i];
+    cbSpreadSeries.unshift(b - a);
+  }
+  const cbSpread = cbSpreadSeries.length ? cbSpreadSeries[cbSpreadSeries.length - 1] : null;
+  const cbPct =
+    cbSpread !== null && cbSpreadSeries.length > 60
+      ? (cbSpreadSeries.filter((x) => x < cbSpread).length / cbSpreadSeries.length) * 100
+      : null;
+  const cbD12 = cbSpreadSeries.length >= 13 ? cbSpreadSeries[cbSpreadSeries.length - 1] - cbSpreadSeries[cbSpreadSeries.length - 13] : null;
+  const cbBaaLast = cbBaa.length ? cbBaa[cbBaa.length - 1] : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3491,7 +3509,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4908,6 +4926,26 @@ function CNActivationCard() {
           note={`v96 美元汇率族（DEXJPUS×GBPUSD 1971-01+ 56 年 671 月 × DEXUSEU 1999+ × BROAD_DOLLAR 2006+ 校验，零新数据）：美元本体美侧首次直检（v91 只做中美联动 A 股侧）——美元荒-美元潮汐通道 vs 日元套息开关两假说对撞。**主发现一（套息平仓风暴=买点，引擎级）**：日元 3 月急升（¥/$ 跌 ≤−7% 套息平仓风暴，n=18）→ 此后标普 12 月 **+16.1%/89%** vs 基线 +11.9%/85%——风暴是恐慌已发生的信号不是前瞻毒（1998 LTCM、2008、2024-08 三场风暴后全修复），半样本前后一致（前半 +12.1%/80%、后半 +17.5%/100%）；2024-07 现场验证（此后 12 月标普 +14.8%）；12 月窗日元大升 ≤−15%（n=7）+15.5%/86% 同向。**主发现二（大诚实否定：美元动量不择时股市）**：美元急弱带（三腿篮子 12 月 ≤−4%）标普 +6.4%/71% vs 中间带 +14.3%/89% 表面差 8pp，但半样本翻号（急弱前半 +5.0%/66% vs 后半 +18.2%/82%）——2008 弱美元=衰退镜像、2019 弱美元=宽松顺风，体制混杂判读级不稳定；美元动量前瞻通胀同样近零（急弱带此后 CPI +3.9% vs 急强带 +3.1%，仅 +0.8pp，同期 ρ+0.01——「弱美元输入通胀」56 年只剩微弱痕迹）。**主发现三（世纪画像）**：日元 ¥358（1971 固定 360 尾巴）→ 五大时代——美元危机 358→199、沃尔克美元牛 202→248、Plaza 超升 255→102（振幅 209%）、危机避险顶 ¥76（2012-01 史低）、安倍贬值时代 76→160（+113%）；年代中枢 289→217→119→112→105→**143（2020s 跳回贬值平台）**；英镑 $2.25→$1.31 单边世纪斜坡（−42%，无一代回升前代中枢）。**机制**：日元避险体制 2015 后死亡（日元升 vs 次月标普 ρ+0.19→−0.01，套息交易主导定价）；等权三腿篮子 vs 官方宽美元指数 ρ+0.86（代理有效）；美元篮子 vs 10Y 名义同期 ρ+0.07（「强美元=高美债利率」月度层面证伪）。**当前画像**：日元 ¥${fxJpy.length ? fxJpy[fxJpy.length - 1].toFixed(1) : ""} × 3 月 ${fxJ3 !== null ? (fxJ3 >= 0 ? "+" : "") + fxJ3.toFixed(1) + "%" : ""} × 12 月 ${fxJ12 !== null ? (fxJ12 >= 0 ? "+" : "") + fxJ12.toFixed(1) + "%" : ""}——安倍时代高位区、无风暴；英镑 $${fxG.vals.length ? fxG.vals[fxG.vals.length - 1].toFixed(2) : ""} × 12 月 ${fxG12 !== null ? (fxG12 >= 0 ? "+" : "") + fxG12.toFixed(1) + "%" : ""} 世纪斜坡延伸——盯 3 月 ¥/$ 跌破 −7%（套息风暴窗=恐慌买点 +16.1%/89% 区）与避险体制复活（日元升与美股滚动相关转负为正）。`}
           color={fxJ3 !== null && fxJ3 <= -7 ? "#34d399" : fxJ3 !== null && fxJ3 > 7 ? "#fbbf24" : "#5eead4"}
         />
+        <GaugeCard
+          title="世纪利差计"
+          subtitle="BAA−AAA 107 年质量利差"
+          values={cbSpreadSeries.slice(-120)}
+          current={cbSpread}
+          fmt={(v) => v.toFixed(2) + "pp"}
+          status={
+            cbSpread === null
+              ? { label: "加载中", tone: "warn" }
+              : cbSpread >= 2.5
+                ? { label: "危机带（恐慌买点）", tone: "ok" }
+                : cbSpread >= 1.5
+                  ? { label: "宽带", tone: "ok" }
+                  : cbSpread >= 0.75
+                    ? { label: "中位带", tone: "ok" }
+                    : { label: "世纪压缩带", tone: "warn" }
+          }
+          note={`v97 公司债世纪族（AAA_YIELD×BAA_YIELD 1919-01+ 107 年 1294 月 + USREC 1900+ + INDPRO 1919+ 大萧条实体腿 + CORP_EQUITY_MV 1945+，零新数据）：质量利差（BAA−AAA）107 年本体首检——v88 只做 BAA−GS10 超额利差（1953+），大萧条段是 1953+ 窗永远补不上的唯一应力测试。**主发现一（利差是衰退同步计不是领先计，大诚实否定级）**：全样本 12 月跳升 >+1pp → 未来 12 月衰退概率 88% vs 基准 33% 看似预测器，但条件化到当时不在衰退的扩张月后信号塌缩——水平 >1.5pp 入衰退概率 19% vs 基准 20% 零信号、跳升 >+0.75pp 仅 29%（n=7）、压缩带 14% 弱——**88% 是「衰退已来」的会计事实不是前瞻**，世纪口径证伪「利差预测衰退」（Fama-French 式叙事在月度水平层面死亡）。**主发现二（宽利差=恐慌买点，反向恐慌族第四员）**：危机带 >2.5pp 市值 4 季 +42.8%/100%（n=3）、标普腿 >1.5pp 12 月 +22.2%/85% vs 压缩带 +10.6%/77%——与 v36 恐慌买点、v95 崩盘反弹窗、v96 套息风暴买点同构；压缩带弱拖累（+9.6%/73%）但不毒且半样本不稳。**主发现三（大萧条应力测试）**：1929-09 股市崩盘月利差仅 1.32pp（信用没先炸）→ 1932-05 峰 **5.64pp**（=2008 峰 3.38 的 1.7 倍）× 工业生产 −51.5%；1937-38 双底利差 1.31→3.17×IP −32.5%；2008 九个月 V 型回笼（窗内峰 3.38→1.89）vs 大萧条四年不回笼。**机制**：年代中枢 1930s 2.17 世纪最高代 → 1940s-60s 0.59~0.79（二战锚定/管制时代）→ 1980s 1.41 → 2020s 0.73；信息在结构（利差）不在水平——BAA>8% vs <5% 市值前瞻 +12.3% vs +9.4% 近零差（水平只是通胀年代镜像，与 v94 利率水平不择时同构）。**当前画像**：利差 ${cbSpread !== null ? cbSpread.toFixed(2) + "pp" : ""}（全史分位 ${cbPct !== null ? Math.round(cbPct) + "" : ""}%）× BAA ${cbBaaLast !== null ? cbBaaLast.toFixed(2) + "%" : ""} × 12 月 Δ ${cbD12 !== null ? (cbD12 >= 0 ? "+" : "") + cbD12.toFixed(2) + "pp" : ""}——**世纪自满区**（史低 0.32 于 1966；2022 加息冲击只推到 1.17 vs 2008 3.38 vs 1932 5.64）；但 C 节已证自满≠前瞻危险——水平不危险、压缩也无所谓，**唯跳升才是事件**：盯 12 月 Δ 上穿 +0.75pp（真前瞻唯一活信号）与水平上穿 1.5pp。`}
+          color={cbSpread !== null && cbSpread >= 2.5 ? "#34d399" : cbSpread !== null && cbSpread < 0.75 ? "#fbbf24" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5296,7 +5334,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v96 因子检验成果（96 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v97 因子检验成果（97 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
