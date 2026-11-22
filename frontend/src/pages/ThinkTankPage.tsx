@@ -3488,6 +3488,26 @@ function CNActivationCard() {
   const rsDn = (rsD1 ? 1 : 0) + (rsD2 ? 1 : 0) + (rsD3 ? 1 : 0) + (rsD4 ? 1 : 0);
   const rsPn = (rsP1 ? 1 : 0) + (rsP2 ? 1 : 0) + (rsP3 ? 1 : 0) + (rsP4 ? 1 : 0);
 
+  // v101 财政世纪族（FED_OUTLAYS/RECEIPTS 1947+ 79 年季 × US_DEBT 1966+ × GDPC1×GDP_POTENTIAL 产出缺口 → 财政世纪计；季频腿，盈余率带 + 债务/缺口画像）
+  const fsOut = obsToNums(useIndicatorSeries("FED_OUTLAYS_M", { limit: 400 }).data?.observations ?? []);
+  const fsRct = obsToNums(useIndicatorSeries("FED_RECEIPTS_M", { limit: 400 }).data?.observations ?? []);
+  const fsGdp = obsToNums(useIndicatorSeries("GDP", { limit: 400 }).data?.observations ?? []);
+  const fsDebt = obsToNums(useIndicatorSeries("US_DEBT", { limit: 400 }).data?.observations ?? []);
+  const fsRgd = obsToNums(useIndicatorSeries("GDPC1", { limit: 400 }).data?.observations ?? []);
+  const fsPot = obsToNums(useIndicatorSeries("GDP_POTENTIAL", { limit: 400 }).data?.observations ?? []);
+  const fsNq = Math.min(fsOut.length, fsRct.length, fsGdp.length);
+  const fsDefSeries: number[] = [];
+  for (let i = 0; i < fsNq; i++) {
+    const o = fsOut[fsOut.length - 1 - i];
+    const r = fsRct[fsRct.length - 1 - i];
+    const g = fsGdp[fsGdp.length - 1 - i];
+    if (g > 0) fsDefSeries.unshift(((r - o) / g) * 100);
+  }
+  const fsDef = fsDefSeries.length ? fsDefSeries[fsDefSeries.length - 1] : null;
+  const fsDebtG = fsDebt.length && fsGdp.length && fsGdp[fsGdp.length - 1] > 0 ? (fsDebt[fsDebt.length - 1] / 1000 / fsGdp[fsGdp.length - 1]) * 100 : null;
+  const fsGap = fsRgd.length && fsPot.length && fsPot[fsPot.length - 1] > 0 ? (fsRgd[fsRgd.length - 1] / fsPot[fsPot.length - 1] - 1) * 100 : null;
+  const fsOutY = fsOut.length >= 5 ? (fsOut[fsOut.length - 1] / fsOut[fsOut.length - 5] - 1) * 100 : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3541,7 +3561,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -5038,6 +5058,27 @@ function CNActivationCard() {
           note={`v100 复合共振族（百族里程碑收官）：把已各自检验过的家族阈值旗标组装成两台共振计，八旗全部复用页内既有数据线零新请求。危险共振 D——油毒 D1（v95 WTI 12M>+20%，命中率 31.7%）× IP 过热 D2（v98 ≥+5%，13.5%）× 家庭信贷热 D3（v99 >+8%，19.2%）× 储蓄透支 D4（v99 <3%，7.6%）；买点共振 P（反向恐慌族六员合唱）——VIX 恐慌 P1（v36 >40，2.3%）× 利差危机 P2（v97 >2.5pp，1.8%）× 油崩 P3（v95 <−20%，19.2%）× 深收缩 P4（v98 <−5%，5.4%）。**主发现一（危险共振 2 旗=真危险区）**：市值 4 季 0 旗 +14.7%/88% → 1 旗 +11.7%/82% → **2 旗 −7.7%/46%**（单调递减）；仅扩张月入衰退概率 9% → 9% → **23%**（+14pp）；11 段 ≥2 旗片段中 1987/2000/2007-08/2021-22 四段对应大熊市（−9.6%/−18.9%/−21.3%/−20.2%）但 1994/1996/1999/2005 七段假信号——过热不必然崩，共振抬概率不保底。**主发现二（买点共振 2+ 旗=强买点，标普腿最干净）**：标普 12 月 0 旗 +11.4%/80% → 1 旗 +14.2%/82% → **2+ 旗 +29.1%/100%**（n=20，后半 +32.6%/100% 一致）；37 年仅 2 段 ≥3 月共振（2008-10→2009-09、2020-02→09）——事件级稀有但全兑现。**主发现三（旗间相关不对称，机制级最优雅）**：危险旗近零相关（ρ−0.11~+0.19——四面旗测四个独立器官：油价/产能/杠杆/储蓄）vs 恐慌旗中高相关（VIX-利差 ρ+0.55、利差-深收缩 ρ+0.57——同一危机的多张脸）——**过热是分散的局部现象，恐慌是同步的全身现象**；这解释了危险共振要数数（独立信息可加）而买点共振数数是冗余（最强单旗 VIX +35.5%/100% ≥ 共振 +30.4%，恐慌冗余）。**大诚实否定**：危险 3+ 旗 n=4 全为 2020-21 反弹窗 +28.3%（V 型里危险旗也亮）；≥1 旗合计 +12.7%/82% 抹平强旗差距——弱旗强旗不能合并计数，只有 ≥2 阈值化有意义；市值腿 2008 段起点 −6.1%（恐慌旗亮时下坠半程未走完）。**当前画像**：危险共振 ${rsDn}/4 亮（油毒 ${rsD1 ? "亮" : "灭"} · IP 过热 ${rsD2 ? "亮" : "灭"} · 信贷热 ${rsD3 ? "亮" : "灭"} · 储蓄透支 ${rsD4 ? "亮" : "灭"}）× 买点共振 ${rsPn}/4 亮（VIX 恐慌 ${rsP1 ? "亮" : "灭"} · 利差危机 ${rsP2 ? "亮" : "灭"} · 油崩 ${rsP3 ? "亮" : "灭"} · 深收缩 ${rsP4 ? "亮" : "灭"}）——仅油毒单旗（WTI 12M ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}），无共振，温和偏暖态；盯危险第二旗点亮（尤其信贷热或 IP 过热跟进=共振区）与任一恐慌旗（VIX >40 或利差 >2.5pp 即近买点窗）。`}
           color={rsPn >= 2 ? "#34d399" : rsDn >= 2 ? "#f87171" : rsDn === 1 ? "#fbbf24" : "#5eead4"}
         />
+
+        <GaugeCard
+          title="财政世纪计"
+          subtitle="80 年收支 × 债务/GDP × 产出缺口"
+          values={fsDefSeries}
+          current={fsDef}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+          status={
+            fsDef === null
+              ? { label: "加载中", tone: "warn" }
+              : fsDef < -6
+                ? { label: "深赤字刺激带", tone: "ok" }
+                : fsDef < -3
+                  ? { label: "中赤字带", tone: "ok" }
+                  : fsDef < 0
+                    ? { label: "常赤字带", tone: "ok" }
+                    : { label: "盈余危险带", tone: "warn" }
+          }
+          note={`v101 财政世纪族（FED_OUTLAYS/RECEIPTS 1947+ 79 年季 SAAR × GDP × GDPC1×GDP_POTENTIAL 产出缺口 1949+ × US_DEBT 1966+ 60 年，零新数据）：财政是最后一个没整族直检的 GDP 大部门（v29 只做中国杠杆脉冲、v83 只做美财政脉冲）。**主发现一（赤字顺周期利好，盈余是前瞻毒药）**：市值 4 季深赤字 <-6% → **+14.7%/89%**（后半 +15.1%/91% 一致）单调降至盈余 ≥0% → **−0.6%/48%**（前后两半皆负）——盈余带胜率接近抛硬币；缩支 <0 带 +19.4%/83% 全场最高（财政版反向恐慌）。**主发现二（扩张月盈余=衰退前夜，完全反直觉单调）**：仅扩张月条件化入衰退概率——深赤字 **0%** / 中赤字 8% / 常赤字 26% / 盈余 **40%**——财政越健康衰退越近（盈余=顶部过热的镜子：1969、1998-2001、2007 赤字都小）；和平时代唯一长盈余段 1998-2001 紧接科网熊+2001 衰退。**主发现三（产出缺口是活着的衰退领先计）**：缺口 >1% 过热 → 入衰退概率 **32%** vs 正常 8% vs 负缺口 5%；市值腿极端过热 >3% +3.2%/62% vs 负缺口深 +17.3%/83% 单调。**大诚实否定**：赤字→此后 CPI 深赤字 +2.9% vs 盈余 +3.0%（财政通胀假说 79 年无痕死亡，MMT 担忧的通道不存在）；**Reinhart-Rogoff 审判**——债务/GDP >90% 此后 4 季实际 GDP +2.4% vs <60% +3.2%，90% 悬崖不存在（仅 0.8pp 温和梯度）；债务/GDP 分位带市值 +11.9%/81% vs +12.1%/75% **水平零信号第五例**（v92/v94/v97/v99 同款）；赤字 vs 家庭信贷同期 ρ+0.46（顺周期非挤出）。**实验场**：2009 ARRA（和平最深 −9.0%）→ 后 4 季 +42.8%；2020 CARES（全史最深 −26.8%）→ +46.2%（转移支付→v99 储蓄率 31.8%→消费 V 型闭环）；战时 42% 峰值在库外（数据 1947 起，诚实标注）。**体制**：支出/GDP 年代线 1950s 17% → 2020s 24% 逐代抬升；赤字年代 1950s −0.5% → 2020s −6.1% 无一代逆转；债务/GDP 1966 40% → 1981 低点 31% → 2020 峰 133% → 当前回落。**当前画像**：支出/GDP 24% × 收入/GDP 19% × 盈余率 ${fsDef !== null ? (fsDef >= 0 ? "+" : "") + fsDef.toFixed(1) + "%" : ""} × 债务/GDP ${fsDebtG !== null ? fsDebtG.toFixed(0) + "%" : ""}（vs 峰 133%）× 产出缺口 ${fsGap !== null ? (fsGap >= 0 ? "+" : "") + fsGap.toFixed(1) + "%" : ""}（>1% 过热带，衰退概率 32% 区）× 支出冲动 ${fsOutY !== null ? (fsOutY >= 0 ? "+" : "") + fsOutY.toFixed(1) + "%" : ""}——**过热期仍深赤字的矛盾组合**：赤字带利好市值但缺口过热带利空且逆周期弹药已在消耗；盯产出缺口回落与盈余率走向 0（越健康越危险的反读法则）。`}
+          color={fsDef !== null && fsDef < -6 ? "#34d399" : fsDef !== null && fsDef >= 0 ? "#fbbf24" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5426,7 +5467,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v100 因子检验成果（100 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v101 因子检验成果（101 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
