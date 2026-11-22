@@ -3467,6 +3467,15 @@ function CNActivationCard() {
   const inPe12 = inPe.length >= 13 ? (inPe[inPe.length - 1] / inPe[inPe.length - 13] - 1) * 100 : null;
   const inPpi12 = inPpi.length >= 13 ? (inPpi[inPpi.length - 1] / inPpi[inPpi.length - 13] - 1) * 100 : null;
 
+  // v99 家庭部门族（PSAVERT 1959+ 68 年 × REAL_DISP_INCOME × CONSUMER_CREDIT 1943+ 84 年 → 家庭弹药计；月频腿，储蓄率水平带 + 收入/信贷 12 月画像）
+  const psvSav = obsToNums(useIndicatorSeries("PSAVERT", { limit: 900 }).data?.observations ?? []);
+  const psvInc = obsToNums(useIndicatorSeries("REAL_DISP_INCOME", { limit: 900 }).data?.observations ?? []);
+  const psvCc = obsToNums(useIndicatorSeries("CONSUMER_CREDIT", { limit: 1100 }).data?.observations ?? []);
+  const psvSavLast = psvSav.length ? psvSav[psvSav.length - 1] : null;
+  const psvSavPct = psvSav.length && psvSavLast !== null ? (psvSav.filter((v) => v < psvSavLast).length / psvSav.length) * 100 : null;
+  const psvInc12 = psvInc.length >= 13 ? (psvInc[psvInc.length - 1] / psvInc[psvInc.length - 13] - 1) * 100 : null;
+  const psvCc12 = psvCc.length >= 13 ? (psvCc[psvCc.length - 1] / psvCc[psvCc.length - 13] - 1) * 100 : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3520,7 +3529,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4977,6 +4986,27 @@ function CNActivationCard() {
           note={`v98 工业百年族（INDPRO 1919-01+ 107 年 × MFG_WEEKLY_HOURS 1939+ 87 年 NBER 鼻祖 × PAYEMS 1939+ 87 年 × PPI 1913+ 113 年全库最长，零新数据）：实体腿拉满一个世纪——v87 只做 CFNAI 1961+，PPI 美侧本体首检（v45/v54 只做中国侧）。**主发现一（实体深收缩=强买点，引擎级）**：IP YoY <−5% 深收缩带 → 股权市值 4 季 **+26.8%/92%**（n=25，半样本 26.8%/94% 与 28.3%/88% 完全一致）vs 过热带 >5% +6.6%/69%——20pp 中位差；标普腿收缩带 +15.5%/89% vs 过热带 +2.8%/50%——与 v36/v95/v96/v97 同构（反向恐慌族第五员），机制支撑：IP 动量自相关 ρ−0.06 零惯性（深收缩自带均值回归）；过热带半样本翻号（前半 +4.9%/63% 后半 +21.2%/90%）不进记分卡。**主发现二（百年减速线）**：IP YoY 年代中枢黄金时代 +4.3~+6.0 → 1980s +1.4 → **2020s +0.6 百年最慢代**；非农 2~3% → 2020s +1.1；周工时 40.2~41.8 窄带无趋势（「工时不撒谎」）。**主发现三（周工时领先计诚实检验，对照 v97 同步计死亡）**：仅扩张月条件化，工时缓降 −0.5~0h → 入衰退概率 **30% vs 基准 17%**（+13pp 唯一温和存活信号，NBER 鼻祖的现代遗产）；深降 >−0.5h 仅 22%（被复苏期污染）、非农裁员 <0 反而 11%（裁员月多在衰退尾）。**应力测试**：大萧条 IP −51.4% vs 二战动员 +106%（非农 +34.9%）vs 1946 复员 −33.9%（史上最陡供给侧塌方）vs COVID −16.6% 但 2 年 V 型 +20%（大萧条谷后 5 年仅 +1%）。**大诚实否定**：IP 过热带此后 CPI +3.4% vs 深收缩带 +2.3%（+1.1pp 弱前瞻）；同期 IP vs PPI ρ+0.44 vs CPI ρ**−0.04**——产能热传导 PPI 不传导 CPI（传导链断在消费端，呼应 v89）；菲利普斯就业版 ρ+0.22 弱存活（失业版 v89 已死）。**当前画像**：IP YoY ${inIpy !== null ? (inIpy >= 0 ? "+" : "") + inIpy.toFixed(1) + "%" : ""}（分位 42% 温和）× 周工时 ${inWh.length ? inWh[inWh.length - 1].toFixed(1) + "h" : ""}（12 月 ${inWh12 !== null ? (inWh12 >= 0 ? "+" : "") + inWh12.toFixed(1) + "h" : ""}，分位 88% 偏高）× 非农 YoY ${inPe12 !== null ? (inPe12 >= 0 ? "+" : "") + inPe12.toFixed(1) + "%" : ""}（慢）× **PPI YoY ${inPpi12 !== null ? (inPpi12 >= 0 ? "+" : "") + inPpi12.toFixed(1) + "%" : ""}（分位 90% 热）**——实体温、生产端通胀热（与 v95 油毒带联动）——盯 IP YoY 跌破 −5%（深收缩买点窗）与工时缓降持续（领先信号）。`}
           color={inIpy !== null && inIpy < -5 ? "#34d399" : inIpy !== null && inIpy >= 5 ? "#fbbf24" : "#5eead4"}
         />
+
+        <GaugeCard
+          title="家庭弹药计"
+          subtitle="PSAVERT 68 年 × 消费信贷 84 年"
+          values={psvSav.slice(-120)}
+          current={psvSavLast}
+          fmt={(v) => v.toFixed(1) + "%"}
+          status={
+            psvSavLast === null
+              ? { label: "加载中", tone: "warn" }
+              : psvSavLast < 3
+                ? { label: "透支区", tone: "warn" }
+                : psvSavLast < 4.5
+                  ? { label: "弹药耗尽带", tone: "warn" }
+                  : psvSavLast < 8
+                    ? { label: "正常储蓄带", tone: "ok" }
+                    : { label: "高储蓄弹药带", tone: "ok" }
+          }
+          note={`v99 家庭部门族（PSAVERT 1959-01+ 68 年 × REAL_DISP_INCOME 1959+ 68 年 × CONSUMER_CREDIT 1943-01+ 84 年 × GDP 1947+，零新数据）：家庭部门占 GDP 70% 首次整族直检（v64/v81 消费只做水平与信心、v88 信贷只做非金融总部门）。**主发现一（家庭去杠杆=股市买点，反向恐慌族第六员）**：消费信贷 12 月增长 <0 去杠杆带 → 股权市值 4 季 **+14.7%/100%**（n=18）vs 信贷热 >8% +9.1%/66%；仅扩张月条件化信贷热入衰退概率 **25% vs 基准 18%**（+7pp 弱升温，v88 总部门结论的家庭版确认）。**主发现二（跨期选择计死亡）**：储蓄率水平对此后 12 月实际收入零分辨力（<3% +3.1% vs 3~6% +3.0% vs >10% +3.9%，四带皆 ~3%）——低储蓄≠透支未来收入；但股权腿反直觉单调：高储蓄 6~10% 带 +13.9%/82% vs <3% +6.9%/67%（高储蓄=股市弹药）——诚实标注：<3% 带是**单事件带**（37 月中 33 月集中在 2005-08 GFC 前夜，另 2022×3 通胀挤压），统计上等于「GFC 前夜」一个样本。**主发现三（信贷/GDP 水平零信号，v92/v94/v97 同款第四例）**：80 分位线 17.6% 上下带市值 4 季 +11.2%/77% vs +11.4%/76% 完全无差。**体制三线**：储蓄率世纪下台阶 1970s 12.4% 峰 → 2000s 4.3% 谷 → 2010s-20s ~6% 新中枢；信贷增长百年减速线 +11.1%（1970s 峰）→ **+2.7%（2020s 最慢代，八个年代无一回升）**；信贷/GDP 4.3%（1947）→ 18.1%（2008 峰）→ 20.6%（2020 疫情峰）→ 15.8%（当前，家庭真实去杠杆 18 年首降）。**实验场**：2005-07 储蓄荒谷 1.4% → 此后 6 季市值 **−32.9%**（GFC，全史唯一极低储蓄段对应最大股灾）；2020-04 储蓄率 31.8% 峰 → 2021 实际消费 12 月 +25.5% V 型（超储→消费 100% 兑现）→ 2022-04 回落 +3.0%。**大诚实否定**：低储蓄此后 12 月 CPI +3.6% vs 高储蓄 +4.5%（需求拉动假说死亡，高储蓄带 CPI 更高是 1970s 年代混杂）；储蓄率动量自相关 ρ+0.73（高惯性体制变量）vs 收入动量 ρ+0.16（收入加速不可预测）。**当前画像**：储蓄率 ${psvSavLast !== null ? psvSavLast.toFixed(1) + "%" : ""}（全史分位 ${psvSavPct !== null ? psvSavPct.toFixed(0) + "%" : ""}，距 2005 式透支区一步）× 实际收入 12 月 ${psvInc12 !== null ? (psvInc12 >= 0 ? "+" : "") + psvInc12.toFixed(1) + "%" : ""}（停滞）× 消费信贷 12 月 ${psvCc12 !== null ? (psvCc12 >= 0 ? "+" : "") + psvCc12.toFixed(1) + "%" : ""}（历史最慢区=冷信贷利好带 +13.1%/81%）× 信贷/GDP 15.8%（vs 峰 20.6%）——**家庭弹药耗尽态**：消费重启只能靠收入加速（而收入动量 ρ+0.16 不可预测），不能再靠储蓄或信贷；盯储蓄率跌破 3%（透支区，2005 式 GFC 前信号）。`}
+          color={psvSavLast !== null && psvSavLast < 3 ? "#fbbf24" : psvSavLast !== null && psvSavLast >= 8 ? "#34d399" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5365,7 +5395,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v98 因子检验成果（98 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v99 因子检验成果（99 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
