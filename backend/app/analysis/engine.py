@@ -1752,19 +1752,61 @@ def _ml_block(session: Session, spx_full, dgs10_full, regime):
 
 # ---------------------------------------------------------------------------
 # Insights TTL 缓存：全量计算实测 15~30s（世纪回填后），冷启动会撞前端
-# 30s axios 超时；缓存 10 分钟（数据日本身日更）+ 启动预热，API 秒回。
+# 30s axios 超时。10 分钟 TTL + stale-while-revalidate（过期先回旧值、
+# 后台线程刷新）+ 启动预热，保证 API 永远秒回。
 # ---------------------------------------------------------------------------
 _INSIGHTS_TTL_SECONDS = 600
 _insights_lock = threading.Lock()
 _insights_cache: tuple[float, InsightsPayload] | None = None
+_insights_refreshing = False
+_insights_refresh_done = threading.Event()
+
+
+def _refresh_insights_background() -> None:
+    """后台重算并回填缓存（自开 session）。"""
+    global _insights_cache, _insights_refreshing
+    from app.db import get_session_factory
+
+    _insights_refresh_done.clear()
+    try:
+        with get_session_factory()() as s:
+            payload = build_insights(s)
+        with _insights_lock:
+            _insights_cache = (time.time() + _INSIGHTS_TTL_SECONDS, payload)
+    except Exception:  # noqa: BLE001 — 刷新失败保留旧缓存，下次再试
+        import logging
+
+        logging.getLogger(__name__).warning("insights 后台刷新失败", exc_info=True)
+    finally:
+        _insights_refresh_done.set()
+        with _insights_lock:
+            _insights_refreshing = False
 
 
 def get_insights_cached(session: Session) -> InsightsPayload:
-    global _insights_cache
+    global _insights_cache, _insights_refreshing
     with _insights_lock:
-        if _insights_cache is not None and _insights_cache[0] > time.time():
-            return _insights_cache[1]
-    payload = build_insights(session)  # 慢路径在锁外计算，不阻塞并发读
+        if _insights_cache is not None:
+            expires, payload = _insights_cache
+            if expires > time.time():
+                return payload  # 新鲜
+            if _insights_refreshing:
+                return payload  # 旧值兜底，刷新已在路上
+            _insights_refreshing = True
+            threading.Thread(target=_refresh_insights_background, daemon=True).start()
+            return payload  # stale-while-revalidate：先回旧值
+        if _insights_refreshing:
+            waiting = True  # 预热在途：锁外等它，不再并发重算
+        else:
+            _insights_refreshing = True
+            threading.Thread(target=_refresh_insights_background, daemon=True).start()
+            waiting = True
+    if waiting:
+        _insights_refresh_done.wait(timeout=180)
+        with _insights_lock:
+            if _insights_cache is not None:
+                return _insights_cache[1]
+    payload = build_insights(session)  # 兜底：刷新失败/超时，自己算
     with _insights_lock:
         _insights_cache = (time.time() + _INSIGHTS_TTL_SECONDS, payload)
     return payload

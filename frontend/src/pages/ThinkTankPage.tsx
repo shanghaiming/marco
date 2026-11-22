@@ -3403,6 +3403,32 @@ function CNActivationCard() {
   const irTp = irFfLast !== null && irGsLast !== null ? irGsLast - irFfLast : null;
   const irD12 = irN >= 13 ? irFf[irFf.length - 1] - irFf[irFf.length - 13] : null;
 
+  // v95 油价族（WTI 1986+ 40 年 × GASOLINE × NATGAS → 毒带计；日频按月键覆盖即月末值，12 月动量带 + 滚动 60 月分位）
+  const olMon = (obs: { timestamp: string; value: string | null }[]) => {
+    const m = new Map<string, number>();
+    obs.forEach((o) => {
+      if (o.value === null) return;
+      m.set(o.timestamp.slice(0, 7), Number(o.value));
+    });
+    const keys = Array.from(m.keys()).sort();
+    return { keys, vals: keys.map((k) => m.get(k) as number) };
+  };
+  const olW = olMon(useIndicatorSeries("WTI", { limit: 8000 }).data?.observations ?? []);
+  const olG = olMon(useIndicatorSeries("GASOLINE", { limit: 8000 }).data?.observations ?? []);
+  const olNgm = olMon(useIndicatorSeries("NATGAS", { limit: 8000 }).data?.observations ?? []);
+  const olWti = olW.vals;
+  const olW12 = olW.vals.length >= 13 ? (olW.vals[olW.vals.length - 1] / olW.vals[olW.vals.length - 13] - 1) * 100 : null;
+  const olW12Series = olW.vals.length >= 13 ? olW.vals.slice(12).map((v, i) => (v / olW.vals[i] - 1) * 100) : [];
+  const olWPct =
+    olW12Series.length >= 60
+      ? (() => {
+          const past = olW12Series.slice(-61, -1);
+          return (past.filter((x) => x < (olW12 as number)).length / past.length) * 100;
+        })()
+      : null;
+  const olGas12 = olG.vals.length >= 13 ? (olG.vals[olG.vals.length - 1] / olG.vals[olG.vals.length - 13] - 1) * 100 : null;
+  const olNg12 = olNgm.vals.length >= 13 ? (olNgm.vals[olNgm.vals.length - 13] ? (olNgm.vals[olNgm.vals.length - 1] / olNgm.vals[olNgm.vals.length - 13] - 1) * 100 : null) : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3456,7 +3482,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -4833,6 +4859,26 @@ function CNActivationCard() {
           note={`v94 政策利率族（FEDFUNDS 有效联邦基金利率 1954-07+ 868 月 72 年 × CPIAUCSL × GS10，零新数据）：政策利率本体首次直检（v85 只做曲线形状、15.6 只做实际利率衰退腿一角）。**主发现一（世纪驼峰）**：年代中枢 2.4%（1950s）→ 4.2 → 7.1 → **10.0%（1980s 大通胀顶）**→ 5.1 → 3.0 → **0.6%（2010s ZIRP 谷）**→ 2.9（2020s）——一代驼峰；19.10%（1981-06 沃尔克峰）↔ 0.05%（2020-04 谷）**381 倍摆幅**；72 年 25 轮加息段/28 轮降息段。**主发现二（大诚实否定：利率水平不择时股市）**：零利率/中带/高带标普 12 月中位**全部 +13.6%**（正比例 81%/88%/74%）；「5%+ 压制股市」12 月尺度证伪；半样本完全翻转（前半 ≥3% +6.6%/61% vs 后半 ≥3% **+18.5%/100%**）判读级不稳定——与 v92 估值不择时同构：水平变量是背景不是择时器；世纪腿 vs 衰退同样内生（高利率带衰退月 16% 是政策反应函数不是预测器）。**主发现三（Friedman 世纪口径失败）**：实际利率 r<−2（深负压抑）→ 此后 12 月 CPI +3.3% vs r>2（限制性）→ **+3.3% 完全零差**——「高实际利率压通胀」12 月前瞻无信号（Volcker 通胀惯性 + 衰退后低通胀的内生滞后污染）；标普腿 r>2 正比例 67% vs r<0 83%——限制性利率胜率降 16pp 是本族唯一活弱信号。**周期腿（Fed put 真伪，n=5 事件级）**：首降后 12 月标普——衰退式两场 −13.0%/−20.4%（2007/2008）vs 保险式三场 +19.6%/+53.7%/+34.4%（2019/2020/2023）：**首降本身零信息，降息性质定方向**；加息起点后 12 月 3 涨 1 跌同样零方向。**机制**：期限溢价（GS10−FF）72 年 [−6.5pp（1981-01 沃尔克 FF>GS10）, +3.9pp（1992-12）]，年代 1970s +0.4 → 2010s +1.8 → 2020s +0.3 大起大落；FF vs CPI 同期 ρ+0.71 跟随；规则残差 FF−(CPI+2)：2022-03 **−10.4pp 史上最深落后曲线**（v89「Fed 不盯通胀」定量骨架）vs 1981-06 +7.4 沃尔克超额紧缩；残差 >2 后衰退月 15% vs 松带 12%（弱）。**当前画像**：FF ${irFfLast !== null ? irFfLast.toFixed(2) + "%" : ""}（中带）× 实际利率 ${irR !== null ? (irR >= 0 ? "+" : "") + irR.toFixed(1) + "%" : ""} 恰中性 × 规则残差 ${irTaylor !== null ? (irTaylor >= 0 ? "+" : "") + irTaylor.toFixed(1) + "pp" : ""}（对 CPI+2 规则仍松 2pp）× 期限溢价 ${irTp !== null ? (irTp >= 0 ? "+" : "") + irTp.toFixed(2) + "pp" : ""} 回归常态 × 近 12 月 Δ ${irD12 !== null ? (irD12 >= 0 ? "+" : "") + irD12.toFixed(2) + "pp" : ""} 平台——不松不紧的中间地带，无信号位。盯实际利率上穿 +2（限制带=胜率降）与规则残差转正（对规则由松转紧）。`}
           color={irR !== null && irR >= 2 ? "#f87171" : irR !== null && irR < -2 ? "#fbbf24" : "#34d399"}
         />
+        <GaugeCard
+          title="油价毒带计"
+          subtitle="WTI 40 年动量 × 能源交叉"
+          values={olW12Series.slice(-120)}
+          current={olW12}
+          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+          status={
+            olW12 === null
+              ? { label: "加载中", tone: "warn" }
+              : olW12 >= 20
+                ? { label: "急涨毒带", tone: "danger" }
+                : olW12 < -20
+                  ? { label: "崩盘反弹窗", tone: "ok" }
+                  : olW12 < 0
+                    ? { label: "回落带", tone: "ok" }
+                    : { label: "温和带", tone: "ok" }
+          }
+          note={`v95 油价族（WTI 1986-01+ 40 年 491 月 × GASOLINE × NATGAS，零新数据）：油价本体美侧首次直检（v45 只做中国侧生意社指数、v16 只做 Hamilton 冲击腿）——成本冲击 vs 需求信号两假说对撞。**主发现一（油价急涨=股市毒，引擎级）**：12 月涨幅 >20% 急涨带 → 标普 12 月 **+6.4%/69%**（n=88）vs 崩盘带 <−20% **+19.1%/89%**（n=54）——13pp 中位差/20pp 正比例差，半样本前后一致（急涨前半 +6.5%/73% 后半 +4.0%/64%，崩盘 +18.5%/100% 与 +19.6%/85%）；>95 分位油恐慌极值带（n=17）标普 12 月 **−1.2%/47%**——成本冲击假说完胜需求信号假说（美侧复现 v45 中国侧 PPI 结论），温和涨 0~20% 反而 +13.2%/90% 无害——**>20% 是毒性阈值**。**主发现二（大诚实否定：油不前瞻通胀）**：油价 12 月 vs CPI 同期 ρ+0.48 强，但前瞻传导近零——>20% 带此后 12 月 CPI +3.0% vs 其他带 +2.5~2.6%（仅 +0.4pp），滚动分位 >90 带此后 CPI +2.3% = <10 带 +2.2% 完全零差；油 vs 10Y 盈亏平衡 ρ**+0.05 零**（市场 40 年把油价当噪声不传导通胀预期）——「油是通胀之父」是同期会计关系不是前瞻因果。**主发现三（世纪平台）**：年代中枢 1990s $19.7 → 2000s $51.5（中国超级周期 +162%）→ 2010s $72.7 → 2020s $72.4 双代平台；12 月变化均值 +10.1% 长期正漂移；事件——2008-07 油 $147 峰后 12 月油 −44%×标普 −22%（双杀）、2020-04 负油价后油 +230%×标普 +43.6%（V 型）、2022-06 能源危机后油 −34%×标普 +17.6%。**机制**：油 vs 美元/欧元 ρ+0.19 弱（「弱美元油牛」证伪）；WTI vs 汽油 ρ+0.71（汽油是 CPI 传导通道）；vs 天然气 ρ+0.10（天然气独立市场）。**当前画像**：WTI $${olWti.length ? olWti[olWti.length - 1].toFixed(1) : ""} × 12 月 ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}（滚动分位 ${olWPct !== null ? Math.round(olWPct) + "" : ""}%）——**正处急涨毒带内**（历史同带标普 12 月仅 +6.4%/69%，全场最差带）；汽油 12 月 ${olGas12 !== null ? (olGas12 >= 0 ? "+" : "") + olGas12.toFixed(1) + "%" : ""} 跟涨（ρ0.71 通道已点燃）× 天然气 ${olNg12 !== null ? (olNg12 >= 0 ? "+" : "") + olNg12.toFixed(1) + "%" : ""} 独立——盯 12 月涨幅跌破 +20%（脱离毒带）与分位上穿 95（恐慌极值 −1.2%/47% 区）。`}
+          color={olW12 !== null && olW12 >= 20 ? "#f87171" : olW12 !== null && olW12 < -20 ? "#34d399" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5221,7 +5267,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v94 因子检验成果（94 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v95 因子检验成果（95 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
