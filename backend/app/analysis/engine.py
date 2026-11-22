@@ -18,6 +18,8 @@ a recession scorecard, cross-asset ratios, and a per-domain narrative.
 from __future__ import annotations
 
 import math
+import threading
+import time
 from datetime import UTC, date, datetime
 
 from sqlalchemy import select
@@ -1746,3 +1748,36 @@ def _ml_block(session: Session, spx_full, dgs10_full, regime):
             note=rec_model.note,
         )
     return MLBlock(hmm=hmm_out, pca=pca_out, recession=rec_out)
+
+
+# ---------------------------------------------------------------------------
+# Insights TTL 缓存：全量计算实测 15~30s（世纪回填后），冷启动会撞前端
+# 30s axios 超时；缓存 10 分钟（数据日本身日更）+ 启动预热，API 秒回。
+# ---------------------------------------------------------------------------
+_INSIGHTS_TTL_SECONDS = 600
+_insights_lock = threading.Lock()
+_insights_cache: tuple[float, InsightsPayload] | None = None
+
+
+def get_insights_cached(session: Session) -> InsightsPayload:
+    global _insights_cache
+    with _insights_lock:
+        if _insights_cache is not None and _insights_cache[0] > time.time():
+            return _insights_cache[1]
+    payload = build_insights(session)  # 慢路径在锁外计算，不阻塞并发读
+    with _insights_lock:
+        _insights_cache = (time.time() + _INSIGHTS_TTL_SECONDS, payload)
+    return payload
+
+
+def warm_insights_cache() -> None:
+    """进程启动预热（后台线程调用，自开 session）。"""
+    from app.db import get_session_factory
+
+    try:
+        with get_session_factory()() as s:
+            get_insights_cached(s)
+    except Exception:  # noqa: BLE001 — 预热失败不影响启动，首个请求会再算
+        import logging
+
+        logging.getLogger(__name__).warning("insights 预热失败", exc_info=True)

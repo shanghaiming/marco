@@ -1,12 +1,14 @@
 """FastAPI application factory."""
 from contextlib import asynccontextmanager
 from logging import getLogger
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.analysis.engine import warm_insights_cache
 from app.api import alerts as alerts_router
 from app.api import analytics as analytics_router
 from app.api import auth as auth_router
@@ -157,6 +159,8 @@ async def lifespan(app: FastAPI):
         n = seed_data_sources(s)
         if n:
             logger.info("Seeded %s data sources", n)
+    # insights 全量计算 15~30s，启动后台预热避免首个用户请求撞前端 30s 超时
+    threading.Thread(target=warm_insights_cache, daemon=True).start()
     yield
 
 
