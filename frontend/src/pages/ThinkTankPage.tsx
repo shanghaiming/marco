@@ -3528,6 +3528,24 @@ function CNActivationCard() {
   const ivJp10Last = ivJp10.length ? ivJp10[ivJp10.length - 1] : null;
   const ivDe10Last = ivDe10.length ? ivDe10[ivDe10.length - 1] : null;
 
+  // v103 外储长波族（CN_FX_RESERVES 1978+ 48 年 × CN_GOLD_RESERVES × IMF_GOLD × USDCNY × 基础货币 → 外储长波计；
+  // 热钱-股市 V 型、外储→汇率传导律、金储世纪转向）
+  const rxFx = obsToNums(useIndicatorSeries("CN_FX_RESERVES", { limit: 600 }).data?.observations ?? []);
+  const rxGold = obsToNums(useIndicatorSeries("CN_GOLD_RESERVES", { limit: 600 }).data?.observations ?? []);
+  const rxGp = obsToNums(useIndicatorSeries("IMF_GOLD", { limit: 600 }).data?.observations ?? []);
+  const rxCny = obsToNums(useIndicatorSeries("USDCNY", { limit: 300 }).data?.observations ?? []);
+  const rxBase = obsToNums(useIndicatorSeries("CN_PBOC_BASE_MONEY", { limit: 600 }).data?.observations ?? []);
+  const rxFx12 = rxFx.length >= 13 ? (rxFx[rxFx.length - 1] / rxFx[rxFx.length - 13] - 1) * 100 : null;
+  const rxCny12 = rxCny.length >= 13 ? (rxCny[rxCny.length - 1] / rxCny[rxCny.length - 13] - 1) * 100 : null;
+  const rxGoldShare = (() => {
+    if (!rxFx.length || !rxGold.length || !rxGp.length) return null;
+    return (rxGold[rxGold.length - 1] * 1e4 * rxGp[rxGp.length - 1] / 1e8 / rxFx[rxFx.length - 1]) * 100;
+  })();
+  const rxCover = (() => {
+    if (!rxFx.length || !rxBase.length || !rxBase[rxBase.length - 1]) return null;
+    return (rxFx[rxFx.length - 1] / (rxBase[rxBase.length - 1] / 7.2)) * 100;
+  })();
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3581,7 +3599,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101） · 定律出境计（v102）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101） · 定律出境计（v102） · 外储长波计（v103）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -5116,6 +5134,25 @@ function CNActivationCard() {
           note={`v102 国际验证族（JP_N225 日经 1949+ 78 年 FRED 镜像——库中最深股指 × JP_RATE 1953 × JP_CPI 1955 × EA_HICP × DE_10Y 70 年）：101 族美国定律首次出国受审。**主发现一（反向恐慌族被日经处决）**：日经 12 月深跌 <-20% → 此后 12 月仅 **+2.7%/54%**、超额 **−6.4pp**（美股同带 +20.4%/92%）——-20% 带不是买点是飞刀；更深 <-30% 才 +19.0%/74%（只有世纪极值弹得动）；半样本前半 +25.6% vs 后半 −4.0%——规律随时段漂移，非结构不变量。零利率时代内深跌 → **−4.9%**（美国定律在失去的三十年里死亡）。**主发现二（波动恐慌同样失效）**：63 日已实现波动 >80 分位（恐慌带）→ +6.2%/61%，反而 <20 分位死水带 +11.7%/83%——高波动在日经标记的不是底是续跌。**主发现三（水平不择时完美复制）**：200DMA 热 +9.6% / 常态 +9.2% / 冷 +8.8% 三带全无差（水平零信号第六例，v92/94/97/99/101 同款——这条美国定律是真普适）。**日本实验室**：零利率 25 年（n=276 月）12 月前瞻 +9.2%/70% vs 高利率时代 +9.6%/70%（利率水平对股市零影响）；实际回报 1970-2022 名义 +15176% vs CPI 平减后 +2478%（通胀吃掉 6/7）；1990-2012 年化 **−5.4%/y** → 2013-2026 **+12.4%/y**（安倍体制一切两段）；世纪顶 1989-12（38916 点）→ 2024-02 才收复——**34 年来回**，谷底 −81%。**机制**：美股恐慌底有联储+财政兜底（v99/v101 实验场的 V 型），日经世纪熊无此结构——反向恐慌是制度产物不是市场通律。**当前画像**：日经 12 月 ${ivChg12 !== null ? (ivChg12 >= 0 ? "+" : "") + ivChg12.toFixed(0) + "%" : ""} × 波动 ${ivVol63 !== null ? ivVol63.toFixed(0) + "%" : ""}（90 分位恐慌带——在日无买点含义）× 200DMA ${ivMa200 !== null ? (ivMa200 >= 0 ? "+" : "") + ivMa200.toFixed(0) + "%" : ""}（冷带——无信号）× 日 10Y ${ivJp10Last !== null ? ivJp10Last.toFixed(2) + "%" : ""} × 德 10Y ${ivDe10Last !== null ? ivDe10Last.toFixed(2) + "%" : ""} × 欧元区 HICP ${ivEaCpi12 !== null ? (ivEaCpi12 >= 0 ? "+" : "") + ivEaCpi12.toFixed(1) + "%" : ""}——高波动+冷 200DMA 在美国读作买点组合、在日读作噪声（置信度按国别分账）。`}
           color={ivChg12 !== null && ivChg12 < -20 ? "#f87171" : ivVol63 !== null && ivVol63 > 23 ? "#fbbf24" : "#5eead4"}
         />
+        <GaugeCard
+          title="外储长波计"
+          values={rxFx}
+          current={rxFx12}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+          status={
+            rxFx12 === null
+              ? { label: "加载中", tone: "warn" }
+              : rxFx12 < -10
+                ? { label: "失血警戒带", tone: "danger" }
+                : rxFx12 > 30
+                  ? { label: "景气热流带", tone: "warn" }
+                  : rxFx12 > 5
+                    ? { label: "温和流入带", tone: "warn" }
+                    : { label: "稳态带", tone: "ok" }
+          }
+          note={`v103 外储长波族（CN_FX_RESERVES 1978-12+ 48 年 421 月亿美元——库内最深中国序列 × CN_GOLD_RESERVES 同跨度 × IMF_GOLD 1992+ × USDCNY 中间价 1994+ × 基础货币，零新数据）：外储是新兴市场资产负债表的命门（1997 亚洲危机死亡机制：外储耗尽→货币崩），48 年中国活体。**体制四时代**：稀缺 1978-94（2→319 亿，1980 年甚至 **−13 亿**转负）→ 大积累 1994-2013（351→39932 亿，+26.8%/y × 20 年）→ 保卫战 2014-16（−25% 万亿防御）→ 稳态+购金 2017-（+1.3%/y）。**金储世纪转向**：1978 1280 万盎司 → 2000 **1267（22 年纹丝不动）** → 2015 5666 → 当前 7830（**6 倍世纪线**，三波：2015-16 +75% / 2018-19 +6% / 2022-26 +25%）；金价计份额 2000 年 2.1% → 当前 **9.4%**——从美债到黄金的储备哲学切换。**主发现一（外储→汇率传导律，活着的 IMF 机制）**：外储 12 月变化带 → 人民币 12 月：暴增 >+30% → **92% 升值** / 温和流入 22% 贬值概率 / 稳态 52% / 流出 <-10% → **+4.7% 贬值、77% 概率**——外储失血是贬值前兆（2015-16 三杀实验：外储 −25% × 上证 −27% × 人民币 +13.5%）。**主发现二（失血带是 A 股反向买点）**：流出 <-10% → 上证 12 月 **+7.3%/79%**（n=14，中国版恐慌底：2016 初/2008 末/2020）；暴增带也偏正 +6.1%/56%——**V 型非单调**：温和流入反而最弱（−1.2%）——热钱不是牛市燃料，2005-07 展示柜（外储 +52% × 上证 +451%）是时代孤本。**大诚实否定**：(1) IMF 覆盖度（外储/基础货币）死亡——高覆盖 >73% → 人民币反而 −1.8% 升值（管制汇率下 adequacy 无前瞻力）；(2) 外储增速 vs 贸易顺差 ρ **−0.56**（不是镜子！顺差高企的 2015-16 恰逢外储大降——资本账户主导制，外储变化反映的是资本流动不是贸易）；(3) 外储水平分位带 +3.8% vs +0.6% 近零差（水平零信号第七例，弱单调性存疑）。**当前画像**：外储 ${rxFx.length ? (rxFx[rxFx.length - 1] / 1e4).toFixed(2) + " 万亿" : ""} × 12 月 ${rxFx12 !== null ? (rxFx12 >= 0 ? "+" : "") + rxFx12.toFixed(1) + "%" : ""}（稳态带）× 金储份额 ${rxGoldShare !== null ? rxGoldShare.toFixed(1) + "%" : ""} × 覆盖度 ${rxCover !== null ? rxCover.toFixed(0) + "%" : ""} × 中间价 ${rxCny.length ? rxCny[rxCny.length - 1].toFixed(2) : ""}（12 月 ${rxCny12 !== null ? (rxCny12 >= 0 ? "+" : "") + rxCny12.toFixed(1) + "%" : ""} ${rxCny12 !== null && rxCny12 > 0 ? "贬值中" : "升值中"}）——盯外储 12 月增速破 −10%（贬值前兆 + A 股反向买点双触发器）。`}
+          color={rxFx12 !== null && rxFx12 < -10 ? "#f87171" : rxFx12 !== null && (rxFx12 > 5 || rxFx12 < -5) ? "#fbbf24" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5504,7 +5541,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v102 因子检验成果（102 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v103 因子检验成果（103 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">
