@@ -37,6 +37,12 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("JPNCPIALLMINMEI", "JP_CPI", "Japan CPI: All Items", "M", "index", "inflation", "JP"),
     IndicatorDef("CP0000EZ19M086NEST", "EA_HICP", "Euro Area HICP: All Items", "M", "index", "inflation", "EU"),
     IndicatorDef("NIKKEI225", "JP_N225", "Nikkei 225 (FRED mirror, 1949+)", "D", "index", "equity_index", "JP"),
+    # OECD share-price indices via FRED mirror (v104 European century panel;
+    # monthly but 39-71y deep — yahoo daily indices remain 429-blocked from this host)
+    IndicatorDef("SPASTT01GBM661N", "GB_SP", "Share Prices: United Kingdom (OECD, 1957+)", "M", "index", "equity_index", "GB"),
+    IndicatorDef("SPASTT01DEM661N", "DE_SP", "Share Prices: Germany (OECD, 1960+)", "M", "index", "equity_index", "DE"),
+    IndicatorDef("SPASTT01FRM661N", "FR_SP", "Share Prices: France (OECD, 1955+)", "M", "index", "equity_index", "FR"),
+    IndicatorDef("SPASTT01EZM661N", "EZ_SP", "Share Prices: Euro Area (OECD, 1986+)", "M", "index", "equity_index", "EU"),
     IndicatorDef("T10YIE", "T10YIE", "10-Year Breakeven Inflation", "D", "%", "inflation", "US"),
     # Inflation swaps / breakeven term structure (TIPS-derived, daily)
     IndicatorDef("T5YIE", "T5YIE", "5-Year Breakeven Inflation", "D", "%", "inflation", "US"),
