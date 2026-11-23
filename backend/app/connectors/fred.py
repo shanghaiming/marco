@@ -32,6 +32,11 @@ _CATALOG: list[IndicatorDef] = [
     # International short-term rates (3-month T-bill / money market)
     IndicatorDef("IR3TBB01JPM156N", "JP_3M", "Japan 3-Month Treasury Bill", "M", "%", "rates", "JP"),
     IndicatorDef("IR3TBB01DEM156N", "DE_3M", "Germany 3-Month Treasury Bill", "M", "%", "rates", "DE"),
+    # International macro legs for cross-country validation (v102+)
+    IndicatorDef("INTDSRJPM193N", "JP_RATE", "Japan Discount / Policy Rate (BOJ)", "M", "%", "rates", "JP"),
+    IndicatorDef("JPNCPIALLMINMEI", "JP_CPI", "Japan CPI: All Items", "M", "index", "inflation", "JP"),
+    IndicatorDef("CP0000EZ19M086NEST", "EA_HICP", "Euro Area HICP: All Items", "M", "index", "inflation", "EU"),
+    IndicatorDef("NIKKEI225", "JP_N225", "Nikkei 225 (FRED mirror, 1949+)", "D", "index", "equity_index", "JP"),
     IndicatorDef("T10YIE", "T10YIE", "10-Year Breakeven Inflation", "D", "%", "inflation", "US"),
     # Inflation swaps / breakeven term structure (TIPS-derived, daily)
     IndicatorDef("T5YIE", "T5YIE", "5-Year Breakeven Inflation", "D", "%", "inflation", "US"),

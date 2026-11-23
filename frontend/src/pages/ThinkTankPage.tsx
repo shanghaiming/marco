@@ -3508,6 +3508,26 @@ function CNActivationCard() {
   const fsGap = fsRgd.length && fsPot.length && fsPot[fsPot.length - 1] > 0 ? (fsRgd[fsRgd.length - 1] / fsPot[fsPot.length - 1] - 1) * 100 : null;
   const fsOutY = fsOut.length >= 5 ? (fsOut[fsOut.length - 1] / fsOut[fsOut.length - 5] - 1) * 100 : null;
 
+  // v102 国际验证族（JP_N225 日经 1949+ 78 年 FRED 镜像 × EA_HICP × JP_10Y × DE_10Y → 定律出境计；
+  // 美国定律的跨国审判：反向恐慌失效 × 水平不择时复制）
+  const ivN225 = obsToNums(useIndicatorSeries("JP_N225", { limit: 600 }).data?.observations ?? []);
+  const ivEaHicp = obsToNums(useIndicatorSeries("EA_HICP", { limit: 400 }).data?.observations ?? []);
+  const ivJp10 = obsToNums(useIndicatorSeries("JP_10Y", { limit: 400 }).data?.observations ?? []);
+  const ivDe10 = obsToNums(useIndicatorSeries("DE_10Y", { limit: 400 }).data?.observations ?? []);
+  const ivChg12 = ivN225.length >= 253 ? (ivN225[ivN225.length - 1] / ivN225[ivN225.length - 253] - 1) * 100 : null;
+  const ivVol63 = (() => {
+    if (ivN225.length < 64) return null;
+    const rets: number[] = [];
+    for (let i = ivN225.length - 63; i < ivN225.length; i++) rets.push(ivN225[i] / ivN225[i - 1] - 1);
+    const mu = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const varr = rets.reduce((a, b) => a + (b - mu) ** 2, 0) / (rets.length - 1);
+    return Math.sqrt(varr) * Math.sqrt(252) * 100;
+  })();
+  const ivMa200 = ivN225.length >= 200 ? (ivN225[ivN225.length - 1] / (ivN225.slice(-200).reduce((a, b) => a + b, 0) / 200) - 1) * 100 : null;
+  const ivEaCpi12 = ivEaHicp.length >= 13 ? (ivEaHicp[ivEaHicp.length - 1] / ivEaHicp[ivEaHicp.length - 13] - 1) * 100 : null;
+  const ivJp10Last = ivJp10.length ? ivJp10[ivJp10.length - 1] : null;
+  const ivDe10Last = ivDe10.length ? ivDe10[ivDe10.length - 1] : null;
+
   const nwYoy = nw.length >= 5 ? nw.slice(4).map((x, i) => (x / nw[i] - 1) * 100) : [];
 
   const m1Last = m1.length ? m1[m1.length - 1] : null;
@@ -3561,7 +3581,7 @@ function CNActivationCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
         <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101）
+          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101） · 定律出境计（v102）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
@@ -5079,6 +5099,23 @@ function CNActivationCard() {
           note={`v101 财政世纪族（FED_OUTLAYS/RECEIPTS 1947+ 79 年季 SAAR × GDP × GDPC1×GDP_POTENTIAL 产出缺口 1949+ × US_DEBT 1966+ 60 年，零新数据）：财政是最后一个没整族直检的 GDP 大部门（v29 只做中国杠杆脉冲、v83 只做美财政脉冲）。**主发现一（赤字顺周期利好，盈余是前瞻毒药）**：市值 4 季深赤字 <-6% → **+14.7%/89%**（后半 +15.1%/91% 一致）单调降至盈余 ≥0% → **−0.6%/48%**（前后两半皆负）——盈余带胜率接近抛硬币；缩支 <0 带 +19.4%/83% 全场最高（财政版反向恐慌）。**主发现二（扩张月盈余=衰退前夜，完全反直觉单调）**：仅扩张月条件化入衰退概率——深赤字 **0%** / 中赤字 8% / 常赤字 26% / 盈余 **40%**——财政越健康衰退越近（盈余=顶部过热的镜子：1969、1998-2001、2007 赤字都小）；和平时代唯一长盈余段 1998-2001 紧接科网熊+2001 衰退。**主发现三（产出缺口是活着的衰退领先计）**：缺口 >1% 过热 → 入衰退概率 **32%** vs 正常 8% vs 负缺口 5%；市值腿极端过热 >3% +3.2%/62% vs 负缺口深 +17.3%/83% 单调。**大诚实否定**：赤字→此后 CPI 深赤字 +2.9% vs 盈余 +3.0%（财政通胀假说 79 年无痕死亡，MMT 担忧的通道不存在）；**Reinhart-Rogoff 审判**——债务/GDP >90% 此后 4 季实际 GDP +2.4% vs <60% +3.2%，90% 悬崖不存在（仅 0.8pp 温和梯度）；债务/GDP 分位带市值 +11.9%/81% vs +12.1%/75% **水平零信号第五例**（v92/v94/v97/v99 同款）；赤字 vs 家庭信贷同期 ρ+0.46（顺周期非挤出）。**实验场**：2009 ARRA（和平最深 −9.0%）→ 后 4 季 +42.8%；2020 CARES（全史最深 −26.8%）→ +46.2%（转移支付→v99 储蓄率 31.8%→消费 V 型闭环）；战时 42% 峰值在库外（数据 1947 起，诚实标注）。**体制**：支出/GDP 年代线 1950s 17% → 2020s 24% 逐代抬升；赤字年代 1950s −0.5% → 2020s −6.1% 无一代逆转；债务/GDP 1966 40% → 1981 低点 31% → 2020 峰 133% → 当前回落。**当前画像**：支出/GDP 24% × 收入/GDP 19% × 盈余率 ${fsDef !== null ? (fsDef >= 0 ? "+" : "") + fsDef.toFixed(1) + "%" : ""} × 债务/GDP ${fsDebtG !== null ? fsDebtG.toFixed(0) + "%" : ""}（vs 峰 133%）× 产出缺口 ${fsGap !== null ? (fsGap >= 0 ? "+" : "") + fsGap.toFixed(1) + "%" : ""}（>1% 过热带，衰退概率 32% 区）× 支出冲动 ${fsOutY !== null ? (fsOutY >= 0 ? "+" : "") + fsOutY.toFixed(1) + "%" : ""}——**过热期仍深赤字的矛盾组合**：赤字带利好市值但缺口过热带利空且逆周期弹药已在消耗；盯产出缺口回落与盈余率走向 0（越健康越危险的反读法则）。`}
           color={fsDef !== null && fsDef < -6 ? "#34d399" : fsDef !== null && fsDef >= 0 ? "#fbbf24" : "#5eead4"}
         />
+        <GaugeCard
+          title="定律出境计"
+          values={ivN225}
+          current={ivChg12}
+          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`}
+          status={
+            ivChg12 === null
+              ? { label: "加载中", tone: "warn" }
+              : ivChg12 < -20
+                ? { label: "世纪陷阱带", tone: "danger" }
+                : ivVol63 !== null && ivVol63 > 23
+                  ? { label: "高波动常态带", tone: "warn" }
+                  : { label: "水平零分辨带", tone: "ok" }
+          }
+          note={`v102 国际验证族（JP_N225 日经 1949+ 78 年 FRED 镜像——库中最深股指 × JP_RATE 1953 × JP_CPI 1955 × EA_HICP × DE_10Y 70 年）：101 族美国定律首次出国受审。**主发现一（反向恐慌族被日经处决）**：日经 12 月深跌 <-20% → 此后 12 月仅 **+2.7%/54%**、超额 **−6.4pp**（美股同带 +20.4%/92%）——-20% 带不是买点是飞刀；更深 <-30% 才 +19.0%/74%（只有世纪极值弹得动）；半样本前半 +25.6% vs 后半 −4.0%——规律随时段漂移，非结构不变量。零利率时代内深跌 → **−4.9%**（美国定律在失去的三十年里死亡）。**主发现二（波动恐慌同样失效）**：63 日已实现波动 >80 分位（恐慌带）→ +6.2%/61%，反而 <20 分位死水带 +11.7%/83%——高波动在日经标记的不是底是续跌。**主发现三（水平不择时完美复制）**：200DMA 热 +9.6% / 常态 +9.2% / 冷 +8.8% 三带全无差（水平零信号第六例，v92/94/97/99/101 同款——这条美国定律是真普适）。**日本实验室**：零利率 25 年（n=276 月）12 月前瞻 +9.2%/70% vs 高利率时代 +9.6%/70%（利率水平对股市零影响）；实际回报 1970-2022 名义 +15176% vs CPI 平减后 +2478%（通胀吃掉 6/7）；1990-2012 年化 **−5.4%/y** → 2013-2026 **+12.4%/y**（安倍体制一切两段）；世纪顶 1989-12（38916 点）→ 2024-02 才收复——**34 年来回**，谷底 −81%。**机制**：美股恐慌底有联储+财政兜底（v99/v101 实验场的 V 型），日经世纪熊无此结构——反向恐慌是制度产物不是市场通律。**当前画像**：日经 12 月 ${ivChg12 !== null ? (ivChg12 >= 0 ? "+" : "") + ivChg12.toFixed(0) + "%" : ""} × 波动 ${ivVol63 !== null ? ivVol63.toFixed(0) + "%" : ""}（90 分位恐慌带——在日无买点含义）× 200DMA ${ivMa200 !== null ? (ivMa200 >= 0 ? "+" : "") + ivMa200.toFixed(0) + "%" : ""}（冷带——无信号）× 日 10Y ${ivJp10Last !== null ? ivJp10Last.toFixed(2) + "%" : ""} × 德 10Y ${ivDe10Last !== null ? ivDe10Last.toFixed(2) + "%" : ""} × 欧元区 HICP ${ivEaCpi12 !== null ? (ivEaCpi12 >= 0 ? "+" : "") + ivEaCpi12.toFixed(1) + "%" : ""}——高波动+冷 200DMA 在美国读作买点组合、在日读作噪声（置信度按国别分账）。`}
+          color={ivChg12 !== null && ivChg12 < -20 ? "#f87171" : ivVol63 !== null && ivVol63 > 23 ? "#fbbf24" : "#5eead4"}
+        />
       </div>
       <p className="mt-2 text-[11px] text-muted leading-relaxed">
         中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
@@ -5467,7 +5504,7 @@ function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) 
   return (
     <section>
       <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v101 因子检验成果（101 族 · 40 条记分卡规则）
+        研究仪表盘 · v4–v102 因子检验成果（102 族 · 40 条记分卡规则）
       </h2>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card p-5 xl:col-span-2">

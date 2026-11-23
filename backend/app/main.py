@@ -122,11 +122,10 @@ SEED_SOURCES = [
         "connector": "app.connectors.yahoo.YahooConnector",
         "base_url": "https://finance.yahoo.com",
         "api_key_env": None,
-        # Disabled: Yahoo is geo-blocked from CN IPs (returns 403).
-        # AKShare covers US indices (S&P/NASDAQ/Dow/Nasdaq100) and US/CN yields.
-        # FRED covers US yields + FX (EUR/USD, JPY/USD, CNY/USD, GBP/USD).
-        # Re-enable when running from a non-blocked region or via VPN.
-        "enabled": False,
+        # Re-enabled 2026-11-22: chart API verified reachable from this host
+        # (yfinance daily history 200s for ^GDAXI/^N225/^FTSE/^FCHI/^STOXX50E).
+        # Sole long-history source for international equity indices.
+        "enabled": True,
     },
 ]
 
