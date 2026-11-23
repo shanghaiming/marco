@@ -43,6 +43,20 @@ _CATALOG: list[IndicatorDef] = [
     IndicatorDef("SPASTT01DEM661N", "DE_SP", "Share Prices: Germany (OECD, 1960+)", "M", "index", "equity_index", "DE"),
     IndicatorDef("SPASTT01FRM661N", "FR_SP", "Share Prices: France (OECD, 1955+)", "M", "index", "equity_index", "FR"),
     IndicatorDef("SPASTT01EZM661N", "EZ_SP", "Share Prices: Euro Area (OECD, 1986+)", "M", "index", "equity_index", "EU"),
+    # Global commodity prices, IMF PCPS mirror (v105 commodity century panel;
+    # uniform 1992-01+ monthly window, USD — panel-consistent across 12 markets)
+    IndicatorDef("POILAPSPUSDM", "IMF_OIL", "Global Crude Oil Price (APSP, IMF)", "M", "$/bbl", "commodities", "GL"),
+    IndicatorDef("PNGASEUUSDM", "IMF_GASEU", "Global Natural Gas Price, EU (IMF)", "M", "$/MWh", "commodities", "GL"),
+    IndicatorDef("PCOALAUUSDM", "IMF_COAL", "Global Coal Price, Australia (IMF)", "M", "$/t", "commodities", "GL"),
+    IndicatorDef("PNICKUSDM", "IMF_NICKEL", "Global Nickel Price (IMF)", "M", "$/t", "commodities", "GL"),
+    IndicatorDef("PZINCUSDM", "IMF_ZINC", "Global Zinc Price (IMF)", "M", "$/t", "commodities", "GL"),
+    IndicatorDef("PIORECRUSDM", "IMF_IRON", "Global Iron Ore Price, 62% Fe (IMF)", "M", "$/dmtu", "commodities", "GL"),
+    IndicatorDef("PWHEAMTUSDM", "IMF_WHEAT", "Global Wheat Price (IMF)", "M", "$/mt", "commodities", "GL"),
+    IndicatorDef("PMAIZMTUSDM", "IMF_CORN", "Global Corn Price (IMF)", "M", "$/mt", "commodities", "GL"),
+    IndicatorDef("PSOYBUSDM", "IMF_SOYBEAN", "Global Soybeans Price (IMF)", "M", "$/mt", "commodities", "GL"),
+    IndicatorDef("PSUGAISAUSDM", "IMF_SUGAR", "Global Sugar Price, No.11 World (IMF)", "M", "cents/lb", "commodities", "GL"),
+    IndicatorDef("PCOTTINDUSDM", "IMF_COTTON", "Global Cotton Price, Cotlook A (IMF)", "M", "$/kg", "commodities", "GL"),
+    IndicatorDef("PALUMUSDM", "IMF_ALUM", "Global Aluminum Price (IMF, 1992+ deep mirror)", "M", "$/t", "commodities", "GL"),
     IndicatorDef("T10YIE", "T10YIE", "10-Year Breakeven Inflation", "D", "%", "inflation", "US"),
     # Inflation swaps / breakeven term structure (TIPS-derived, daily)
     IndicatorDef("T5YIE", "T5YIE", "5-Year Breakeven Inflation", "D", "%", "inflation", "US"),
