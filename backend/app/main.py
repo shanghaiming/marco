@@ -78,6 +78,15 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        # v113：央行季度问卷调查（储户/银行家/企业家）PDF/HTML 解析，季度
+        "code": "pboc_survey",
+        "name": "中国人民银行季度问卷调查（储户 / 银行家 / 企业家）",
+        "connector": "app.connectors.pboc_survey.PbocSurveyConnector",
+        "base_url": "http://www.pbc.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "pboc",
         "name": "People's Bank of China (PBoC rates/RRR/SHIBOR)",
         "connector": "app.connectors.pboc.PbocConnector",

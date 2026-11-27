@@ -1,4 +1,5 @@
-"""v113 阶段三回填：爬虫级官方源——外汇局结售汇/涉外收付款（SAFE Excel）、财政部月度财政收支（散文解析）。
+"""v113 阶段三回填：爬虫级官方源——外汇局结售汇/涉外收付款（SAFE Excel）、财政部月度财政收支（散文解析）、
+央行季度问卷调查（储户/银行家/企业家 PDF 解析，全档案约 180 份报告 ≈ 3 分钟）。
 
 用法：cd backend && env -u ALL_PROXY /tmp/marco_run.sh .venv/bin/python3 ../research/backfill/backfill113.py
 幂等 upsert（已存在的 (series_id, timestamp) 不覆盖），可重复运行。
@@ -10,13 +11,14 @@ from datetime import date
 from sqlalchemy import select
 
 from app.connectors.mof import MofConnector
+from app.connectors.pboc_survey import PbocSurveyConnector
 from app.connectors.safe import SafeConnector
 from app.db import get_session_factory
 from app.main import seed_data_sources
 from app.models import DataSource, Indicator
 from app.tasks.ingestion import _ensure_series_metadata, register_indicators, sync_series
 
-SOURCES = {"safe": SafeConnector(), "mof": MofConnector()}
+SOURCES = {"safe": SafeConnector(), "mof": MofConnector(), "pboc_survey": PbocSurveyConnector()}
 
 session = get_session_factory()()
 print("seeded sources:", seed_data_sources(session))

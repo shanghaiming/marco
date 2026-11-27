@@ -68,6 +68,11 @@ celery_app.conf.update(
             "schedule": crontab(hour=8, minute=20),
             "args": ("nbs",),
         },
+        "sync-pboc-survey-daily": {
+            "task": "app.tasks.ingestion.sync_source_recent",
+            "schedule": crontab(hour=8, minute=25),
+            "args": ("pboc_survey",),
+        },
         "sync-em-daily": {
             "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=8, minute=40),

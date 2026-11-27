@@ -8,15 +8,17 @@ import pytest
 from app.connectors import eastmoney_dc as em
 from app.connectors import mof as mof_module
 from app.connectors import nbs_articles as nbs
+from app.connectors import pboc_survey as pb
 from app.connectors import safe as safe_module
 from app.connectors.eastmoney_dc import EastmoneyDatacenterConnector
 from app.connectors.mof import MofConnector
 from app.connectors.nbs_articles import NbsArticlesConnector
+from app.connectors.pboc_survey import PbocSurveyConnector
 from app.connectors.safe import SafeConnector
 
 
 def _clear_all_caches():
-    for module in (safe_module, mof_module, nbs, em):
+    for module in (safe_module, mof_module, nbs, em, pb):
         for obj in vars(module).values():
             if hasattr(obj, "cache_parameters") and hasattr(obj, "cache_clear"):
                 obj.cache_clear()
@@ -294,3 +296,104 @@ def test_em_date_filter():
     assert em._date_filter("X", date(2026, 1, 2), date(2026, 3, 4)) == "(X>='2026-01-02')(X<='2026-03-04')"
     assert em._month_start("2026-10-05 00:00:00") == date(2026, 10, 1)
     assert em._month_start(None) is None
+
+
+# ---------------------------------------------------------------------------
+# PBOC quarterly surveys (PDF prose / appendix table)
+# ---------------------------------------------------------------------------
+from app.connectors import pboc_survey as pb  # noqa: E402
+from app.connectors.pboc_survey import PbocSurveyConnector  # noqa: E402
+
+
+def test_pboc_title_variants():
+    for title, expect in [
+        ("2025年第四季度城镇储户问卷调查报告", (2025, 4, "城镇储户", "报告")),
+        ("2015年第4季度企业家问卷调查报告", (2015, 4, "企业家", "报告")),
+        ("2006年1季度全国城镇储户问卷调查综述", (2006, 1, "城镇储户", "综述")),
+        ("人民银行发布2005年第4季度全国银行家问卷调查报告", (2005, 4, "银行家", "报告")),
+        ("2003年三季度全国城镇储户问卷调查综述", (2003, 3, "城镇储户", "综述")),
+    ]:
+        m = pb._TITLE_RE.match(title)
+        assert m, title
+        assert (int(m.group(1)), pb._QUARTER[m.group(2)], m.group(3), m.group(4)) == expect, title
+    assert pb._TITLE_RE.match("2025年第四季度企业家宏观经济热度指数") is None
+
+
+_HH_2025Q4 = (
+    "本季收入感受指数为46.1%，比上季下降\n0.4 个百分点。收入信心指\n数为45.8%，比上季下降0.2个百分点。\n"
+    "本季就业感受指数为 29.2%，比上季上\n升3.4个百分点。就业预期指数为42.2%，比上季上升0.2\n个百分点。\n"
+    "对下季度，物价预期指数为57.1%，与上季持平。\n"
+    "倾向于“更多消费”的居民占 22.5%，\n比上季高3.3个百分点；倾向于“更多储蓄”\n的居民占 62.9%；倾向于“更多投资”的居民占 14.6%。"
+)
+_BK_2025Q4 = (
+    "银行业景气指数为64.7%，比上季\n上升 0.4 个百分点。银行盈利指数为\n58.4%，比上季降低2.0个百分点。\n"
+    "贷款总体需求指数为 55.5%，比上季\n上升 2.2 个百分点。制造业贷款需求指数为57.4%；\n货币政策感受指数为 68.0%，比上季\n"
+    "上升 1.0 个百分点。银行家宏观经济热度指数为\n33.6%，比上季上升。\n"
+)
+_ENT_2025Q4 = (
+    "企业家宏观经济热度指数为 26.7%，比上季\n上升。\n产品销售价格感受指数为 46.6%，原材料购进价格感受指数为 54.7%。\n"
+    "出口订单指数为44.8%，比上季下降1.6个百分点；国内订单指数为47.6%。\n"
+    "资金周转指数为 60.3%，销货款回笼指数为63.7%。\n经营景气指数为50.5%，盈利指数为 53.5%。"
+)
+
+
+def test_pboc_prose_household():
+    out = pb._parse_prose("城镇储户", _HH_2025Q4)
+    assert out["CN_PB_HH_INCOME_FEEL"] == Decimal("46.1")
+    assert out["CN_PB_HH_INCOME_CONF"] == Decimal("45.8")
+    assert out["CN_PB_HH_EMPLOY_FEEL"] == Decimal("29.2")
+    assert out["CN_PB_HH_EMPLOY_EXPECT"] == Decimal("42.2")
+    assert out["CN_PB_HH_PRICE_EXPECT"] == Decimal("57.1")
+    assert out["CN_PB_HH_SAVE_SHARE"] == Decimal("62.9")
+    assert out["CN_PB_HH_CONSUME_SHARE"] == Decimal("22.5")
+    assert out["CN_PB_HH_INVEST_SHARE"] == Decimal("14.6")
+    assert "CN_PB_HH_PRICE_SAT" not in out
+
+
+def test_pboc_prose_banker():
+    out = pb._parse_prose("银行家", _BK_2025Q4)
+    assert out == {
+        "CN_PB_BK_MACRO_HEAT": Decimal("33.6"),
+        "CN_PB_BK_CLIMATE": Decimal("64.7"),
+        "CN_PB_BK_PROFIT": Decimal("58.4"),
+        "CN_PB_BK_LOAN_DEMAND": Decimal("55.5"),
+        "CN_PB_BK_POLICY_FEEL": Decimal("68.0"),
+    }
+    old = pb._parse_prose("银行家", "贷款需求指数为 65.0%，比上季提高。银行业景气指数为64.0%")
+    assert old["CN_PB_BK_LOAN_DEMAND"] == Decimal("65.0") and old["CN_PB_BK_CLIMATE"] == Decimal("64.0")
+    # 只有分行业需求指数时不得冒充总体需求
+    assert "CN_PB_BK_LOAN_DEMAND" not in pb._parse_prose("银行家", "制造业贷款需求指数为57.4%，基础设施贷款需求指数为60.1%")
+
+
+def test_pboc_prose_entrepreneur():
+    out = pb._parse_prose("企业家", _ENT_2025Q4)
+    assert out["CN_PB_ENT_MACRO_HEAT"] == Decimal("26.7")
+    assert out["CN_PB_ENT_SALES_PRICE_FEEL"] == Decimal("46.6")
+    assert out["CN_PB_ENT_RAW_PRICE_FEEL"] == Decimal("54.7")
+    assert out["CN_PB_ENT_EXPORT_ORDERS"] == Decimal("44.8")
+    assert out["CN_PB_ENT_DOMESTIC_ORDERS"] == Decimal("47.6")
+    assert out["CN_PB_ENT_CASH_TURNOVER"] == Decimal("60.3")
+    assert out["CN_PB_ENT_COLLECTION"] == Decimal("63.7")
+    assert out["CN_PB_ENT_BOOM"] == Decimal("50.5")
+    assert out["CN_PB_ENT_PROFIT"] == Decimal("53.5")
+    assert "CN_PB_ENT_CONF" not in out
+
+
+def test_pboc_household_appendix_table():
+    text = (
+        "附件：城镇储户问卷调查指数表\n单位：%\n物价预期指数 收入感受指数\n2022.Q4 62.8 43.8 44.4 33.1 43.0\n"
+        "2023.Q1 58.6 50.7 49.9 39.9 52.3\n2023.Q2 57.7   49.7 48.5 37.6 48.7 \n注：本表数值保留一位小数。\n"
+    )
+    tbl = pb._parse_hh_table(text)
+    assert tbl["CN_PB_HH_PRICE_EXPECT"] == {date(2022, 10, 1): Decimal("62.8"), date(2023, 1, 1): Decimal("58.6"), date(2023, 4, 1): Decimal("57.7")}
+    assert tbl["CN_PB_HH_EMPLOY_EXPECT"][date(2023, 1, 1)] == Decimal("52.3")
+    assert len(tbl) == 5
+
+
+def test_pboc_fetch_filters(monkeypatch):
+    c = PbocSurveyConnector()
+    assert c.fetch_series("NOPE") == []
+    monkeypatch.setattr(pb, "_all_reports", lambda max_pages: {"CN_PB_HH_SAVE_SHARE": {date(2024, 1, 1): Decimal(61), date(2025, 1, 1): Decimal(62)}})
+    obs = c.fetch_series("CN_PB_HH_SAVE_SHARE", start=date(2024, 7, 1))
+    assert [(o.timestamp.date(), o.value) for o in obs] == [(date(2025, 1, 1), Decimal(62))]
+    assert obs[0].source_series_id == "CN_PB_HH_SAVE_SHARE"
