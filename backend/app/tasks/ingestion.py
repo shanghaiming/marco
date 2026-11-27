@@ -187,6 +187,7 @@ def sync_source(source_code: str, start: date | None = None, end: date | None = 
         connector = _instantiate(connector_cls, source)
         if connector is None:
             return {"source": source_code, "status": "skipped", "records": 0}
+        getattr(connector, "reset_cache", lambda: None)()
 
         defs = connector.list_indicators()
         register_indicators(session, source, defs)

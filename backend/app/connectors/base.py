@@ -1,4 +1,5 @@
 """Abstract base connector. All source connectors inherit from this."""
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -53,3 +54,14 @@ class BaseConnector(ABC):
     def enabled(self) -> bool:
         """Override to disable based on env (e.g., missing API key)."""
         return True
+
+    def reset_cache(self) -> None:
+        """Clear every module-level lru_cache'd fetcher of the connector's module.
+
+        The celery worker is long-lived (solo pool); without this, cached shared
+        tables (bond_zh_us_rate, freight_index, ...) keep serving the first
+        sync day's rows forever and those series silently go stale.
+        """
+        for obj in vars(sys.modules[type(self).__module__]).values():
+            if hasattr(obj, "cache_parameters") and hasattr(obj, "cache_clear"):
+                obj.cache_clear()
