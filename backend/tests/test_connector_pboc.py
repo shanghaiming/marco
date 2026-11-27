@@ -63,18 +63,23 @@ def _fake_rrr_df():
     )
 
 
-def _fake_shibor_df():
+_FAKE_SHIBOR = {
+    "隔夜": [1.3890, 1.3971, 1.4120],
+    "1月": [1.45, 1.46, 1.46],
+    "1年": [1.4715, 1.4722, 1.4722],
+}
+
+
+def _fake_rate_interbank(**kwargs):
+    """rate_interbank schema：报告日 | 利率（按 indicator 分列）。"""
     return pd.DataFrame(
         {
-            "日期": [
-                datetime(2026, 7, 16, tzinfo=UTC),
-                datetime(2026, 7, 17, tzinfo=UTC),
-                datetime(2026, 7, 20, tzinfo=UTC),
+            "报告日": [
+                datetime(2026, 7, 16).date(),
+                datetime(2026, 7, 17).date(),
+                datetime(2026, 7, 20).date(),
             ],
-            "O/N-定价": [1.3890, 1.3971, 1.4120],
-            "1W-定价": [1.440, 1.435, 1.431],
-            "1M-定价": [1.45, 1.46, 1.46],
-            "1Y-定价": [1.4715, 1.4722, 1.4722],
+            "利率": _FAKE_SHIBOR[kwargs["indicator"]],
         }
     )
 
@@ -100,7 +105,6 @@ def test_list_indicators_has_expected_codes():
         "CN_GOV_YIELD_30Y",
         "CN_RRR_LARGE_BANKS",
         "CN_SHIBOR_ON",
-        "CN_SHIBOR_1W",
         "CN_SHIBOR_1M",
         "CN_SHIBOR_1Y",
     } <= codes
@@ -173,9 +177,7 @@ def test_fetch_rrr_uses_announcement_date(monkeypatch):
 
 
 def test_fetch_shibor_on(monkeypatch):
-    monkeypatch.setattr(
-        pboc_module.ak, "macro_china_shibor_all", lambda: _fake_shibor_df()
-    )
+    monkeypatch.setattr(pboc_module.ak, "rate_interbank", _fake_rate_interbank)
     obs = PbocConnector().fetch_series("CN_SHIBOR_ON")
     assert len(obs) == 3
     assert obs[0].value == Decimal("1.3890")
@@ -184,18 +186,14 @@ def test_fetch_shibor_on(monkeypatch):
 
 
 def test_fetch_shibor_1y(monkeypatch):
-    monkeypatch.setattr(
-        pboc_module.ak, "macro_china_shibor_all", lambda: _fake_shibor_df()
-    )
+    monkeypatch.setattr(pboc_module.ak, "rate_interbank", _fake_rate_interbank)
     obs = PbocConnector().fetch_series("CN_SHIBOR_1Y")
     assert len(obs) == 3
     assert obs[-1].value == Decimal("1.4722")
 
 
 def test_date_range_filter(monkeypatch):
-    monkeypatch.setattr(
-        pboc_module.ak, "macro_china_shibor_all", lambda: _fake_shibor_df()
-    )
+    monkeypatch.setattr(pboc_module.ak, "rate_interbank", _fake_rate_interbank)
     c = PbocConnector()
     obs = c.fetch_series(
         "CN_SHIBOR_ON",
@@ -206,10 +204,10 @@ def test_date_range_filter(monkeypatch):
 
 
 def test_fetch_handles_exception(monkeypatch):
-    def _boom():
+    def _boom(**kwargs):
         raise RuntimeError("network")
 
-    monkeypatch.setattr(pboc_module.ak, "macro_china_shibor_all", _boom)
+    monkeypatch.setattr(pboc_module.ak, "rate_interbank", _boom)
     with pytest.raises(RuntimeError, match="PBoC"):
         PbocConnector().fetch_series("CN_SHIBOR_ON")
 
@@ -217,8 +215,8 @@ def test_fetch_handles_exception(monkeypatch):
 def test_fetch_handles_empty(monkeypatch):
     monkeypatch.setattr(
         pboc_module.ak,
-        "macro_china_shibor_all",
-        lambda: pd.DataFrame([], columns=["日期", "O/N-定价"]),
+        "rate_interbank",
+        lambda **kwargs: pd.DataFrame([], columns=["报告日", "利率"]),
     )
     assert PbocConnector().fetch_series("CN_SHIBOR_ON") == []
 
@@ -227,17 +225,14 @@ def test_fetch_handles_missing_columns(monkeypatch):
     """Missing column should produce empty list, not raise."""
     monkeypatch.setattr(
         pboc_module.ak,
-        "macro_china_shibor_all",
-        lambda: pd.DataFrame({"wrong": [1, 2]}),
+        "rate_interbank",
+        lambda **kwargs: pd.DataFrame({"wrong": [1, 2]}),
     )
     assert PbocConnector().fetch_series("CN_SHIBOR_ON") == []
 
 
 def test_simple_kind_missing_attr_returns_empty(monkeypatch):
     """If akshare lacks the expected function, return empty (defensive)."""
-    monkeypatch.setattr(
-        pboc_module.ak, "macro_china_shibor_all", lambda: _fake_shibor_df()
-    )
     # Force AttributeError path by patching _SERIES_MAPPING to a missing fn
     original = pboc_module._SERIES_MAPPING["CN_SHIBOR_ON"]
     pboc_module._SERIES_MAPPING["CN_SHIBOR_ON"] = ("simple", "nonexistent_fn_xyz", original[2])

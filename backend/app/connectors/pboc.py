@@ -117,12 +117,14 @@ def _rrr_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
-def _shibor_adapter(series_id: str, column: str) -> Callable[[pd.DataFrame], list[Observation]]:
+def _shibor_adapter(series_id: str) -> Callable[[pd.DataFrame], list[Observation]]:
+    """Shibor 日频（东财拆借利率表，报告日 | 利率）——macro_china_shibor_all 源 2026-11-13 后停更。"""
+
     def _adapter(df: pd.DataFrame) -> list[Observation]:
         obs: list[Observation] = []
         for _, row in df.iterrows():
-            ts = _parse_date(row.get("日期"))
-            v = _safe_decimal(row.get(column))
+            ts = _parse_date(row.get("报告日"))
+            v = _safe_decimal(row.get("利率"))
             if ts is None or v is None:
                 continue
             obs.append(Observation(series_id, ts, v))
@@ -144,7 +146,6 @@ _CATALOG = [
     IndicatorDef("CN_RRR_LARGE_BANKS", "CN_RRR_LARGE_BANKS", "存款准备金率（大型机构，调整后）", "I", "%", "policy", "CN"),
     # SHIBOR (daily fixings)
     IndicatorDef("CN_SHIBOR_ON", "CN_SHIBOR_ON", "SHIBOR 隔夜", "D", "%", "rates", "CN"),
-    IndicatorDef("CN_SHIBOR_1W", "CN_SHIBOR_1W", "SHIBOR 1周", "D", "%", "rates", "CN"),
     IndicatorDef("CN_SHIBOR_1M", "CN_SHIBOR_1M", "SHIBOR 1个月", "D", "%", "rates", "CN"),
     IndicatorDef("CN_SHIBOR_1Y", "CN_SHIBOR_1Y", "SHIBOR 1年", "D", "%", "rates", "CN"),
 ]
@@ -156,10 +157,10 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_GOV_YIELD_10Y": ("bond_china_yield", None, _cn_bond_yield_adapter("CN_GOV_YIELD_10Y", "10年")),
     "CN_GOV_YIELD_30Y": ("bond_china_yield", None, _cn_bond_yield_adapter("CN_GOV_YIELD_30Y", "30年")),
     "CN_RRR_LARGE_BANKS": ("simple", "macro_china_reserve_requirement_ratio", _rrr_adapter),
-    "CN_SHIBOR_ON": ("simple", "macro_china_shibor_all", _shibor_adapter("CN_SHIBOR_ON", "O/N-定价")),
-    "CN_SHIBOR_1W": ("simple", "macro_china_shibor_all", _shibor_adapter("CN_SHIBOR_1W", "1W-定价")),
-    "CN_SHIBOR_1M": ("simple", "macro_china_shibor_all", _shibor_adapter("CN_SHIBOR_1M", "1M-定价")),
-    "CN_SHIBOR_1Y": ("simple", "macro_china_shibor_all", _shibor_adapter("CN_SHIBOR_1Y", "1Y-定价")),
+    # 1W 由 akshare 连接器提供（CN_SHIBOR_1W），此处不再重复注册
+    "CN_SHIBOR_ON": ("shibor", "隔夜", _shibor_adapter("CN_SHIBOR_ON")),
+    "CN_SHIBOR_1M": ("shibor", "1月", _shibor_adapter("CN_SHIBOR_1M")),
+    "CN_SHIBOR_1Y": ("shibor", "1年", _shibor_adapter("CN_SHIBOR_1Y")),
 }
 
 
@@ -200,6 +201,10 @@ class PbocConnector(BaseConnector):
         try:
             if kind == "bond_china_yield":
                 df = _fetch_bond_china_yield_cached()
+            elif kind == "shibor":
+                df = ak.rate_interbank(
+                    market="上海银行同业拆借市场", symbol="Shibor人民币", indicator=payload
+                )
             elif kind == "simple":
                 fetcher = getattr(ak, payload, None)
                 if fetcher is None:
