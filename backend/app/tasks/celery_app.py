@@ -53,6 +53,26 @@ celery_app.conf.update(
             "schedule": crontab(hour=8, minute=30),
             "args": ("akshare",),
         },
+        "sync-safe-daily": {
+            "task": "app.tasks.ingestion.sync_source_recent",
+            "schedule": crontab(hour=8, minute=0),
+            "args": ("safe",),
+        },
+        "sync-mof-daily": {
+            "task": "app.tasks.ingestion.sync_source_recent",
+            "schedule": crontab(hour=8, minute=10),
+            "args": ("mof",),
+        },
+        "sync-nbs-daily": {
+            "task": "app.tasks.ingestion.sync_source_recent",
+            "schedule": crontab(hour=8, minute=20),
+            "args": ("nbs",),
+        },
+        "sync-em-daily": {
+            "task": "app.tasks.ingestion.sync_source_recent",
+            "schedule": crontab(hour=8, minute=40),
+            "args": ("em",),
+        },
         # Derived analytics run after all source syncs complete.
         "sync-derived-daily": {
             "task": "app.tasks.ingestion.sync_source_recent",

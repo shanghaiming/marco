@@ -42,6 +42,42 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
+        # v113：外汇局落地页挂的时间序列 Excel（银行结售汇 + 代客涉外收付款）
+        "code": "safe",
+        "name": "国家外汇管理局（银行结售汇 / 涉外收付款）",
+        "connector": "app.connectors.safe.SafeConnector",
+        "base_url": "https://www.safe.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        # v113：财政部国库司《X年X月财政收支情况》散文解析（个税等分项唯一免费源）
+        "code": "mof",
+        "name": "财政部国库司（月度财政收支情况）",
+        "connector": "app.connectors.mof.MofConnector",
+        "base_url": "https://gks.mof.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        # v114：统计局「最新发布」文章表（PMI 分项 / 房地产市场 / 工业企业利润），EasyQuery 已 403
+        "code": "nbs",
+        "name": "国家统计局最新发布（PMI 分项 / 房地产 / 工业利润）",
+        "connector": "app.connectors.nbs_articles.NbsArticlesConnector",
+        "base_url": "https://www.stats.gov.cn",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
+        # v114：东财数据中心 JSON 报表（离岸人民币 / IPO / 增减持 / 地方债），akshare 未封装
+        "code": "em",
+        "name": "东方财富数据中心（CNH / IPO / 增减持 / 地方债）",
+        "connector": "app.connectors.eastmoney_dc.EastmoneyDatacenterConnector",
+        "base_url": "https://datacenter-web.eastmoney.com",
+        "api_key_env": None,
+        "enabled": True,
+    },
+    {
         "code": "pboc",
         "name": "People's Bank of China (PBoC rates/RRR/SHIBOR)",
         "connector": "app.connectors.pboc.PbocConnector",

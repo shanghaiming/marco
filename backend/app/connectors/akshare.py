@@ -854,6 +854,21 @@ def _au_delivery_adapter(df: pd.DataFrame) -> list[Observation]:
     return obs
 
 
+def _cx_pmi_adapter(column: str, code: str):
+    """财新 PMI（ccxe 云端，2014-04 起）：日期为月末，归一到月首日。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("日期"))
+            value = _safe_decimal(row.get(column))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(code, datetime(ts.year, ts.month, 1, tzinfo=UTC), value))
+        return obs
+
+    return _adapter
+
+
 def _house_price_2c_adapter(df: pd.DataFrame) -> list[Observation]:
     """70 城二手房价（北上两市，2011+）：二手同比指数均值−100 → 同比 %。"""
     by_month: dict[tuple[int, int], list[float]] = {}
@@ -1089,6 +1104,13 @@ _CATALOG = [
                  description="2006-10 起日频（金十航贸指数表）：原油海运运价——原油贸易流量与运距的温度计。"),
     IndicatorDef("CN_LPI", "CN_LPI", "物流业景气指数 LPI", "M", "index", "activity", "CN",
                  description="2013-07 起月度（中物联，50=荣枯线）：物流业景气扩散指数——实物工作量的景气读数。"),
+    # v114 — 财新 PMI（金十旧源 2025-09 停更，改走 ccxe 云端）
+    IndicatorDef("CN_CX_PMI_MFG", "CN_CX_PMI_MFG", "财新制造业PMI", "M", "index", "survey", "CN",
+                 description="2014-04 起月度（财新/标普，50=荣枯线）：偏中小民企与出口链的制造业景气——与官方 PMI 之差=规模/所有制分化。"),
+    IndicatorDef("CN_CX_PMI_SER", "CN_CX_PMI_SER", "财新服务业PMI", "M", "index", "survey", "CN",
+                 description="2014-04 起月度：财新服务业景气——服务业民间口径。"),
+    IndicatorDef("CN_CX_PMI_COM", "CN_CX_PMI_COM", "财新综合PMI", "M", "index", "survey", "CN",
+                 description="2014-04 起月度：制造业+服务业加权综合产出。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -1254,6 +1276,10 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "GL_BCTI": ("freight_index", None, _freight_adapter_factory("GL_BCTI", "油轮运价指数成品油运价指数BCTI")),
     "GL_BDTI": ("freight_index", None, _freight_adapter_factory("GL_BDTI", "油轮运价指数原油运价指数BDTI")),
     "CN_LPI": ("simple", "macro_china_lpi_index", _latest_value_adapter("CN_LPI")),
+    # v114 — 财新 PMI（ccxe）
+    "CN_CX_PMI_MFG": ("simple", "index_pmi_man_cx", _cx_pmi_adapter("制造业PMI", "CN_CX_PMI_MFG")),
+    "CN_CX_PMI_SER": ("simple", "index_pmi_ser_cx", _cx_pmi_adapter("服务业PMI", "CN_CX_PMI_SER")),
+    "CN_CX_PMI_COM": ("simple", "index_pmi_com_cx", _cx_pmi_adapter("综合PMI", "CN_CX_PMI_COM")),
 }
 
 
