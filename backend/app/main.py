@@ -42,17 +42,6 @@ SEED_SOURCES = [
         "enabled": True,
     },
     {
-        # Disabled: NBS retired the EasyQuery API (403 since 2026-05) and the
-        # `nbsc` wrapper was never published to PyPI, so this source can never
-        # fetch data. Re-enable only with a connector against the new API.
-        "code": "statsgov",
-        "name": "国家统计局 NBS Direct (via nbsc)",
-        "connector": "app.connectors.nbsc_connector.NbscConnector",
-        "base_url": "https://data.stats.gov.cn",
-        "api_key_env": None,
-        "enabled": False,
-    },
-    {
         "code": "pboc",
         "name": "People's Bank of China (PBoC rates/RRR/SHIBOR)",
         "connector": "app.connectors.pboc.PbocConnector",

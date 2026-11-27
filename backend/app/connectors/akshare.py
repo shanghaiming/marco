@@ -726,6 +726,153 @@ def _report_adapter_factory(series_id: str):
 
 
 # ---------------------------------------------------------------------------
+# v112 — 中国数据缺口阶段一（回购利率/财政/信贷/CGPI/股市供需/航运/物流）
+# ---------------------------------------------------------------------------
+@lru_cache(maxsize=1)
+def _fetch_repo_rate() -> pd.DataFrame:
+    """银行间回购定盘利率（CFETS，FR 2006 起、FDR 2017-05 起），按年分块抓取。
+
+    repo_rate_hist 对跨年区间抛 KeyError('frValueMap')，单年窗口可用。"""
+    frames = []
+    for year in range(2006, datetime.now().year + 1):
+        try:
+            df = ak.repo_rate_hist(f"{year}0101", f"{year}1231")
+            if df is not None and not df.empty:
+                frames.append(df)
+        except Exception:
+            continue
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
+def _repo_adapter_factory(series_id: str, col: str):
+    """repo_rate_hist schema：date | FR001..FDR014 列，日频 %。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_date(row.get("date"))
+            value = _safe_decimal(row.get(col))
+            if ts is None or value is None:
+                continue
+            obs.append(Observation(series_id, ts, value))
+        return obs
+
+    return _adapter
+
+
+def _boom_adapter(df: pd.DataFrame) -> list[Observation]:
+    """企业景气 + 企业家信心（季度，同表两列，2005Q1 起）。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        ts = _parse_quarter(str(row.get("季度", "")))
+        if ts is None:
+            continue
+        boom = _safe_decimal(row.get("企业景气指数-指数"))
+        conf = _safe_decimal(row.get("企业家信心指数-指数"))
+        if boom is not None:
+            obs.append(Observation("CN_ENTERPRISE_BOOM", ts, boom))
+        if conf is not None:
+            obs.append(Observation("CN_ENTREPRENEUR_CONFIDENCE", ts, conf))
+    return obs
+
+
+def _quarter_cum_adapter(codes: tuple[str, str], value_col: str, quarter_col: str):
+    """年内累计季度表（'YYYY年第N季度' / 'YYYY年第N-M季度'）→ 单季值 + 单季同比。
+
+    差分得单季值，再对上年同季算同比；codes = (水平值代码, 同比代码)。
+    """
+    level_code, yoy_code = codes
+
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        cum: dict[tuple[int, int], Decimal] = {}
+        for _, row in df.iterrows():
+            m = re.search(r"(\d{4})年第(\d)(?:-(\d))?季度", str(row.get(quarter_col, "")))
+            value = _safe_decimal(row.get(value_col))
+            if m is None or value is None:
+                continue
+            q = int(m.group(3)) if m.group(3) else int(m.group(2))
+            cum[(int(m.group(1)), q)] = value
+        obs: list[Observation] = []
+        q_month = {1: 1, 2: 4, 3: 7, 4: 10}
+        for (y, q), v in sorted(cum.items()):
+            single = v - cum[(y, q - 1)] if q > 1 and (y, q - 1) in cum else v
+            ts = datetime(y, q_month[q], 1, tzinfo=UTC)
+            obs.append(Observation(level_code, ts, single))
+            prev = cum.get((y - 1, q))
+            if yoy_code and prev and prev > 0:
+                prev_single = prev - cum[(y - 1, q - 1)] if q > 1 and (y - 1, q - 1) in cum else prev
+                yoy = (single / prev_single - 1) * 100
+                obs.append(Observation(yoy_code, ts, yoy))
+        return obs
+
+    return _adapter
+
+
+def _market_cap_sum_adapter(code: str, col_a: str, col_b: str):
+    """沪深两市月度表（'数据日期' | 沪值 | 深值）→ 沪+深合计。"""
+    def _adapter(df: pd.DataFrame) -> list[Observation]:
+        obs: list[Observation] = []
+        for _, row in df.iterrows():
+            ts = _parse_month(str(row.get("数据日期", "")))
+            a = _safe_decimal(row.get(col_a))
+            b = _safe_decimal(row.get(col_b))
+            if ts is None or a is None or b is None:
+                continue
+            obs.append(Observation(code, ts, a + b))
+        return obs
+
+    return _adapter
+
+
+def _buyback_monthly_adapter(df: pd.DataFrame) -> list[Observation]:
+    """回购明细（股票级快照）→ 按'回购起始时间'月度聚合的新增回购计划数。"""
+    by_month: dict[tuple[int, int], int] = {}
+    for _, row in df.iterrows():
+        raw = str(row.get("回购起始时间", ""))
+        ts = _parse_date(raw.split("~")[0].strip())
+        if ts is None:
+            continue
+        by_month[(ts.year, ts.month)] = by_month.get((ts.year, ts.month), 0) + 1
+    return [
+        Observation("CN_BUYBACK_ANNOUNCE", datetime(y, mo, 1, tzinfo=UTC), Decimal(n))
+        for (y, mo), n in sorted(by_month.items())
+    ]
+
+
+def _au_delivery_adapter(df: pd.DataFrame) -> list[Observation]:
+    """上金所多商品日报 → Au(T+D) 交收量（实物交割需求，千克）。"""
+    obs: list[Observation] = []
+    for _, row in df.iterrows():
+        if str(row.get("商品", "")) != "Au(T+D)":
+            continue
+        ts = _parse_date(row.get("日期"))
+        value = _safe_decimal(row.get("交收量"))
+        if ts is None or value is None:
+            continue
+        obs.append(Observation("CN_SGE_DELIVERY", ts, value))
+    return obs
+
+
+def _house_price_2c_adapter(df: pd.DataFrame) -> list[Observation]:
+    """70 城二手房价（北上两市，2011+）：二手同比指数均值−100 → 同比 %。"""
+    by_month: dict[tuple[int, int], list[float]] = {}
+    for _, row in df.iterrows():
+        ts = _parse_date(row.get("日期"))
+        v = row.get("二手住宅价格指数-同比")
+        if ts is None or v is None:
+            continue
+        f = float(v) if _safe_decimal(v) is not None else None
+        if f is None or f != f:
+            continue
+        by_month.setdefault((ts.year, ts.month), []).append(f)
+    return [
+        Observation("CN_HOUSE_PRICE_2C", datetime(y, mo, 1, tzinfo=UTC), Decimal(str(round(sum(vs) / len(vs) - 100.0, 3))))
+        for (y, mo), vs in sorted(by_month.items())
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Catalog + mapping
 # ---------------------------------------------------------------------------
 _CATALOG = [
@@ -879,6 +1026,69 @@ _CATALOG = [
                  description="2012-05 起日频（元/千克，新浪主连 AG0）：贵金属高 beta 腿——金银比的分子端弹性，2024-26 逼空与崩塌的现场。"),
     IndicatorDef("CN_AG_OI", "CN_AG_OI", "沪银主连持仓量", "D", "contracts", "commodities", "CN",
                  description="2012-05 起日频（手，新浪主连 AG0）：沪银持仓——逼空（减仓暴涨）与投机顶（增仓滞涨）的显微镜。"),
+    # v112 — 中国数据缺口阶段一：资金面/调查/财政/信贷/价格/股市供需/地产/物流
+    IndicatorDef("CN_REPO_FR001", "CN_REPO_FR001", "回购定盘利率 FR001", "D", "%", "rates", "CN",
+                 description="2006-01 起日频（外汇交易中心）：银行间隔夜回购定盘——资金面最灵敏的短腿，税期/跨月/跨年扰动的第一现场。"),
+    IndicatorDef("CN_REPO_FR007", "CN_REPO_FR007", "回购定盘利率 FR007", "D", "%", "rates", "CN",
+                 description="2006-01 起日频：全市场 7 天回购定盘（含非银）——与 OMO 7 天逆回购利率之差=资金面松紧；FR007−FDR007=非银融资溢价。"),
+    IndicatorDef("CN_REPO_FDR001", "CN_REPO_FDR001", "存款类机构质押式回购 DR001", "D", "%", "rates", "CN",
+                 description="2017-05 起日频：剔除非银的存款类机构隔夜利率（FDR001 定盘）——央行流动性投放的真实操作目标。"),
+    IndicatorDef("CN_REPO_FDR007", "CN_REPO_FDR007", "存款类机构质押式回购 DR007", "D", "%", "rates", "CN",
+                 description="2017-05 起日频：DR007（FDR007 定盘）=央行公开市场操作锚——成交制资金面真锚，此前库里只有报价制的 Shibor。"),
+    IndicatorDef("CN_CONSUMER_CONFIDENCE", "CN_CONSUMER_CONFIDENCE", "消费者信心指数", "M", "index", "consumer", "CN",
+                 description="2007-01 起月度（统计局，100=中性）：家庭部门信心主表——2022-04 由 113.2 跳水至 86.7 后未再回到 100 上方。"),
+    IndicatorDef("CN_ENTERPRISE_BOOM", "CN_ENTERPRISE_BOOM", "企业景气指数", "Q", "index", "survey", "CN",
+                 description="2005Q1 起季度（统计局，100=荣枯线）：企业综合经营状况扩散指数——官方季度景气调查。"),
+    IndicatorDef("CN_ENTREPRENEUR_CONFIDENCE", "CN_ENTREPRENEUR_CONFIDENCE", "企业家信心指数", "Q", "index", "survey", "CN",
+                 description="2005Q1 起季度（统计局，2021Q3 后停发）：企业家对行业景气的主观判断——与 CN_ENTERPRISE_BOOM 同表。"),
+    IndicatorDef("CN_FISCAL_REVENUE", "CN_FISCAL_REVENUE", "公共财政收入当月值", "M", "100m_cny", "fiscal", "CN",
+                 description="2008-01 起月度（亿元）：全国财政收入当月值——财政脉冲的分子腿。"),
+    IndicatorDef("CN_FISCAL_REVENUE_YOY", "CN_FISCAL_REVENUE_YOY", "公共财政收入当月同比", "M", "%", "fiscal", "CN",
+                 description="2008-01 起月度：财政收入当月同比——名义增长的高频代理（1-2 月受基数与退税扰动大）。"),
+    IndicatorDef("CN_NATIONAL_TAX_Q", "CN_NATIONAL_TAX_Q", "税收收入单季", "Q", "100m_cny", "fiscal", "CN",
+                 description="2005Q1 起季度（亿元，税务局累计值差分）：单季税收——与 PPI/M1 互相验证的名义温度计。"),
+    IndicatorDef("CN_NATIONAL_TAX_Q_YOY", "CN_NATIONAL_TAX_Q_YOY", "税收收入单季同比", "Q", "%", "fiscal", "CN",
+                 description="2006Q1 起季度：单季税收同比——2024 四个季度全负，2026 转正。"),
+    IndicatorDef("CN_NEW_LOANS", "CN_NEW_LOANS", "新增人民币贷款当月值", "M", "100m_cny", "credit", "CN",
+                 description="2008-01 起月度（亿元）：金融机构新增人民币贷款——社融的最大成分，社融源 2026-04 停更后的信贷主表。"),
+    IndicatorDef("CN_WB_DEPOSITS_NEW", "CN_WB_DEPOSITS_NEW", "本外币存款当月新增", "M", "100m_cny", "credit", "CN",
+                 description="2008-01 起月度（亿元）：本外币存款当月新增——存款搬家/回表的流量计。"),
+    IndicatorDef("CN_M0_ABS", "CN_M0_ABS", "M0 流通中现金（亿元）", "M", "100m_cny", "monetary", "CN",
+                 description="2008-01 起月度：流通中现金存量（春节前后季节性剧烈）。"),
+    IndicatorDef("CN_M0_YOY", "CN_M0_YOY", "M0 同比", "M", "%", "monetary", "CN",
+                 description="2008-01 起月度：现金投放同比——2020-02 峰值 10.9%，2024-02 起持续两位数（2026-01 春节错位除外）。"),
+    IndicatorDef("CN_CPI_MOM", "CN_CPI_MOM", "CPI 环比", "M", "%", "inflation", "CN",
+                 description="2008-01 起月度：全国 CPI 当月环比——不受翘尾干扰的通胀动能。"),
+    IndicatorDef("CN_GDP_NOMINAL_Q", "CN_GDP_NOMINAL_Q", "名义 GDP 单季（亿元）", "Q", "100m_cny", "gdp", "CN",
+                 description="2006Q1 起季度（东财累计值差分）：单季名义 GDP——信贷脉冲/财政/税收的公共分母。"),
+    IndicatorDef("CN_CGPI", "CN_CGPI", "企业商品价格指数 CGPI 总指数", "M", "index", "inflation", "CN",
+                 description="2005-01 起月度（央行，上期=100 的同比指数）：企业商品价格——央行视角的出厂价。"),
+    IndicatorDef("CN_CGPI_YOY", "CN_CGPI_YOY", "CGPI 总指数同比", "M", "%", "inflation", "CN",
+                 description="2005-01 起月度：CGPI 总指数同比——与 PPI 同口径互证，2026-10 为 6.6%（煤油电 +20.5%、矿产品 −8.2%）。"),
+    IndicatorDef("CN_CGPI_MINING", "CN_CGPI_MINING", "CGPI 矿产品指数", "M", "index", "inflation", "CN",
+                 description="2005-01 起月度：矿产品分项——上游采掘价格，与沪铜/铁矿互相验证。"),
+    IndicatorDef("CN_AGRIPRODUCT_200", "CN_AGRIPRODUCT_200", "农产品批发价格200指数", "D", "index", "commodities", "CN",
+                 description="2005-09 起日频（农业部）：农产品批发价格 200 指数——CPI 食品分项的日频先行。"),
+    IndicatorDef("CN_VEGETABLE_BASKET_200", "CN_VEGETABLE_BASKET_200", "菜篮子产品批发价格200指数", "D", "index", "commodities", "CN",
+                 description="2005-09 起日频：菜篮子批发价格 200 指数——菜价是 CPI 食品的第二大波动源。"),
+    IndicatorDef("CN_BPI", "CN_BPI", "生意社大宗商品价格指数 BPI", "D", "index", "commodities", "CN",
+                 description="2011-12 起日频：生意社大宗现货价格综合指数——与 CN_ENERGY_INDEX（能源分项）构成总/分结构。"),
+    IndicatorDef("CN_STOCK_MCAP", "CN_STOCK_MCAP", "沪深两市总市值合计", "M", "100m_cny", "equity_index", "CN",
+                 description="2008-01 起月度（亿元，全国股票交易统计表）：沪深市价总值合计——中国版巴菲特指标（总市值/名义 GDP）的分子。"),
+    IndicatorDef("CN_STOCK_TURNOVER", "CN_STOCK_TURNOVER", "沪深两市成交金额合计", "M", "100m_cny", "sentiment", "CN",
+                 description="2008-01 起月度（亿元）：沪深成交金额月度合计——全市场换手热度的月频版。"),
+    IndicatorDef("CN_BUYBACK_ANNOUNCE", "CN_BUYBACK_ANNOUNCE", "A股回购计划月度新增数", "M", "count", "sentiment", "CN",
+                 description="2005-06 起月度（东财回购明细按回购起始时间归月）：当月起始的回购计划数——产业资本增持的温度计（快照表，近月会回溯上修）。"),
+    IndicatorDef("CN_SGE_DELIVERY", "CN_SGE_DELIVERY", "上金所黄金(T+D)交收量", "D", "kg", "commodities", "CN",
+                 description="2014-09 起日频（千克，上金所日报）：Au(T+D) 实物交收量——国内实物金需求的日频代理（接口最新约滞后两周）。"),
+    IndicatorDef("CN_HOUSE_PRICE_2C", "CN_HOUSE_PRICE_2C", "一线城市二手房价同比（北上均值）", "M", "%", "housing", "CN",
+                 description="2011-01 起月度（70 城调查，北京+上海二手住宅同比均值−100）：二手房不受限价干扰，与新房同比之差=政策压制的影子。"),
+    IndicatorDef("GL_BCTI", "GL_BCTI", "成品油轮运价指数 BCTI", "D", "index", "commodities", "GL",
+                 description="2006-10 起日频（金十航贸指数表）：成品油海运运价——炼厂利润与油品贸易流的观察腿。"),
+    IndicatorDef("GL_BDTI", "GL_BDTI", "原油轮运价指数 BDTI", "D", "index", "commodities", "GL",
+                 description="2006-10 起日频（金十航贸指数表）：原油海运运价——原油贸易流量与运距的温度计。"),
+    IndicatorDef("CN_LPI", "CN_LPI", "物流业景气指数 LPI", "M", "index", "activity", "CN",
+                 description="2013-07 起月度（中物联，50=荣枯线）：物流业景气扩散指数——实物工作量的景气读数。"),
     # US equity indices (Sina-sourced — works in CN without VPN)
     IndicatorDef("US_SPX", "US_SPX", "标普500指数", "D", "index", "equity_index", "US"),
     IndicatorDef("US_IXIC", "US_IXIC", "纳斯达克综合指数", "D", "index", "equity_index", "US"),
@@ -917,6 +1127,7 @@ _CATALOG = [
 #   ("hgjck", None, adapter)                          — shared 海关进出口 call, cached
 #   ("fx_gold", None, adapter)                        — shared 央行储备 call, cached
 #   ("usdcny", None, adapter)                        — call currency_boc_sina(symbol="美元")
+#   ("repo_rate", None, adapter)                     — CFETS 回购定盘利率，按年分块 cached
 _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation]]]] = {
     # v28 数据修复第二波：金十源 2025-08 集体停更，九条序列全部切东财表。
     # 时间戳口径从金十"发布日"（数据月+1）统一为东财"数据月 1 日"。
@@ -1011,6 +1222,38 @@ _SERIES_MAPPING: dict[str, tuple[str, str | None, Callable[..., list[Observation
     "CN_CU_OI": ("futures_main_sina", "CU0", _futures_oi_adapter("CN_CU_OI")),
     "CN_AG_CLOSE": ("futures_main_sina", "AG0", _futures_close_adapter("CN_AG_CLOSE")),
     "CN_AG_OI": ("futures_main_sina", "AG0", _futures_oi_adapter("CN_AG_OI")),
+    # v112 — 中国数据缺口阶段一
+    "CN_REPO_FR001": ("repo_rate", None, _repo_adapter_factory("CN_REPO_FR001", "FR001")),
+    "CN_REPO_FR007": ("repo_rate", None, _repo_adapter_factory("CN_REPO_FR007", "FR007")),
+    "CN_REPO_FDR001": ("repo_rate", None, _repo_adapter_factory("CN_REPO_FDR001", "FDR001")),
+    "CN_REPO_FDR007": ("repo_rate", None, _repo_adapter_factory("CN_REPO_FDR007", "FDR007")),
+    "CN_CONSUMER_CONFIDENCE": ("simple", "macro_china_xfzxx", _monthly_table_adapter("消费者信心指数-指数值", "CN_CONSUMER_CONFIDENCE")),
+    "CN_ENTERPRISE_BOOM": ("simple", "macro_china_enterprise_boom_index", _boom_adapter),
+    "CN_ENTREPRENEUR_CONFIDENCE": ("simple", "macro_china_enterprise_boom_index", _boom_adapter),
+    "CN_FISCAL_REVENUE": ("simple", "macro_china_czsr", _monthly_table_adapter("当月", "CN_FISCAL_REVENUE")),
+    "CN_FISCAL_REVENUE_YOY": ("simple", "macro_china_czsr", _monthly_table_adapter("当月-同比增长", "CN_FISCAL_REVENUE_YOY")),
+    "CN_NATIONAL_TAX_Q": ("simple", "macro_china_national_tax_receipts", _quarter_cum_adapter(("CN_NATIONAL_TAX_Q", "CN_NATIONAL_TAX_Q_YOY"), "税收收入合计", "季度")),
+    "CN_NATIONAL_TAX_Q_YOY": ("simple", "macro_china_national_tax_receipts", _quarter_cum_adapter(("CN_NATIONAL_TAX_Q", "CN_NATIONAL_TAX_Q_YOY"), "税收收入合计", "季度")),
+    "CN_NEW_LOANS": ("simple", "macro_china_new_financial_credit", _monthly_table_adapter("当月", "CN_NEW_LOANS")),
+    "CN_WB_DEPOSITS_NEW": ("simple", "macro_china_wbck", _monthly_table_adapter("当月", "CN_WB_DEPOSITS_NEW")),
+    "CN_M0_ABS": ("simple", "macro_china_money_supply", _monthly_table_adapter("流通中的现金(M0)-数量(亿元)", "CN_M0_ABS")),
+    "CN_M0_YOY": ("simple", "macro_china_money_supply", _monthly_table_adapter("流通中的现金(M0)-同比增长", "CN_M0_YOY")),
+    "CN_CPI_MOM": ("simple", "macro_china_cpi", _monthly_table_adapter("全国-环比增长", "CN_CPI_MOM")),
+    "CN_GDP_NOMINAL_Q": ("simple", "macro_china_gdp", _quarter_cum_adapter(("CN_GDP_NOMINAL_Q", ""), "国内生产总值-绝对值", "季度")),
+    "CN_CGPI": ("simple", "macro_china_qyspjg", _monthly_table_adapter("总指数-指数值", "CN_CGPI")),
+    "CN_CGPI_YOY": ("simple", "macro_china_qyspjg", _monthly_table_adapter("总指数-同比增长", "CN_CGPI_YOY")),
+    "CN_CGPI_MINING": ("simple", "macro_china_qyspjg", _monthly_table_adapter("矿产品-指数值", "CN_CGPI_MINING")),
+    "CN_AGRIPRODUCT_200": ("simple", "macro_china_agricultural_product", _latest_value_adapter("CN_AGRIPRODUCT_200")),
+    "CN_VEGETABLE_BASKET_200": ("simple", "macro_china_vegetable_basket", _latest_value_adapter("CN_VEGETABLE_BASKET_200")),
+    "CN_BPI": ("simple", "macro_china_commodity_price_index", _latest_value_adapter("CN_BPI")),
+    "CN_STOCK_MCAP": ("simple", "macro_china_stock_market_cap", _market_cap_sum_adapter("CN_STOCK_MCAP", "市价总值-上海", "市价总值-深圳")),
+    "CN_STOCK_TURNOVER": ("simple", "macro_china_stock_market_cap", _market_cap_sum_adapter("CN_STOCK_TURNOVER", "成交金额-上海", "成交金额-深圳")),
+    "CN_BUYBACK_ANNOUNCE": ("simple", "stock_repurchase_em", _buyback_monthly_adapter),
+    "CN_SGE_DELIVERY": ("simple", "macro_china_au_report", _au_delivery_adapter),
+    "CN_HOUSE_PRICE_2C": ("simple", "macro_china_new_house_price", _house_price_2c_adapter),
+    "GL_BCTI": ("freight_index", None, _freight_adapter_factory("GL_BCTI", "油轮运价指数成品油运价指数BCTI")),
+    "GL_BDTI": ("freight_index", None, _freight_adapter_factory("GL_BDTI", "油轮运价指数原油运价指数BDTI")),
+    "CN_LPI": ("simple", "macro_china_lpi_index", _latest_value_adapter("CN_LPI")),
 }
 
 
@@ -1089,6 +1332,8 @@ class AKShareConnector(BaseConnector):
                 df = _fetch_bond_china_yield()
             elif kind == "freight_index":
                 df = _fetch_freight_index()
+            elif kind == "repo_rate":
+                df = _fetch_repo_rate()
             elif kind == "foreign_hist":
                 df = _fetch_foreign_hist(payload or "")
             elif kind == "hog_spot":
@@ -1120,6 +1365,10 @@ class AKShareConnector(BaseConnector):
             return []
 
         obs = adapter(df) if kind != "usdcny" else adapter(df)
+        # 混合码适配器（如同表多列的企业景气/企业家信心、季度累计差分的
+        # 税收水平/同比）一次产出多个 code 的观测；sync_series 按 series_meta
+        # 落库、不看 code，必须在此按请求的 series_id 过滤，否则写串。
+        obs = [o for o in obs if o.source_series_id == series_id]
         if start:
             obs = [o for o in obs if o.timestamp.date() >= start]
         if end:

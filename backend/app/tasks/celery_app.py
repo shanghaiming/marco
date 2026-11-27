@@ -48,11 +48,6 @@ celery_app.conf.update(
             "schedule": crontab(hour=7, minute=30),
             "args": ("pboc",),
         },
-        "sync-statsgov-daily": {
-            "task": "app.tasks.ingestion.sync_source_recent",
-            "schedule": crontab(hour=8, minute=0),
-            "args": ("statsgov",),
-        },
         "sync-akshare-daily": {
             "task": "app.tasks.ingestion.sync_source_recent",
             "schedule": crontab(hour=8, minute=30),
