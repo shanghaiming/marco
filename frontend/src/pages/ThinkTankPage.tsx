@@ -1,3 +1,5 @@
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import ReactECharts from "echarts-for-react";
 import PageHeader from "../components/PageHeader";
@@ -968,7 +970,7 @@ function GlobalClockCard() {
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">全球时钟：OECD 领先指标</h3>
+        <h3 className="text-sm font-medium text-text">全球时钟：OECD 综合领先指标（CLI）</h3>
         <span className="text-[11px] text-muted">2008→今 · 基准线 100</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 150 }} preserveAspectRatio="none">
@@ -1021,6 +1023,7 @@ function GlobalClockCard() {
 
 function GaugeCard({
   title,
+  subtitle,
   values,
   current,
   fmt,
@@ -1029,6 +1032,7 @@ function GaugeCard({
   color,
 }: {
   title: string;
+  subtitle?: string;
   values: number[];
   current: number | null;
   fmt: (v: number) => string;
@@ -1036,6 +1040,12 @@ function GaugeCard({
   note: string;
   color: string;
 }) {
+  const register = useContext(GaugeRegistryCtx);
+  const regKey = useId();
+  const loading = status.label === "加载中";
+  useEffect(() => {
+    register?.(regKey, status.tone, loading);
+  }, [register, regKey, status.tone, loading]);
   const toneCls =
     status.tone === "danger"
       ? "bg-danger/10 text-danger"
@@ -1045,8 +1055,11 @@ function GaugeCard({
   return (
     <div className="rounded-lg border border-border bg-bg/40 p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-muted">{title}</span>
-        <span className={cn("badge !py-0 text-[10px]", toneCls)}>{status.label}</span>
+        <span className="text-[11px] text-muted">
+          {title}
+          {subtitle && <span className="ml-1 text-muted/70">· {subtitle}</span>}
+        </span>
+        <span className={cn("badge !py-0 text-[10px] shrink-0", toneCls)}>{status.label}</span>
       </div>
       <div className="flex items-end justify-between gap-2 mt-1">
         <span className="font-mono text-xl leading-none" style={{ color }}>
@@ -1055,6 +1068,228 @@ function GaugeCard({
         <MiniSpark values={values} width={150} height={34} color={color} />
       </div>
       <p className="mt-1.5 text-[10px] text-muted leading-snug">{note}</p>
+    </div>
+  );
+}
+
+// ---- 研究仪表盘：可折叠分组 + 卡片状态登记（分组头汇总 危险/警戒/加载 计数） ----
+type GaugeTone = "danger" | "warn" | "ok";
+type GaugeRegister = (key: string, tone: GaugeTone, loading: boolean) => void;
+const GaugeRegistryCtx = createContext<GaugeRegister | null>(null);
+
+const GAUGE_OPEN_KEY = "marco_gauge_groups_open";
+const GAUGE_GROUPS: { id: string; title: string }[] = [
+  { id: "gauge-us", title: "美股" },
+  { id: "gauge-cn", title: "A 股" },
+  { id: "gauge-bond", title: "债与曲线" },
+  { id: "gauge-fx", title: "汇率与美元" },
+  { id: "gauge-cmd", title: "商品" },
+  { id: "gauge-gold", title: "黄金" },
+  { id: "gauge-intl", title: "跨境与国际" },
+  { id: "gauge-synth", title: "合成仪表" },
+];
+
+type GaugeGroupsState = {
+  open: Record<string, boolean>;
+  defaultId: string;
+  toggle: (id: string) => void;
+  setAll: (v: boolean) => void;
+  jumpTo: (id: string) => void;
+};
+const GaugeGroupsCtx = createContext<GaugeGroupsState | null>(null);
+
+function GaugeGroupsProvider({ defaultId, children }: { defaultId: string; children: ReactNode }) {
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(GAUGE_OPEN_KEY);
+      if (raw) return { ...(JSON.parse(raw) as Record<string, boolean>) };
+    } catch {
+      /* ignore */
+    }
+    return {};
+  });
+  const persist = (m: Record<string, boolean>) => {
+    try {
+      localStorage.setItem(GAUGE_OPEN_KEY, JSON.stringify(m));
+    } catch {
+      /* ignore */
+    }
+  };
+  const toggle = useCallback(
+    (id: string) =>
+      setOpen((p) => {
+        const n = { ...p, [id]: !(p[id] ?? id === defaultId) };
+        persist(n);
+        return n;
+      }),
+    [defaultId],
+  );
+  const setAll = useCallback(
+    (v: boolean) => {
+      const n: Record<string, boolean> = {};
+      GAUGE_GROUPS.forEach((g) => (n[g.id] = v));
+      setOpen(n);
+      persist(n);
+    },
+    [],
+  );
+  const jumpTo = useCallback((id: string) => {
+    setOpen((p) => {
+      const n = { ...p, [id]: true };
+      persist(n);
+      return n;
+    });
+    requestAnimationFrame(() =>
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }, []);
+  return (
+    <GaugeGroupsCtx.Provider value={{ open, defaultId, toggle, setAll, jumpTo }}>
+      {children}
+    </GaugeGroupsCtx.Provider>
+  );
+}
+
+function GaugeGroup({ id, title, truth, children }: { id: string; title: string; truth: string; children: ReactNode }) {
+  const g = useContext(GaugeGroupsCtx);
+  const [tones, setTones] = useState<Record<string, { tone: GaugeTone; loading: boolean }>>({});
+  const register = useCallback<GaugeRegister>((key, tone, loading) => {
+    setTones((p) => {
+      const prev = p[key];
+      if (prev && prev.tone === tone && prev.loading === loading) return p;
+      return { ...p, [key]: { tone, loading } };
+    });
+  }, []);
+  const counts = useMemo(() => {
+    let danger = 0;
+    let warn = 0;
+    let loading = 0;
+    let total = 0;
+    for (const v of Object.values(tones)) {
+      total += 1;
+      if (v.loading) loading += 1;
+      else if (v.tone === "danger") danger += 1;
+      else if (v.tone === "warn") warn += 1;
+    }
+    return { danger, warn, loading, total };
+  }, [tones]);
+  const open = g ? (g.open[id] ?? id === g.defaultId) : true;
+  return (
+    <section id={id} className="card p-4 scroll-mt-4">
+      <button
+        type="button"
+        onClick={() => g?.toggle(id)}
+        aria-expanded={open}
+        className="w-full flex items-start justify-between gap-4 text-left cursor-pointer"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-base font-medium text-text">{title}</span>
+            {counts.total > 0 && <span className="badge bg-bg text-muted">{counts.total} 张</span>}
+            {counts.danger > 0 && <span className="badge bg-danger/10 text-danger">危险 {counts.danger}</span>}
+            {counts.warn > 0 && <span className="badge bg-warning/10 text-warning">警戒 {counts.warn}</span>}
+            {counts.loading > 0 && <span className="badge bg-bg text-muted">加载 {counts.loading}</span>}
+          </div>
+          <div className="mt-1 text-xs text-muted leading-relaxed">{truth}</div>
+        </div>
+        <span className="shrink-0 text-xs text-muted mt-1">{open ? "收起 ▲" : "展开 ▼"}</span>
+      </button>
+      <div className={cn("mt-3", !open && "hidden")}>
+        <GaugeRegistryCtx.Provider value={register}>{children}</GaugeRegistryCtx.Provider>
+      </div>
+    </section>
+  );
+}
+
+function GaugeSub({ title, slots, children }: { title: string; slots?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-3 first:mt-0">
+      <h4 className="mb-2 text-[11px] uppercase tracking-[0.15em] text-muted">{title}</h4>
+      {slots && <div className="mb-2 space-y-2">{slots}</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">{children}</div>
+    </div>
+  );
+}
+
+const GLOSSARY: [string, string][] = [
+  ["CLI", "OECD 综合领先指标（100 以下 = 低于趋势）"],
+  ["CFNAI", "芝加哥联储全国活动指数（85 指标加权；MA3 <−0.7 = 衰退线）"],
+  ["NFCI / ANFCI", "芝加哥联储金融条件指数（负 = 偏松）；ANFCI 为剔除权重版"],
+  ["SLOOS", "美联储高级信贷员调查（银行净收紧比例）"],
+  ["EPU", "经济政策不确定性指数（Baker-Bloom-Davis）"],
+  ["ERP", "股权风险溢价 = 盈利收益率 − 10 年国债收益率"],
+  ["Shibor", "上海银行间同业拆借利率"],
+  ["SOFR / IORB", "担保隔夜融资利率 / 央行准备金利率；两者利差 = 回购市场抢钱仪表"],
+  ["OAS", "债券期权调整利差（高收益债利差）"],
+  ["Baa / Aaa", "穆迪公司债评级（Baa−Aaa = 质量利差）"],
+  ["VIX", "标普 500 期权隐含 30 天波动率（恐慌指数）"],
+  ["RV20", "20 日已实现波动率"],
+  ["V/U", "职位空缺 ÷ 失业人数（贝弗里奇曲线位置）"],
+  ["quits", "离职率（敢辞 = 劳动市场热）"],
+  ["LFPR", "劳动参与率"],
+  ["ICSA", "初请失业金人数"],
+  ["AHE / ULC", "平均时薪 / 单位劳动成本（工资 ÷ 生产率）"],
+  ["TIPS", "通胀保值债券；其与名义债之差 = 盈亏平衡通胀预期"],
+  ["RRP / WALCL / TGA", "逆回购余额 / 美联储总资产 / 财政部一般账户（净流动性三件套）"],
+  ["HICP", "欧元区调和消费者物价指数"],
+  ["NEER", "名义有效汇率指数"],
+  ["GSR", "金银比（黄金价 ÷ 白银价）"],
+  ["MV", "货币量 × 流通速度 = 名义支出"],
+  ["r − g", "实际利率 − 名义增长率（债务滚雪球条件）"],
+  ["COMEX", "纽约商品交易所（「纽约金」）"],
+  ["IF", "沪深300 股指期货"],
+  ["BDI", "波罗的海干散货指数（航运运价）"],
+  ["ρ", "相关系数；「分位」= 当前值在历史序列中的百分位"],
+  ["n / 半样本", "样本数；把样本切前后两半分别检验是否同向"],
+];
+
+function Glossary() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="badge bg-bg text-muted hover:text-accent cursor-pointer"
+        onClick={() => setOpen((o) => !o)}
+      >
+        术语表 {open ? "▲" : "▼"}
+      </button>
+      {open && (
+        <div className="card p-4 mt-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-1.5 text-xs">
+          {GLOSSARY.map(([k, v]) => (
+            <div key={k} className="flex gap-2">
+              <span className="font-mono text-muted shrink-0">{k}</span>
+              <span className="text-text">{v}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function GaugeNav() {
+  const g = useContext(GaugeGroupsCtx);
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1">
+      {GAUGE_GROUPS.map((x) => (
+        <button
+          key={x.id}
+          type="button"
+          onClick={() => g?.jumpTo(x.id)}
+          className="badge bg-bg text-muted hover:text-accent cursor-pointer"
+        >
+          {x.title}
+        </button>
+      ))}
+      <span className="mx-1 h-4 w-px bg-border" />
+      <button type="button" className="badge bg-bg text-muted hover:text-accent cursor-pointer" onClick={() => g?.setAll(true)}>
+        全部展开
+      </button>
+      <button type="button" className="badge bg-bg text-muted hover:text-accent cursor-pointer" onClick={() => g?.setAll(false)}>
+        全部收起
+      </button>
+      <Glossary />
     </div>
   );
 }
@@ -1081,14 +1316,14 @@ function FundingPressureCard() {
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">货币市场压力仪表</h3>
+        <h3 className="text-sm font-medium text-text">货币市场压力（美国回购利差 / 中国银行间利率）</h3>
         <span className="text-[11px] text-muted">
           SOFR−准备金利息（美元回购） · SHIBOR（中国资金面） —— 危机专用，平时贴近零
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
         <GaugeCard
-          title="SOFR−IORB（2021-07→今）"
+          title="美国回购利差（SOFR−IORB，2021-07 起）"
           values={iorb}
           current={iorbLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
@@ -1105,7 +1340,7 @@ function FundingPressureCard() {
           color={iorbLast !== null && iorbLast > 0.1 ? "#f87171" : "#5eead4"}
         />
         <GaugeCard
-          title="SOFR−IOER（2018-04→2021-07 段）"
+          title="美国回购利差（SOFR−IOER，2018-04 至 2021-07 段）"
           values={ioer}
           current={ioerPeak}
           fmt={(v) => `峰 +${v.toFixed(2)}pp`}
@@ -1114,7 +1349,7 @@ function FundingPressureCard() {
           color="#fbbf24"
         />
         <GaugeCard
-          title="SHIBOR 1 周"
+          title="中国银行间拆借利率 1 周（Shibor）"
           values={sh1}
           current={sh1Last}
           fmt={(v) => `${v.toFixed(2)}%`}
@@ -1131,7 +1366,7 @@ function FundingPressureCard() {
           color={sh1Pct > 90 ? "#f87171" : "#5eead4"}
         />
         <GaugeCard
-          title="SHIBOR 3 个月"
+          title="中国银行间拆借利率 3 个月（Shibor）"
           values={sh3}
           current={sh3Last}
           fmt={(v) => `${v.toFixed(2)}%`}
@@ -1171,14 +1406,14 @@ function CreditSurveyCard() {
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">信用与调查仪表</h3>
+        <h3 className="text-sm font-medium text-text">美国信用与调查仪表</h3>
         <span className="text-[11px] text-muted">
           质量利差（1953+）· SLOOS（1990+）· ISM（1970+，源停更 2025-09）· HY OAS（3 年窗口）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
         <GaugeCard
-          title="质量利差 BAA−AAA"
+          title="公司债质量利差（Baa 级 − Aaa 级）"
           values={qs}
           current={qsLast}
           fmt={(v) => `${v.toFixed(2)}pp`}
@@ -1193,7 +1428,7 @@ function CreditSurveyCard() {
           color={qsLast !== null && qsLast > 0.55 ? "#f87171" : "#5eead4"}
         />
         <GaugeCard
-          title="SLOOS 银行净紧缩（季度）"
+          title="银行信贷标准净紧缩（SLOOS 调查，季度）"
           values={sloos}
           current={sloosLast}
           fmt={(v) => `${v.toFixed(0)}%`}
@@ -1210,7 +1445,7 @@ function CreditSurveyCard() {
           color={sloosLast !== null && sloosLast > 30 ? "#f87171" : "#5eead4"}
         />
         <GaugeCard
-          title="ISM 制造业 PMI（月）"
+          title="美国制造业 PMI（ISM，月）"
           values={ism}
           current={ismLast}
           fmt={(v) => v.toFixed(1)}
@@ -1227,7 +1462,7 @@ function CreditSurveyCard() {
           color={ismLast !== null && ismLast < 45 ? "#f87171" : ismLast !== null && ismLast < 50 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="高收益 OAS（3 年窗口）"
+          title="高收益债利差（OAS，3 年窗口）"
           values={hy}
           current={hyLast}
           fmt={(v) => `${v.toFixed(2)}%`}
@@ -1281,14 +1516,14 @@ function CostShockCard() {
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">成本与家庭压力仪表</h3>
+        <h3 className="text-sm font-medium text-text">美国成本与家庭压力仪表</h3>
         <span className="text-[11px] text-muted">
           PPI 同比（1913+）· 剪刀差 PPI−CPI · 密歇根 1 年预期（1978+）· 实际时薪（1964+）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
         <GaugeCard
-          title="PPI 同比"
+          title="美国 PPI 同比"
           values={ppiYoy}
           current={ppiLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
@@ -1305,7 +1540,7 @@ function CostShockCard() {
           color={ppiLast !== null && ppiLast > 5 ? "#f87171" : ppiLast !== null && ppiLast < -2 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="剪刀差 PPI−CPI 同比"
+          title="美国 PPI−CPI 剪刀差"
           values={scissors}
           current={scLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
@@ -1337,7 +1572,7 @@ function CostShockCard() {
           color={michLast !== null && michLast > 4.5 ? "#f87171" : michLast !== null && michLast > 3.5 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="实际时薪同比"
+          title="美国实际时薪同比"
           values={realWage}
           current={rwLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
@@ -1362,7 +1597,7 @@ function CostShockCard() {
 
 
 /** v13/v15 研究成果：中国货币活化（M1/剪刀差/CLI）+ 美国财富侧唯一有效规则（净资产缩水）。 */
-function CNActivationCard() {
+function CNActivationCard({ modelHistory }: { modelHistory: ProbPoint[] }) {
   // v22：剪刀差按月对齐——M1/M2 数据端点不同步（M2 停更早），尾部对齐会把相隔
   // 数月的值相减。这里按 "YYYY-MM" 键对齐后再作差。
   const m1Obs = useIndicatorSeries("CN_M1_YOY", { limit: 240 }).data?.observations;
@@ -1424,7 +1659,7 @@ function CNActivationCard() {
   (useIndicatorSeries("CN_SHCOMP_PE", { limit: 80 }).data?.observations ?? []).forEach((o) => {
     if (o.value !== null) peMap.set(o.timestamp.slice(0, 7), Number(o.value));
   });
-  const y10Obs = useIndicatorSeries("CN_YIELD_10Y", { limit: 500 }).data?.observations;
+  const y10Obs = useIndicatorSeries("CN_YIELD_10Y", { limit: 5000 }).data?.observations;
   const y10Map = new Map<string, number>();
   (y10Obs ?? []).forEach((o) => {
     if (o.value !== null) y10Map.set(o.timestamp.slice(0, 7), Number(o.value));
@@ -2039,15 +2274,6 @@ function CNActivationCard() {
   const cdtKeys = Array.from(cdtCuMonth.keys()).sort();
   const cdtArr = cdtKeys.map((k) => cdtCuMonth.get(k) as number);
   const cdtLast = cdtArr.length ? cdtArr[cdtArr.length - 1] : null;
-  const cdtFullPct =
-    cdtLast !== null && cdtArr.length > 12 ? cdtArr.filter((x) => x < cdtLast).length / cdtArr.length : null;
-  const cdtPct =
-    cdtArr.length >= 61
-      ? (() => {
-          const past = cdtArr.slice(-61, -1);
-          return past.filter((x) => x < (cdtLast as number)).length / past.length;
-        })()
-      : null;
   const cdt12 =
     cdtArr.length >= 13 ? cdtArr[cdtArr.length - 1] / cdtArr[cdtArr.length - 13] - 1 : null;
   const cdtOi12 =
@@ -2081,12 +2307,6 @@ function CNActivationCard() {
       : null;
   const agt12 =
     agtArr.length >= 13 ? agtArr[agtArr.length - 1] / agtArr[agtArr.length - 13] - 1 : null;
-  const agtOi12 =
-    agtKeys.length >= 13
-      ? (agtOiMonth.get(agtKeys[agtKeys.length - 1]) as number) /
-          (agtOiMonth.get(agtKeys[agtKeys.length - 13]) as number) -
-        1
-      : null;
   const agtGsrLast =
     agtKeys.length && agtAuMonth.size
       ? ((agtAuMonth.get(agtKeys[agtKeys.length - 1]) as number) * 1000) /
@@ -2349,8 +2569,8 @@ function CNActivationCard() {
   const meEase: number[] = [];
   const meEaseKeys: string[] = [];
   let meCompZ: Record<string, number> = {};
-  let mePol: number | null = null;
-  let meTra: number | null = null;
+  let mePol = null as number | null;
+  let meTra = null as number | null;
   meKeys.forEach((k) => {
     const p = k.split("-").map(Number);
     const target = p[0] * 12 + p[1];
@@ -2371,7 +2591,6 @@ function CNActivationCard() {
     }
   });
   const meLast = meEase.length ? meEase[meEase.length - 1] : null;
-  const meLastKey = meEaseKeys.length ? meEaseKeys[meEaseKeys.length - 1] : null;
   const mePct =
     meLast !== null && meEase.length > 24
       ? (meEase.filter((v) => v < meLast).length / meEase.length) * 100
@@ -2879,7 +3098,6 @@ function CNActivationCard() {
   const jpLastIdx = jpFx.vals.length - 1;
   const jpLast = jpLastIdx >= 0 ? jpFx.vals[jpLastIdx] : null;
   const jp3 = jpLastIdx >= 3 ? (jpFx.vals[jpLastIdx] / jpFx.vals[jpLastIdx - 3] - 1) * 100 : null;
-  const jp12 = jpLastIdx >= 12 ? (jpFx.vals[jpLastIdx] / jpFx.vals[jpLastIdx - 12] - 1) * 100 : null;
   const jpPctOf = (i: number) => {
     if (i < 59) return null;
     const v = jpFx.vals[i];
@@ -2946,14 +3164,13 @@ function CNActivationCard() {
   const ceP = ceMonthLast(useIndicatorSeries("REAL_PCE", { limit: 900 }).data?.observations ?? []);
   // 同日历月配对 YoY（v70/v74/v76 教训）
   const ceYoYOf = (vals: number[], keys: string[], i: number) => {
-    const pk = keys[i].slice(0, 4) - 1 + keys[i].slice(4);
+    const pk = String(Number(keys[i].slice(0, 4)) - 1) + keys[i].slice(4);
     const j = keys.indexOf(String(pk));
     return j >= 0 ? (vals[i] / vals[j] - 1) * 100 : null;
   };
   const ceLastIdx = ceS.vals.length - 1;
   const ceSav = ceLastIdx >= 0 ? ceS.vals[ceLastIdx] : null;
   const ceSav3Arr = ceS.vals.map((_, i) => (i >= 2 ? (ceS.vals[i - 2] + ceS.vals[i - 1] + ceS.vals[i]) / 3 : null));
-  const ceSav3 = ceSav3Arr[ceLastIdx] ?? null;
   const ceSav12 = ceLastIdx >= 12 && ceSav3Arr[ceLastIdx - 12] !== null
     ? (ceSav3Arr[ceLastIdx] as number) - (ceSav3Arr[ceLastIdx - 12] as number) : null;
   const ceSavPctOf = (i: number) => {
@@ -2964,7 +3181,6 @@ function CNActivationCard() {
     return c / (i + 1);
   };
   const ceSavPct = ceSavPctOf(ceLastIdx);
-  const ceIncLast = ceI.vals.length ? ceI.vals[ceI.vals.length - 1] : null;
   const ceIncY = ceI.vals.length > 12 ? ceYoYOf(ceI.vals, ceI.keys, ceI.vals.length - 1) : null;
   const cePceY = ceP.vals.length > 12 ? ceYoYOf(ceP.vals, ceP.keys, ceP.vals.length - 1) : null;
   const ceGap = ceIncY !== null && cePceY !== null ? ceIncY - cePceY : null;
@@ -3057,7 +3273,6 @@ function CNActivationCard() {
   };
   const vvV = vvQ(useIndicatorSeries("M2_VELOCITY", { limit: 400 }).data?.observations ?? []);
   const vvM = vvQ(useIndicatorSeries("M2", { limit: 1000 }).data?.observations ?? []);
-  const vvG = vvQ(useIndicatorSeries("GDP", { limit: 400 }).data?.observations ?? []);
   const vvC = vvQ(useIndicatorSeries("CPIAUCSL", { limit: 1000 }).data?.observations ?? []);
   const vvOg = vvQ(useIndicatorSeries("OUTPUT_GAP", { limit: 400 }).data?.observations ?? []);
   const vvKeys = vvV.keys.filter((k) => vvM.m.has(vvQEnd(k)) && vvM.m.has(vvQEnd(String(Number(k.slice(0, 4)) - 1) + k.slice(4))) && vvV.m.has(String(Number(k.slice(0, 4)) - 1) + k.slice(4)));
@@ -3351,7 +3566,7 @@ function CNActivationCard() {
       if (a !== undefined && u !== undefined && u !== 0) rows.push(a / u);
     });
     if (!rows.length) return null;
-    return (rows.filter((x) => x <= lnRatio as number).length / rows.length) * 100;
+    return (rows.filter((x) => lnRatio !== null && x <= lnRatio).length / rows.length) * 100;
   })();
   const lnSh12 = lnKeys.length >= 13 ? (lnSh.m.get(lnK as string) as number) / (lnSh.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
   const lnSpx12 = lnKeys.length >= 13 ? (lnSpx.m.get(lnK as string) as number) / (lnSpx.m.get(lnKeys[lnKeys.length - 13]) as number) - 1 : null;
@@ -3370,7 +3585,7 @@ function CNActivationCard() {
   const bfEy = bfQLast(useIndicatorSeries("EARNINGS_YIELD", { limit: 400 }).data?.observations ?? []);
   const bfGs = bfQLast(useIndicatorSeries("GS10", { limit: 120 }).data?.observations ?? []);
   const bfLast = bfBf.vals.length ? bfBf.vals[bfBf.vals.length - 1] : null;
-  const bfPct = bfLast !== null && bfBf.vals.length > 24 ? (bfBf.vals.filter((x) => x <= bfLast as number).length / bfBf.vals.length) * 100 : null;
+  const bfPct = bfLast !== null && bfBf.vals.length > 24 ? (bfBf.vals.filter((x) => bfLast !== null && x <= bfLast).length / bfBf.vals.length) * 100 : null;
   const bfEyLast = bfEy.vals.length ? bfEy.vals[bfEy.vals.length - 1] : null;
   const bfGsLast = bfGs.vals.length ? bfGs.vals[bfGs.vals.length - 1] : null;
   const bfFed = bfEyLast !== null && bfGsLast !== null ? bfEyLast - bfGsLast : null;
@@ -3387,7 +3602,7 @@ function CNActivationCard() {
   const prLabMonths = prComp.keys.filter((k) => prProd.m.has(k));
   const prLabSeries = prLabMonths.map((k) => ((prComp.m.get(k) as number) / (prProd.m.get(k) as number)) * 100);
   const prLabLast = prLabSeries.length ? prLabSeries[prLabSeries.length - 1] : null;
-  const prLabPct = prLabLast !== null && prLabSeries.length > 24 ? (prLabSeries.filter((x) => x <= prLabLast as number).length / prLabSeries.length) * 100 : null;
+  const prLabPct = prLabLast !== null && prLabSeries.length > 24 ? (prLabSeries.filter((x) => prLabLast !== null && x <= prLabLast).length / prLabSeries.length) * 100 : null;
   const prGap = prP4 !== null && prC4 !== null ? prP4 - prC4 : null;
 
   // v94 政策利率族（FEDFUNDS 1954+ 868 月 72 年 × CPIAUCSL × GS10 → 驼峰计；尾部对齐后求实际利率/规则残差/期限溢价）
@@ -3670,7 +3885,7 @@ function CNActivationCard() {
     ["估值棘轮", bfPct !== null && bfPct > 95, "D"],
     ["资本份额极值", pfShare !== null && pfShare > 12.5, "D"],
     ["储蓄透支", psvSav.length > 0 && psvSav[psvSav.length - 1] < 3, "D"],
-    ["曲线倒挂", cvSp !== null && cvSp < 0, "D"],
+    ["曲线倒挂", cvSpLast !== null && cvSpLast < 0, "D"],
     ["对冲失效", sbCur !== null && sbCur > 0.2, "D"],
     ["VIX 恐慌", vixLast !== null && vixLast > 40, "P"],
     ["股深跌", spx12 !== null && spx12 * 100 < -20, "P"],
@@ -3728,1848 +3943,2007 @@ function CNActivationCard() {
       : null;
 
   return (
-    <div>
-      <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">中国货币活化与财富仪表</h3>
-        <span className="text-[11px] text-muted">
-          中国 M1 同比（2008+）· M1−M2 剪刀差 · 中国 CLI · 美国家庭净资产 4 季同比（1987+）· 70 城房价同比（2011+）· M2 水平 · PPI 动量 / 出口 / 央行购金（v28）· 杠杆周期 / 财政脉冲（v29）· 货币乘数 / 央行主动投放（v30）· 中美利差（v31）· 银行间流动性（v33）· 股债性价比（v34）· 已实现波动率（v35）· 季节性时钟（v37）· 铜金比（v38）· 人民币传导（v39）· 实际利率×金价（v40）· 量能体制（v42）· 两融杠杆（v43）· PMI 荣枯线（v44）· 能源成本冲击（v45）· 建筑周期温度计（v46）· 股指期货基差（v47）· 信用利差（v48）· 航运温度计（v49）· 中间价压力（v50）· 沪金溢价（v51）· 金银比（v52）· 猪周期（v53）· PPI−CPI 剪刀差（v54）· 用电量温度计（v55）· 国债期货温度计（v56）· 猪粮比温度计（v57）· 实际利率温度计（v58）· 大小盘轮动钟（v59）· 铜博士温度计（v60）· 沪银温度计（v61）· 盈利分解温度计（v62）· 外汇占款温度计（v63）· 消费温度计（v64）· 增速悖论温度计（v65）· 实体过热温度计（v66）· 货币宽松温度计（v67）· 中盘温度计（v68）· EPU 不确定性温度计（v69）· 产能利用率温度计（v70）· 库存周期温度计（v71）· 中国曲线温度计（v72）· 进口内需温度计（v73）· 信心温度计（v74）· 金融条件温度计（v75）· 工资温度计（v76）· 通胀预期温度计（v77）· 流动性温度计（v78） · 日元温度计（v79） · 劳动市场温度计（v80） · 消费温度计（v81） · 贝弗里奇温度计（v82） · 财政温度计（v83） · 速度温度计（v84） · 曲线温度计（v85） · 住房温度计（v86） · 实体活动温度计（v87） · 信贷温度计（v88） · 核心通胀温度计（v89） · 利润温度计（v90） · 中美联动温度计（v91） · 估值世纪钟（v92） · 生产率温度计（v93） · 政策利率温度计（v94） · 油价毒带计（v95） · 套息风暴计（v96） · 世纪利差计（v97） · 工业收缩计（v98） · 家庭弹药计（v99） · 复合共振计（v100） · 财政世纪计（v101） · 定律出境计（v102） · 外储长波计（v103） · 欧洲世纪计（v104） · 商品世纪计（v105） · 美元周期计（v106） · 超级周期计（v107） · 金三锚计（v108） · 商品波动计（v109） · 对冲健康计（v110） · 总记分卡计（v111）
-        </span>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
-        <GaugeCard
-          title="中国 M1 同比"
-          values={m1}
-          current={m1Last}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            m1Last === null
-              ? { label: "加载中", tone: "warn" }
-              : m1Last < 5
-                ? { label: "失速触发", tone: "danger" }
-                : m1Last < 8
-                  ? { label: "偏弱", tone: "warn" }
-                  : { label: "活化", tone: "ok" }
-          }
-          note="<5% → 此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）；但股市反而偏多：失速后 12 月上证 +5.6% vs +3.9%——失速是增长危险，不是股市危险。"
-          color={m1Last !== null && m1Last < 5 ? "#f87171" : m1Last !== null && m1Last < 8 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="M1−M2 剪刀差"
-          values={scissors}
-          current={scLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
-          status={
-            scLast === null
-              ? { label: "加载中", tone: "warn" }
-              : scLast < -5
-                ? { label: "深冻·反向买点", tone: "ok" }
-                : scLast < -3
-                  ? { label: "贴近深冻", tone: "warn" }
-                  : scLast >= 0
-                    ? { label: "正区·过热", tone: "warn" }
-                    : { label: "负区过渡", tone: "ok" }
-          }
-          note="v22 反向定律：深冻 <−5 → 此后 12 月上证 +12.1% vs 正区 −7.4%（2008+，中位 +7.9%/−5.2%；剔 2014-16 牛市段仍 +8.4%/−9.6%）——资金冻结最深处=政策底（2024-07 深冻 −13.7 后 9·24 转向暴涨）。顺增长：正区 → 6 月 PMI 51.3 vs 50.3、IP 9.6% vs 7.3%。卖点 2016 后失效（中位 +0.5%），买点两期存活。⚠ v26 样本外首败：2025-09 深冻入场 12 月 −1.0%（历史均值 +12.4%），置信度降档。"
-          color={scLast === null ? "#fbbf24" : scLast < -5 ? "#5eead4" : scLast >= 0 ? "#fbbf24" : scLast < -3 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="中国 CLI 领先指数"
-          values={cli}
-          current={cliLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            cliLast === null
-              ? { label: "加载中", tone: "warn" }
-              : cliLast < 100 && cliMom3 !== null && cliMom3 < 0
-                ? { label: "转空减速带", tone: "danger" }
-                : cliLast < 100
-                  ? { label: "低于趋势", tone: "warn" }
-                  : { label: "扩张", tone: "ok" }
-          }
-          note="<100 且 3 个月下行 = 全球需求减速带；四国同空时美国 12 月衰退 66%——中国先转空往往是全球链条的第一块多米诺。"
-          color={cliLast !== null && cliLast < 100 && cliMom3 !== null && cliMom3 < 0 ? "#f87171" : cliLast !== null && cliLast < 100 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="美国家庭净资产 4 季同比"
-          values={nwYoy}
-          current={nwLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            nwLast === null
-              ? { label: "加载中", tone: "warn" }
-              : nwLast < 0
-                ? { label: "缩水冲击", tone: "danger" }
-                : nwLast < 2
-                  ? { label: "失速", tone: "warn" }
-                  : { label: "安全区", tone: "ok" }
-          }
-          note="<0 → 8 季衰退 53% vs 25%、实际消费 +0.4% vs +2.5%（财富侧唯一有效规则）；膨胀/高估值无预测力——弹性 40 年 2.9×，缩水杀伤在放大。"
-          color={nwLast !== null && nwLast < 0 ? "#f87171" : nwLast !== null && nwLast < 2 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="70 城房价同比"
-          values={hp}
-          current={hpLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
-          status={
-            hpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : hpLast < 0
-                ? { label: "房价通缩·股市空头", tone: "danger" }
-                : hpLast < 1
-                  ? { label: "零线边缘", tone: "warn" }
-                  : { label: "正增长", tone: "ok" }
-          }
-          note="v27 本族最强中国信号：房价同比 <0 → 此后 12 月上证中位 −5.2%（均值 −1.9%）vs ≥0 中位 +3.6%（n=31，2011+）——抵押品收缩+财富效应（居民七成财富在房产）。当前贴零线，2025-10 峰 +1.85% 后连续 12 月回落。"
-          color={hpLast !== null && hpLast < 0 ? "#f87171" : hpLast !== null && hpLast < 1 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="中国 M2 同比"
-          values={m2}
-          current={m2Last}
-          fmt={(v) => `${v.toFixed(1)}%`}
-          status={
-            m2Last === null
-              ? { label: "加载中", tone: "warn" }
-              : m2Last < 8
-                ? { label: "历史最低区·实体拖累", tone: "danger" }
-                : m2Last < 10
-                  ? { label: "低位", tone: "warn" }
-                  : { label: "常规区", tone: "ok" }
-          }
-          note={`v27：M2 <8% → 此后 6 月工业增加值 +6.0% vs 其他 +10.3%（实体真拖累 −4.3pp），但股市中位反而 +7.1%（高增 >P80 期中位 −2.4%，均值 +18.6% 全靠 2014-15 牛市）——货币量双通道。当前 ${m2Pct !== null ? m2Pct.toFixed(0) + "% 分位" : ""}（20 年窗口）；超额货币（M2−CPI 高）的载体是房不是股（高超额期房价 +7.8% vs 低 +3.9%）。`}
-          color={m2Last !== null && m2Last < 8 ? "#f87171" : m2Last !== null && m2Last < 10 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="中国 PPI 3 月动量"
-          values={ppi}
-          current={ppiChg3}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
-          status={
-            ppiChg3 === null
-              ? { label: "加载中", tone: "warn" }
-              : ppiChg3 > 1.5
-                ? { label: "成本冲击·上证承压", tone: "danger" }
-                : ppiChg3 < -1.5
-                  ? { label: "回落·宽松受益", tone: "ok" }
-                  : { label: "平稳", tone: "ok" }
-          }
-          note={`v28 反向规则（记分卡第 29 条）：PPI 3 月上行 >1.5pp 后上证 6 月中位 −2.9% vs 下行期 +1.7%（2008+，n=74/79）——成本上行挤压利润并引致紧缩，不是"盈利复苏"买点。当前 PPI ${ppiLast !== null ? ppiLast.toFixed(1) + "%" : ""}，3 月变化 ${ppiChg3 !== null ? ppiChg3.toFixed(1) + "pp" : ""}。`}
-          color={ppiChg3 !== null && ppiChg3 > 1.5 ? "#f87171" : "#5eead4"}
-        />
-        <GaugeCard
-          title="出口同比（美元计）"
-          values={ex}
-          current={exLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            exLast === null
-              ? { label: "加载中", tone: "warn" }
-              : exLast > 20
-                ? { label: "高位热·中性", tone: "warn" }
-                : exLast < 0
-                  ? { label: "收缩区", tone: "warn" }
-                  : { label: "常规区", tone: "ok" }
-          }
-          note={`v28 诚实否定：出口 >20% 月上证 3 月中位 −0.3%，反而 <0 月 +1.4%（n=158/91）——出口热不传导股市（已定价/汇率对冲），冷月份常有政策对冲买点。当前 ${exLast !== null ? exLast.toFixed(1) + "%" : ""}${exPct !== null ? "（" + exPct.toFixed(0) + "% 分位，2008+）" : ""}。`}
-          color={exLast !== null && (exLast > 20 || exLast < 0) ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="央行黄金储备 12 月增量"
-          values={gold}
-          current={gold12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}万盎司`}
-          status={
-            gold12 === null
-              ? { label: "加载中", tone: "warn" }
-              : gold12 > 0
-                ? { label: "增持中·金价确认器", tone: "ok" }
-                : { label: "减持（罕见）", tone: "warn" }
-          }
-          note={`v28 翻案（v26 曾判"央行购金无免费源"）：三大购金潮（2019-05/2023-04/2025-04）后 12 月金价 +33.7% / +16.7% / +46.5%，3/3 命中；买入月中位 +29.2% vs 非买入 +4.7%（2017+，n=40/66）。注意金价同期处 secular bull，动量与购金共线。当前总储备 ${goldLast !== null ? goldLast.toFixed(0) + " 万盎司" : ""}。`}
-          color={gold12 !== null && gold12 > 0 ? "#5eead4" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="居民杠杆 4 季变化"
-          values={hhLev}
-          current={hhChg4}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
-          status={
-            hhChg4 === null
-              ? { label: "加载中", tone: "warn" }
-              : hhChg4 < 0
-                ? { label: "去杠杆·倒逼政策区", tone: "ok" }
-                : hhChg4 > 2
-                  ? { label: "快加杠杆", tone: "warn" }
-                  : { label: "平稳", tone: "ok" }
-          }
-          note={`v29 Mian-Sufi 中国版：快加杠杆（>2pp）期房价当季同比中位 +3.9%（同涨共线）但对此后 4 季房价无领先性（Spearman −0.14）；反直觉的是居民去杠杆（2005+ 仅 4 段：2006/2008/2021/2024）后 12 月上证中位 +16.4% vs 快加杠杆期 +3.2%——去杠杆倒逼政策转向（2008 四万亿、2024-09 一揽子）。n=11 季且前瞻窗重叠，当定性而非定律。数据滞后至 2024-Q4（CNBS）。`}
-          color={hhChg4 !== null && hhChg4 < 0 ? "#5eead4" : hhChg4 !== null && hhChg4 > 2 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="政府杠杆 4 季变化（财政脉冲）"
-          values={govLev}
-          current={govChg4}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
-          status={
-            govChg4 === null
-              ? { label: "加载中", tone: "warn" }
-              : govChg4 > 2
-                ? { label: "强扩张·确认器", tone: "ok" }
-                : { label: "常规力度", tone: "warn" }
-          }
-          note={`v29 财政确认器：政府杠杆 4Q >+2pp 后上证 12 月中位 +8.2% vs 其余 −2.5%（2005+，n=37/39）；2024 全年 +6.1pp 为历史第 91 分位脉冲。配套发现：实体总杠杆 4Q 增幅对 4 季后 GDP 同比 Spearman +0.48（信用脉冲在中国有效）。数据滞后至 2024-Q4，故不设记分卡规则（同 us_ism 新鲜度纪律）。`}
-          color={govChg4 !== null && govChg4 > 2 ? "#5eead4" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="货币乘数（M2/储备货币）"
-          values={multSeries}
-          current={multLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            multLast === null
-              ? { label: "加载中", tone: "warn" }
-              : multLast > 8.5
-                ? { label: "历史极值区·扩表近极限", tone: "danger" }
-                : multLast > 7
-                  ? { label: "偏高", tone: "warn" }
-                  : { label: "常态", tone: "ok" }
-          }
-          note={`v30：乘数 3.82（2008）→ ${multLast !== null ? multLast.toFixed(2) : ""}（98% 分位）——银行体系扩表空间近极限，与 v27「M2 历史最低区」互为表里：央行不扩表则 M2 增长受限。历史对照：乘数 <5 时代 M2 同比中位 15.8% 但上证 12 月 −2.9%；>7 时代上证 +2.6%。`}
-          color={multLast !== null && multLast > 8.5 ? "#f87171" : multLast !== null && multLast > 7 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="央行主动投放 12 月增量"
-          values={odcLv}
-          current={odc12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}万亿`}
-          status={
-            odc12 === null
-              ? { label: "加载中", tone: "warn" }
-              : odc12 > 2
-                ? { label: "强投放·确认器", tone: "ok" }
-                : odc12 < 0.5
-                  ? { label: "投放退潮", tone: "warn" }
-                  : { label: "常规力度", tone: "ok" }
-          }
-          note={`v30：对其他存款性公司债权（MLF/PSL/再贷款）12 月增量 >2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%（2002+，n=36/239）。诚实否定——「央行扩表≠宽松」：总资产同比 >5% 期上证 12 月中位反而 −0.6%（被动外汇流入期常伴紧缩），缩表期 +7.3%（n=21）。投放结构：外汇占款占比 83%（2014 峰）→ 42%，再贷款 6% → 44%，被动→主动体制已完成切换。`}
-          color={odc12 !== null && odc12 > 2 ? "#5eead4" : odc12 !== null && odc12 < 0.5 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="中美 10Y 利差（US−CN）"
-          values={spreadSeries}
-          current={spreadLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
-          status={
-            spreadLast === null
-              ? { label: "加载中", tone: "warn" }
-              : spreadLast > 2
-                ? { label: "极值正利差·人民币承压体制", tone: "warn" }
-                : spreadLast > 0
-                  ? { label: "正利差", tone: "ok" }
-                  : { label: "倒挂（中债高于美债）", tone: "warn" }
-          }
-          note={`v31：当前 ${spreadLast !== null ? spreadLast.toFixed(2) + "pp" : ""} = 2002 年以来 99% 分位极值。诚实否定——利差动量对人民币几乎无传导（3 月变化 vs USDCNY 3 月变化 Spearman 仅 +0.16，利率平价在中国失效：结汇盘/中间价管理主导）。但极值正利差（>2pp）体制本身值得盯：该体制下人民币 12 月中位 −3.2% vs 中间区间 −0.0%（n=24，高度聚集 2024-25 属体制样本非独立观测）；同期上证 +12.4%（宽松伴生牛市）。`}
-          color={spreadLast !== null && spreadLast > 2 ? "#fbbf24" : spreadLast !== null && spreadLast < 0 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="Shibor 3M（银行间流动性）"
-          values={shibor}
-          current={shiborLast}
-          fmt={(v) => `${v.toFixed(2)}%`}
-          status={
-            shiborLast === null
-              ? { label: "加载中", tone: "warn" }
-              : shiborLast > 3
-                ? { label: "偏紧体制·上证逆风", tone: "danger" }
-                : shiborLast <= 2
-                  ? { label: "极松体制·上证顺风", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v33 体制规则（记分卡第 30 条）：Shibor 3M 水平对上证 12 月前瞻呈单调梯度——>4.5% → −5.9%、[3,4.5] → −5.4%、[2,3] → +4.8%、<2% → +7.2%（2006+，n=44/62/79/45）；但 3 月动量 ρ 仅 +0.05 无信号（与 v23 美债利差相反：此处水平有效动量无效）。当前 ${shiborLast !== null ? shiborLast.toFixed(2) + "%" : ""} = 2006 年以来 2% 分位极松（2009/2020/2024-25 政策对冲期同框），与 M1 低位、乘数 98% 分位并读 =「宽货币未传导宽信用」。`}
-          color={shiborLast !== null && shiborLast > 3 ? "#f87171" : shiborLast !== null && shiborLast <= 2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="股债性价比 ERP（E/P−10Y）"
-          values={erpSeries}
-          current={erpLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
-          status={
-            erpPct === null
-              ? { label: "加载中", tone: "warn" }
-              : erpPct < 0.2
-                ? { label: "股贵·上证逆风", tone: "danger" }
-                : erpPct > 0.8
-                  ? { label: "股极便宜·顺风", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v34 格雷厄姆法则中国版（记分卡第 31 条）：ERP=E/P−10Y 滚动 60 月分位 <20% 后上证 12 月中位 −6.6%（n=26）vs >80% 分位 +3.8%、24 月 +17.6%（n=68，ρ=+0.28，2005+ 无前视）。当前 ERP ${erpLast !== null ? erpLast.toFixed(2) + "pp" : ""}、滚动分位 ${erpPct !== null ? Math.round(erpPct * 100) + "%" : ""}——注意低利率时代 ERP 结构性抬高（全样本 75% 分位会高估便宜度，滚动口径才可比）；历史峰值 +8.4pp（2014-05，大牛市前夕）。股债跷跷板无信号（股便宜期 10Y 变化 ≈0bp）。`}
-          color={erpPct !== null && erpPct < 0.2 ? "#f87171" : erpPct !== null && erpPct > 0.8 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="上证已实现波动率 RV20"
-          values={rvArr.slice(-36)}
-          current={rvLast}
-          fmt={(v) => `${v.toFixed(1)}%`}
-          status={
-            rvLast === null
-              ? { label: "加载中", tone: "warn" }
-              : rvPct !== null && rvPct < 0.4 && rvRising
-                ? { label: "低波平静被打破·逆风", tone: "danger" }
-                : rvRising
-                  ? { label: "波动上行·谨慎", tone: "warn" }
-                  : { label: "波动收敛·中性", tone: "ok" }
-          }
-          note={`v35 波动率体制规则（记分卡第 32 条）：波动率水平本身零方向（滚动分位 vs 上证 12 月前瞻 ρ=−0.03），但动量有效——低波区（滚动 60 月分位 <40%）RV 上穿 6 月均线 = 平静被打破，上证 12 月中位 −9.0%（n=28）vs 低波+收敛 +2.1%（阈值 30%/50% 口径 −11.6%/−3.9% 同向稳健，前后半样本 −13.2%/−6.3%；2018-01 事件后 12 月 −25.7%）。高波极值本身非买点（12 月 +0.6%）；但高波×ERP 便宜 12 月 +10.7% vs 高波×股贵 −8.3%——波动率是估值的放大器。当前 RV20 ${rvLast !== null ? rvLast.toFixed(1) + "%" : ""}、滚动分位 ${rvPct !== null ? Math.round(rvPct * 100) + "%" : ""}、${rvRising ? "上行" : "收敛"}（6 月均线 ${rvMa6 !== null ? rvMa6.toFixed(1) + "%" : ""}）。`}
-          color={rvPct !== null && rvPct < 0.4 && rvRising ? "#f87171" : rvRising ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="A 股季节性时钟（月度均值）"
-          values={[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8]}
-          current={[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()]}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%/月`}
-          status={
-            [10, 11, 0, 1, 2, 3].includes(new Date().getMonth())
-              ? { label: `强势段（${new Date().getMonth() + 1} 月）`, tone: "ok" }
-              : { label: `弱势段（${new Date().getMonth() + 1} 月）`, tone: "warn" }
-          }
-          note={`v37 A 股版 Sell in May 稳健成立（1997+）：11-4 月 +1.46%/月（胜率 58%）vs 5-10 月 −0.22%/月（胜率 49%），差 1.68pp/月；前后半子样本同号（+1.90/+1.02 vs −0.32/−0.17），SPX 同口径差仅 0.27pp——A 股结构性现象（年初信贷投放+两会政策预期+分红节奏），美股已被套利掉。春季躁动（2-4 月）衰减中：前半 +3.10%/月 → 后半 +1.00%/月（3 月已翻负），2 月仍是全年最强月（+2.5%、胜率 73%）。可操作性：仅持 11-4 月年化几何 +7.45% vs 全年持有 +4.42%（扣 0.6%/年换手仍显著）。当前 ${new Date().getMonth() + 1} 月历史均值 ${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()] >= 0 ? "+" : ""}${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()].toFixed(1)}%、胜率 ${[52, 73, 53, 57, 50, 53, 47, 50, 47, 47, 60, 52][new Date().getMonth()]}%。`}
-          color={[10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? "#5eead4" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="铜金比（增长/恐慌赛跑）"
-          values={cgSeries.slice(-60)}
-          current={cgLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            cgLast === null
-              ? { label: "加载中", tone: "warn" }
-              : cgPct !== null && cgPct < 0.2
-                ? { label: "恐慌主导区·SPX 反向买点", tone: "ok" }
-                : cgPct !== null && cgPct > 0.8
-                  ? { label: "增长过热区", tone: "warn" }
-                  : { label: "中位区间", tone: "ok" }
-          }
-          note={`v38 铜博士/金恐慌（IMF 全史 1992+）：铜金比滚动 60 月分位 <20%（恐慌压倒增长）→ SPX 12 月中位 +16.1%（n=79）vs >80% +6.4%，ρ=−0.53——两半子样本 +17.0%/+15.5% 稳健、趋势免疫同比口径 ρ=−0.28 仍活，与 v36 VIX 买恐慌互证；诚实否定：对上证不稳定（前半极高桶 +33.4% vs 后半 −10.6% 翻转，不落地）；铜价单独 <20% 分位 → 上证 +8.1%（铜便宜=工业弱=刺激预期）。当前比值 ${cgLast !== null ? cgLast.toFixed(2) : ""}、滚动 ${cgPct !== null ? Math.round(cgPct * 100) + "%" : ""} 分位、12 月 ${cg12 !== null ? (cg12 >= 0 ? "+" : "") + cg12.toFixed(0) + "%" : ""}——2026-03 曾创历史最低 2.58（恐慌极值）后修复。`}
-          color={cgPct !== null && cgPct < 0.2 ? "#5eead4" : cgPct !== null && cgPct > 0.8 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="人民币传导（弱币买点/急升逆风）"
-          values={fxArr.slice(-60)}
-          current={fxLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            fxLast === null
-              ? { label: "加载中", tone: "warn" }
-              : fxPct !== null && fxPct > 0.8
-                ? { label: "极弱分位·弱币买点", tone: "ok" }
-                : (fx12 !== null && fx12 < -2) || (fx3 !== null && fx3 < -2)
-                  ? { label: "急升逆风", tone: "warn" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v39 人民币→A 股传导（1994+）：民间「贬值=坏」不成立——3 月急贬后上证 12 月中位 +3.0%（贬值利好出口+政策松）；反向才是风险：3 月急升 → −3.5%、特有升值（剔除美元解释）<20% 分位 → −5.5%（主动升值=紧缩，两半 −31.5%/−5.4% 同号但 2008 主导前半）；弱币极弱分位（>80%）是买点 +9.6%（n=68，全在 2012+ episode 聚集、体制前无样本）。当前 USDCNY ${fxLast !== null ? fxLast.toFixed(2) : ""}、12 月 ${fx12 !== null ? (fx12 >= 0 ? "+" : "") + fx12.toFixed(1) + "%" : ""}（正=贬值）、3 月 ${fx3 !== null ? (fx3 >= 0 ? "+" : "") + fx3.toFixed(1) + "%" : ""}、水平 ${fxPct !== null ? Math.round(fxPct * 100) + "%" : ""} 分位、特有成分 ${fxIdio !== null ? (fxIdio >= 0 ? "+" : "") + fxIdio.toFixed(1) + "pp" : ""}——正处急升逆风形态（与 v37 强势段/VIX 买恐慌区多空并存）。`}
-          color={fxPct !== null && fxPct > 0.8 ? "#5eead4" : (fx12 !== null && fx12 < -2) || (fx3 !== null && fx3 < -2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="实际利率×金价（压制修复）"
-          values={rrArr.slice(-60)}
-          current={rrLast}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
-          status={
-            rrLast === null
-              ? { label: "加载中", tone: "warn" }
-              : rrPct !== null && rrPct > 0.8
-                ? { label: "利率极高位·金价买点形态", tone: "ok" }
-                : rrPct !== null && rrPct < 0.2
-                  ? { label: "利率极低位·金价已兑现", tone: "warn" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v40 反教科书（2003+）：同期负相关真实且强（ρ=−0.45；2022+ 反而更紧 −0.81 vs −0.52——「实际利率-金价失效」是日线观感、月频 12 月变化口径不成立，只是 beta 从 −0.19 减半至 −0.08，官方买盘垫底，中国储备 2023-24 +14.7%/+13.4%）；但前瞻正号——实际利率 12 月急升后金价 12 月 +12.3%、水平 >80% 分位 → +21.5%（n=54；剔除 2022+ 仍 +14.0%）：金价是「被利率压制的修复」不是「利率的朋友」，利率急降时涨幅已同期兑现（+26.9%）前瞻只剩 +1.6%。当前 10Y 实际利率 ${rrLast !== null ? (rrLast >= 0 ? "+" : "") + rrLast.toFixed(2) + "%" : ""}、12 月 ${rr12 !== null ? (rr12 >= 0 ? "+" : "") + rr12.toFixed(2) + "pp" : ""}、滚动 ${rrPct !== null ? Math.round(rrPct * 100) + "%" : ""} 分位 = 极高位买点形态；金价 12 月 ${au12v !== null ? (au12v >= 0 ? "+" : "") + au12v.toFixed(1) + "%" : ""} 同期被压（与 v38 恐慌期不兑现、v26 购金潮三重印证）。`}
-          color={rrPct !== null && rrPct > 0.8 ? "#5eead4" : rrPct !== null && rrPct < 0.2 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="量能体制（量价四象限）"
-          values={vrArr.slice(-60)}
-          current={vrLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            vrLast === null || prc12 === null
-              ? { label: "加载中", tone: "warn" }
-              : prc12 > 10 && vrLast < 0.9
-                ? { label: "价升量缩背离", tone: "warn" }
-                : prc12 < -10 && vrLast < 0.9
-                  ? { label: "条件地量·卖压衰竭", tone: "ok" }
-                  : prc12 > 10 && vrLast > 1.1
-                    ? { label: "价升量增·健康", tone: "ok" }
-                    : { label: "中性", tone: "ok" }
-          }
-          note={`v42 量能体制（1990-12+）：成交量是确认器不是择时器——「天量见顶/地量见底」单列分位双双被否（天量 >80% 分位后 12 月 +6.7%、地量 <20% −4.8%，ρ=+0.14 动量向；半样本翻转）。成立的是量价四象限：价升量缩（背离）→ 上证 12 月 −4.8%（n=45，胜率 42%）vs 价升量增 +3.8%，半样本 −7.2%/−1.1% 同向 = 记分卡第 33 条（风险侧）；镜像「价跌量缩」= 条件版地量见底 +3.2%（胜率 64%）。当前量比 ${vrLast !== null ? vrLast.toFixed(2) : ""}（滚动 ${vrPct !== null ? Math.round(vrPct * 100) + "%" : ""} 分位）、价 12 月 ${prc12 !== null ? (prc12 >= 0 ? "+" : "") + prc12.toFixed(1) + "%" : ""}——量能地量区、价贴 −10% 跌幅线未入象限（若跌破即进卖压衰竭象限，弱确认与 v36 买恐慌/VIX 93% 分位同向）。`}
-          color={prc12 !== null && prc12 > 10 && vrLast !== null && vrLast < 0.9 ? "#fbbf24" : vrLast !== null && vrLast < 0.9 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="两融杠杆（安逸区/强平疼过）"
-          values={mtArr.slice(-60)}
-          current={mtLast}
-          fmt={(v) => `${v.toFixed(0)}%`}
-          status={
-            mtLast === null
-              ? { label: "加载中", tone: "warn" }
-              : mtPct !== null && mtPct > 0.8
-                ? { label: "杠杆安逸区", tone: "warn" }
-                : mtPct !== null && mtPct < 0.2
-                  ? { label: "强平疼过·反向支撑", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v43 两融杠杆（2012-09+）：融资余额动量零前瞻（12 月变化 vs 随后 12 月 ρ=+0.04、同期追价 +0.74——杠杆只确认不领先，诚实否定）；有效的是维持担保比例反向：>80% 滚动分位（安全垫厚=安逸满仓）→ 上证 12 月 −5.6%（n=22 散布 2017-2025，半样本 −4.8%/−7.4% 同向）= 记分卡第 34 条；镜像 <20% 分位（强平疼过）→ +10.0%（4 个 episode 聚集、2018 后 16/16 期 12 月为正，正向确认器不进记分卡）。当前担保比例 ${mtLast !== null ? mtLast.toFixed(0) + "%" : ""}（滚动 ${mtPct !== null ? Math.round(mtPct * 100) + "%" : ""} 分位 = 疼过区间）；融资余额 ${mgLast !== null ? (mgLast / 10000).toFixed(2) + " 万亿" : ""}、12 月 ${mg12 !== null ? (mg12 >= 0 ? "+" : "") + mg12.toFixed(1) + "%" : ""}（距 2026-06 峰 ${mgPeak !== null && mgLast !== null ? ((mgLast / mgPeak - 1) * 100).toFixed(0) + "%" : ""}）——去杠杆已过半程。`}
-          color={mtPct !== null && mtPct > 0.8 ? "#fbbf24" : mtPct !== null && mtPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="PMI 荣枯线（反向温度计）"
-          values={pmiArr.slice(-60)}
-          current={pmiLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            pmiLast === null
-              ? { label: "加载中", tone: "warn" }
-              : pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)
-                ? { label: "荣枯线过热·政策退坡风险", tone: "warn" }
-                : pmiLast < 49
-                  ? { label: "深收缩·刺激预期区", tone: "ok" }
-                  : { label: "收缩/中性区", tone: "ok" }
-          }
-          note={`v44 中国 PMI（2008+）：荣枯线在 A 股是反向温度计——制造业 ≥51（强扩张=刺激退坡+周期后段）→ 上证 12 月中位 −2.5%（n=82），阈值单调 ≥51.5 → −6.9%、≥52 → −11.2%，半样本 −2.7%/−2.3% 同向 = 记分卡第 35 条；非制造业 ≥55 同构（−6.2%）；水平 ρ=−0.33。诚实否定：PMI 动量零信号（3 月动量 ρ=−0.03，与 v28 PPI 动量相反）；深收缩 <49 → +21.8% 看似买点但半样本翻转（2008-4万亿 +60.5% vs 后半 −3.7%）episode 驱动降格画像；史上 <50 占比 31%——荣枯线以下在中国是常态。当前制造业 ${pmiLast !== null ? pmiLast.toFixed(1) : ""}（3 月动量 ${pmiMom3 !== null ? (pmiMom3 >= 0 ? "+" : "") + pmiMom3.toFixed(1) : ""}）、非制造业 ${npmiLast !== null ? npmiLast.toFixed(1) : ""}——收缩区安静。`}
-          color={pmiLast !== null && (pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)) ? "#fbbf24" : pmiLast !== null && pmiLast < 49 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="能源成本冲击（煤油气综合）"
-          values={enArr.slice(-60)}
-          current={enArr.length ? enArr[enArr.length - 1] : null}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            enChgLast === null
-              ? { label: "加载中", tone: "warn" }
-              : enPct !== null && enPct > 0.8
-                ? { label: "成本冲击区", tone: "warn" }
-                : enPct !== null && enPct < 0.2
-                  ? { label: "能源通缩·宽松预期", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v45 能源成本冲击（生意社煤油气综合 2011-12+）：急涨 >80% 滚动分位 → 上证 12 月中位 −8.0%（n=14，半样本 −2.3%/−7.0% 同向；2021 煤荒 +105% 后 −18.4% 为极值、2022 俄乌唯一正例外）= 记分卡第 36 条；镜像急跌 <20% 分位 → +13.6%（半样本 +12.7%/+8.2%，正向确认器不进记分卡）；机制：能源 12 月变化 vs PPI 同比同期 ρ=+0.89——煤油气是 PPI 上游源头，与 v28 PPI 动量（+2.2pp → 6 月 −2.9%）独立互证。当前指数 ${enArr.length ? enArr[enArr.length - 1].toFixed(0) : ""}、12 月 ${enChgLast !== null ? (enChgLast >= 0 ? "+" : "") + (enChgLast * 100).toFixed(1) + "%" : ""}、滚动 ${enPct !== null ? Math.round(enPct * 100) + "%" : ""} 分位——正处成本冲击区（距 2021 煤荒峰 −17%）。`}
-          color={enPct !== null && enPct > 0.8 ? "#fbbf24" : enPct !== null && enPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="建筑周期温度计（螺纹钢主连）"
-          values={rbArr.slice(-60)}
-          current={rbArr.length ? rbArr[rbArr.length - 1] : null}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            rbChgLast === null
-              ? { label: "加载中", tone: "warn" }
-              : spPct !== null && spPct < 0.2
-                ? { label: "成本挤压·需求缺席", tone: "warn" }
-                : rbPct !== null && rbPct > 0.8
-                  ? { label: "建筑过热区", tone: "warn" }
-                  : { label: "中带·寒暑正常", tone: "ok" }
-          }
-          note={`v46 螺纹钢主连（2010+，元/吨）：地产/基建需求的商品寒暑表——与国房景气 12 月变化同期 ρ=+0.47、与上证同期仅 +0.09（罕见不跟股市走的实体温度计）。诚实否定：急涨 >80% 分位前瞻 6 月 +3.6% → 12 月 −1.3% 衰减、急跌 <20% → +1.2%（跌不动=已定价），均不够记分卡；但「螺纹跑输能源」spread <20% 分位 → 上证 12 月 −2.9%（半样本 −1.7%/−2.9% 同向，n=20）= 成本挤压无需求共振。当前 ${rbArr.length ? rbArr[rbArr.length - 1].toFixed(0) : ""} 元/吨、12 月 ${rbChgLast !== null ? (rbChgLast >= 0 ? "+" : "") + (rbChgLast * 100).toFixed(1) + "%" : ""}、${rbPct !== null ? Math.round(rbPct * 100) + "%" : ""} 分位中带；距 2021 顶 ${rbPeak !== null ? rbPeak.toFixed(0) : ""} 为 ${rbPeak && rbArr.length ? ((rbArr[rbArr.length - 1] / rbPeak - 1) * 100).toFixed(1) + "%" : ""}；spread vs 能源 ${spLast !== null ? (spLast >= 0 ? "+" : "") + (spLast * 100).toFixed(0) + "pp" : ""} = ${spPct !== null ? Math.round(spPct * 100) + "%" : ""} 分位——纯成本冲击无需求共振，与 v45 互证。`}
-          color={spPct !== null && spPct < 0.2 ? "#fbbf24" : rbPct !== null && rbPct > 0.8 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="股指期货基差（IF vs 沪深300）"
-          values={bMonthMeans.slice(-60)}
-          current={bLast}
-          fmt={(v) => (v * 100).toFixed(2) + "%"}
-          status={
-            bLast === null
-              ? { label: "加载中", tone: "warn" }
-              : bPct !== null && bPct > 0.8
-                ? { label: "升水·多头拥挤", tone: "warn" }
-                : bPct !== null && bPct < 0.2
-                  ? { label: "深贴水·对冲拥挤", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v47 股指期货基差（IF 主连 vs 沪深300，2017-01+）：机构端情绪温度计（与 v42 量能/v43 两融的散户端互补）——升水 >80% 滚动分位 = 多头拥挤 → 沪深300 12 月 −5.0%（n=26，半样本 −3.7%/−8.5% 同向；2018-01 −25.1%、2021-12 −21.6% 极值，2024-09 政策脉冲 +15.5% 唯一大例外）= 记分卡第 37 条；镜像深贴水 <20% = 对冲拥挤/恐慌 → +14.1%（半样本 +7.7%/+16.1%，2025-04 谷 4% 分位后 +27.5%，正向确认器不进记分卡）。分红 5-7 月结构贴水与主连换月跳价（月均基差抹平）已由滚动分位消化。当前基差 ${bLast !== null ? (bLast * 100).toFixed(2) + "%" : ""}、250 日 ${bPct !== null ? Math.round(bPct * 100) + "%" : ""} 分位、当月日均基差 ${bMonthMeans.length ? (bMonthMeans[bMonthMeans.length - 1] * 100).toFixed(2) + "%" : ""}（2025-26 中性策略套保让贴水中枢系统性加深）——深贴水区，反向买点形态。`}
-          color={bPct !== null && bPct > 0.8 ? "#fbbf24" : bPct !== null && bPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="信用利差（AAA 中票 3Y−国债 3Y）"
-          values={csrArr.slice(-60)}
-          current={csrLast}
-          fmt={(v) => v.toFixed(2) + "pp"}
-          status={
-            csrLast === null
-              ? { label: "加载中", tone: "warn" }
-              : csrPct !== null && csrPct < 0.2
-                ? { label: "极窄·资产荒", tone: "ok" }
-                : csrPct !== null && csrPct > 0.8
-                  ? { label: "急扩·信用恐慌", tone: "warn" }
-                  : { label: "中带偏窄", tone: "ok" }
-          }
-          note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 <20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 >80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csrLast !== null ? csrLast.toFixed(2) + "pp" : ""}、60 月 ${csrPct !== null ? Math.round(csrPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
-          color={csrPct !== null && csrPct > 0.8 ? "#fbbf24" : csrPct !== null && csrPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="全球航运温度计（BDI）"
-          values={bdiArr.slice(-60)}
-          current={bdiArr.length ? bdiArr[bdiArr.length - 1] : null}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            bdiChgLast === null
-              ? { label: "加载中", tone: "warn" }
-              : bdiPct !== null && bdiPct > 0.8
-                ? { label: "运价急涨·贸易过热", tone: "warn" }
-                : bdiPct !== null && bdiPct < 0.2
-                  ? { label: "航运崩塌·贸易收缩", tone: "warn" }
-                  : { label: "中带·贸易正常", tone: "ok" }
-          }
-          note={`v49 全球航运（BDI 2006-10+，金十）：实体贸易温度计——BDI 水平 vs 出口同比同期 ρ=+0.49、BCI vs 螺纹 ρ=+0.44（铁矿海运=建筑倒影）、BDI vs 能源 ρ=+0.58（煤海运）。诚实否定：分位对上证前瞻全谱平坦（崩塌 +1.2%/中间 +5.1%/急涨 +2.1%，ρ=−0.07，半样本翻转），对标普更是全桶 ~+14% 无信息——航运动量不是股市信号，是实体确认器。体制：2008 峰 11440 → 2016 谷 317（36 倍区间）；当前 BDI ${bdiArr.length ? bdiArr[bdiArr.length - 1].toFixed(0) : ""}、12 月 ${bdiChgLast !== null ? (bdiChgLast >= 0 ? "+" : "") + (bdiChgLast * 100).toFixed(1) + "%" : ""}、${bdiPct !== null ? Math.round(bdiPct * 100) + "%" : ""} 分位中带；2026 均值 2667 为 2021 后最高年；BCI/BDI ${bdiRatio !== null ? bdiRatio.toFixed(2) : ""}（>1.5 = 铁矿/煤主导的 Capesize 强势——运力供给偏紧而非需求过热的信号）。`}
-          color={bdiPct !== null && (bdiPct > 0.8 || bdiPct < 0.2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="人民币中间价压力（市场价−中间价）"
-          values={fxpArr.slice(-60)}
-          current={fxpLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
-          status={
-            fxpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : fxpPct !== null && fxpPct > 0.8
-                ? { label: "裂口极宽·贬值压力", tone: "warn" }
-                : fxpPct !== null && fxpPct < 0.2
-                  ? { label: "倒挂·升值压力", tone: "ok" }
-                  : { label: "中性", tone: "ok" }
-          }
-          note={`v50 中间价压力（市场价=中行牌价买卖中间，2010+）：正裂口=市场弱于中间价（贬值压力、逆周期因子托着）；倒挂=市场强于中间价（升值压力、央行压中间价护出口）。体制：2013 深倒挂 −0.78（升值压力时代）→ 2015 汇改 +0.95 → 2023-24 最宽 +1.15（逆周期因子强托）→ 2026 深倒挂。诚实否定：前瞻信号时代翻转——宽裂口 2015-01/02 后 12 月 −14.7%/−18.8%（资本外流螺旋）vs 2023-24 最宽裂口后 +8.6%~+21.6%（政策底反转），半样本前半 −14.7%/后半 +9.7% 翻转，不进记分卡。机制：裂口 vs USDCNY 12 月变化 ρ=+0.44（贬得越快托得越紧）。当前月均 ${fxpLast !== null ? (fxpLast >= 0 ? "+" : "") + fxpLast.toFixed(2) + "pp" : ""} = ${fxpPct !== null ? Math.round(fxpPct * 100) + "%" : ""} 分位——深倒挂，2013 以来最强升值压力：市场推着人民币走强而央行压着中间价，与 v47 IF 深贴水（内资对冲悲观）形成内外分歧画像。`}
-          color={fxpPct !== null && fxpPct > 0.8 ? "#fbbf24" : fxpPct !== null && fxpPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="沪金溢价（沪金−COMEX×汇率折算）"
-          values={gpArr.slice(-60)}
-          current={gpLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
-          status={
-            gpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : gpPct !== null && gpPct > 0.8
-                ? { label: "高溢价·抢金焦虑", tone: "warn" }
-                : gpPct !== null && gpPct < 0.2
-                  ? { label: "深折价·国内需求弱", tone: "ok" }
-                  : { label: "中带", tone: "ok" }
-          }
-          note={`v51 沪金溢价（AU0 主连 vs COMEX GC 主连×USDCNY/31.1035，2016-11+）：上海金贵过折算价 = 进口配额/资本管制的影子价格——贬值焦虑、避险抢购、资产荒都会推高它。体制：2017-19 管制时代 +1.2~+1.6pp → 2020 疫后折价 −1.2（COMEX 暴涨国内平静）→ 2023-09 记录级 +4.4pp（购房需求崩塌+央行购金+资产荒）→ 2026 折价年 −0.4。机制：溢价 vs 中间价裂口（v50）ρ=+0.54 双影子互证；vs 金价同期涨幅 ρ=−0.35——是逆势抢金而非追涨动量。前瞻：高溢价 >80% 分位后 COMEX 金 12 月 +37.9%（半样本 +28.9%/+39.7% 一致）、沪金 +33.6%、上证 +9.2%；但可评窗口 2021-10 起全落在金牛市内，n=14 集中 2023-24，无法与「金一直涨」干净分离——按纪律降格画像不进记分卡；2026 折价年与本周金价 −9% 互为反向印证。当前月均 ${gpLast !== null ? (gpLast >= 0 ? "+" : "") + gpLast.toFixed(2) + "pp" : ""} = ${gpPct !== null ? Math.round(gpPct * 100) + "%" : ""} 分位。`}
-          color={gpPct !== null && gpPct > 0.8 ? "#fbbf24" : gpPct !== null && gpPct < 0.2 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="金银比（避险 vs 工业相对定价）"
-          values={gsrArr.slice(-60)}
-          current={gsrLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            gsrLast === null
-              ? { label: "加载中", tone: "warn" }
-              : gsrPct !== null && gsrPct > 0.8
-                ? { label: "高分位·避险主导", tone: "warn" }
-                : gsrPct !== null && gsrPct < 0.2
-                  ? { label: "低分位·银强（工业/投机热）", tone: "warn" }
-                  : { label: "中带", tone: "ok" }
-          }
-          note={`v52 金银比（COMEX 金/银，2016-11+）：金=纯避险+货币，银=半避险半工业——比值走阔=避险主导、工业弱；收窄=工业过热或投机逼仓。机制（最强工业反向同步器）：GSR 12 月变化 vs 铜 ρ=−0.66、vs 标普 −0.51、vs BDI −0.44（工业熄火时金相对银跑赢）。诚实否定：高分位后银 12 月 +62.5% 看似强劲，但 n=13 集中 2025-04/05 单一事件（GSR 100 峰=银逼空前夜），可评窗口全在贵金属牛内——降格画像不进记分卡。体制：2017 低 74 → 2020-04 COVID 峰 112 → 2021 重开 72 → 2026-01 银逼空 GSR 崩至 52.5（银 116.55）→ 银崩 −64% 至 41.6、金距峰 5446 也 −35%，GSR 重新走阔至 ${gsrLast !== null ? gsrLast.toFixed(1) : ""}（${gsrPct !== null ? Math.round(gsrPct * 100) + "%" : ""} 分位、近 3 月 +17.5% 急走阔）——投机泡沫通缩 + 工业读数走弱的合成信号，与铜金比（v38）互证。`}
-          color={gsrPct !== null && (gsrPct > 0.8 || gsrPct < 0.2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="猪周期温度计（生猪现货均价）"
-          values={hogArr.slice(-60)}
-          current={hogLast}
-          fmt={(v) => v.toFixed(1) + " 元/kg"}
-          status={
-            hogLast === null
-              ? { label: "加载中", tone: "warn" }
-              : hogLast < 13
-                ? { label: "深亏磨底·周期燃料", tone: "ok" }
-                : hogPct !== null && hogPct > 0.8
-                  ? { label: "高价·CPI 冲击", tone: "warn" }
-                  : { label: "中带", tone: "ok" }
-          }
-          note={`v53 猪周期（现货成交均价 2015+ 周频月均）：猪价=CPI 食品之王（vs CPI 同期 ρ=+0.51），能繁母猪 10 个月生物学时滞自成周期。四轮峰逐级降低：2016-05 20.8 → 2020-02 38.7（非瘟超级周期）→ 2022-10 26.6 → 2024-08 20.5（规模场化+产能韧性）。诚实否定：猪价急涨桶上证 12 月 +10.4%/深跌桶 −4.8%（ρ=+0.51）看似信号，但 2025-26 现场反例——猪价深跌至今而上证 12 月 +26.7%，且后半样本猪价→CPI 传导减弱（急涨桶 CPI 前半 +2.7% → 后半 +0.5%，权重调整+核心通胀弱化）——降格画像不进记分卡。机制：猪急涨+PPI 负的结构性两难月（n=21）CPI +2.5% 而上证 12 月后 +12.9%（宽松对冲压过通胀约束）。当前 ${hogLast !== null ? hogLast.toFixed(1) : ""} 元/公斤 = ${hogPct !== null ? Math.round(hogPct * 100) + "%" : "全史"} 分位${hogMin !== null && hogLast !== null && hogLast <= hogMin + 0.05 ? "、全史最低" : ""}——距成本线 13 约 −31%，2024 以来 40% 月份深亏 = 能繁去化燃料（10 个月时滞的 2027 反转与 CPI 上行期权）；与 PPI ${ppiLast !== null ? ppiLast.toFixed(1) : ""}%（v45 能源 92% 分位）构成「工业通胀+食品通缩」的 CPI 结构分裂：政策空间被 PPI 约束而 CPI 无虞。`}
-          color={hogLast !== null && hogLast < 13 ? "#5eead4" : hogPct !== null && hogPct > 0.8 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="PPI−CPI 剪刀差（上下游利润分配）"
-          values={pscArr.slice(-60)}
-          current={pscLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "pp"}
-          status={
-            pscLast === null
-              ? { label: "加载中", tone: "warn" }
-              : pscLast > 4
-                ? { label: "上游挤压·涨价停在中间", tone: "warn" }
-                : pscLast < -2
-                  ? { label: "需求通缩·两端皆弱", tone: "warn" }
-                  : { label: "中带", tone: "ok" }
-          }
-          note={`v54 PPI−CPI 剪刀差（1995+ 月度，零新数据）：涨价是否传导到终端 = 上下游利润再分配。体制：中位 −1.6pp（CPI 常年略高），极值 2015-08 通缩底 −7.9 vs 2021-10 煤电危机 +12.0；年代剧变 2012-15 产能过剩 −4~−6.7 → 2017 供改 +4.8 → 2021 +7.2 → 2023-25 需求弱负区 → 2026 急转正。机制（v45/v46/v53 汇合点）：vs 能源 ρ=+0.86、vs 螺纹 +0.68、vs 猪价 −0.68（猪涨压 CPI 缩剪刀差——猪是剪刀差的对手盘）、vs PPI +0.81 而 vs CPI 仅 −0.01 = 剪刀差几乎完全由 PPI 驱动。前瞻（诚实否定）：分位两端皆弱（>80% −2.7% / <20% −3.8% / 中间 +2.7%，ρ=+0.01 无单调），水平 >+4pp 后上证 12 月 −5.3%（n=30）但半样本前半 +1.4%/后半 −5.3% 翻转、事件结局混杂（2005-06 +54.7% vs 2021-04 −11.6%）——降格画像不进记分卡。当前 PPI ${ppiL !== null ? (ppiL >= 0 ? "+" : "") + ppiL.toFixed(1) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""} = ${pscLast !== null ? (pscLast >= 0 ? "+" : "") + pscLast.toFixed(1) + "pp" : ""}（${pscPct !== null ? Math.round(pscPct * 100) + "%" : ""} 分位）——90% 分位上游挤压：涨价停在中间环节，下游利润率承压，与能源 92% 分位（v45）、猪 0% 分位（v53）构成完整的「成本推进型非均衡通胀」画像。`}
-          color={pscLast !== null && (pscLast > 4 || pscLast < -2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="用电量温度计（克强指数成分）"
-          values={eleArr.slice(-60)}
-          current={eleLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            eleLast === null
-              ? { label: "加载中", tone: "warn" }
-              : elePct !== null && elePct > 0.8
-                ? { label: "过热·实体逆风", tone: "warn" }
-                : elePct !== null && elePct < 0.2
-                  ? { label: "失速·政策倒计时", tone: "warn" }
-                  : { label: "温和区", tone: "ok" }
-          }
-          note={`v55 全社会用电量同比（2003+ 月度）：克强指数三要素之首——用电不说谎：无库存、无价格、无调查偏差。硬数据互证：vs 工业增加值 ρ=+0.56、二产用电 vs 螺纹 12 月涨幅 ρ=+0.48、vs 能源涨幅 ρ=+0.65（v45/v46 同源）。体制三级台阶：2004-14 中枢 10.3% → 2015-19 5.1% → 2022-26 3.8~8.3%，2015 断崖与疫情 V 型（2020-02 −7.8% → 2021 均值 +15.7%）皆为外生冲击。前瞻（诚实降格）：过热 >80% 分位后上证 12 月 −6.9%（n=42，半样本 −10.0%/−5.9% 似稳健），但段级解剖 5 段中 2018 段 7/11 月为正（+3.0%）、2024-02 反例 +10.6%——两段反例挡在规则门外，降格画像。当前 ${eleLast !== null ? (eleLast >= 0 ? "+" : "") + eleLast.toFixed(1) + "%" : ""}（${elePct !== null ? Math.round(elePct * 100) + "%" : ""} 分位，二产 ${ele2Last !== null ? (ele2Last >= 0 ? "+" : "") + ele2Last.toFixed(1) + "%" : ""}）= 2026 均值 5.1% 精确回到 2015-19 中枢，较 2004-14 腰斩——实体「新常态」而非失速；数据滞后约 2.5 个月（最新 2026-09）。`}
-          color={elePct !== null && (elePct > 0.8 || elePct < 0.2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="国债期货温度计（债市微观结构）"
-          values={tfArr.slice(-60)}
-          current={tfLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            tfLast === null || tf12 === null
-              ? { label: "加载中", tone: "warn" }
-              : tf12 < -0.02
-                ? { label: "债熊·流动性逆风", tone: "warn" }
-                : tf12 > 0.02 && oi12 !== null && oi12 < 0
-                  ? { label: "减仓逼空·宽松先行", tone: "ok" }
-                  : tf12 > 0.02
-                    ? { label: "增仓债牛·资产荒", tone: "warn" }
-                    : { label: "中带", tone: "ok" }
-          }
-          note={`v56 国债期货 T0（2017-01 起日频，新浪主连）：55 族债市维度只有现券收益率，期货补上价格动量（久期需求）× 持仓量（配置盘仓位）的微观结构。镜像验证：T 月涨幅 vs 10Y 月变化 ρ=−0.88。前瞻（诚实降格）：债牛（12 月 >+2%）后上证 12 月 +12.6%（n=48，半样本 +12.7%/+11.4% 一致）、债熊 −9.8%（n=7 太薄）——同期跷跷板 ρ=−0.34 而前瞻正号 = 债先涨的宽松 6-12 个月后才传导到股；但 2025-09/10 新鲜反例（债牛而上证 12 月 −5.0%）且可评窗口 2018+ 全在结构性债牛内，降格画像不进记分卡。持仓四象限才是真信号：减仓上行（逼空式新高）n=20 上证 12 月 +17.5% 且 20/20 月全正（但 19/20 集中在 2023-11→2025-07 同一宽松段）vs 增仓上行（资产荒配置盘追债）仅 +0.6%——债券涨的原因比涨本身重要。当前 T ${tfLast !== null ? tfLast.toFixed(2) : ""}（${tfPct !== null ? Math.round(tfPct * 100) + "%" : ""} 分位，全史新高）× 12 月 ${tf12 !== null ? (tf12 >= 0 ? "+" : "") + (tf12 * 100).toFixed(1) + "%" : ""} × 持仓 12 月 ${oi12 !== null ? (oi12 >= 0 ? "+" : "") + (oi12 * 100).toFixed(1) + "%" : ""}（0% 分位大撤离）= 贴着减仓逼空边界（12 月动量恰在 +2% 门槛上，未满门槛故状态判中带）：空头回补驱动的新高而非新增配置，历史上该象限上证 12 月 +17.5%；现券 10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""}，与 v31 中美利差、v33 银行间流动性、v41 股债相关同源互证。`}
-          color={tf12 !== null && (tf12 < -0.02 || (tf12 > 0.02 && oi12 !== null && oi12 >= 0)) ? "#fbbf24" : tf12 !== null && tf12 > 0.02 ? "#5eead4" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="猪粮比温度计（养殖利润）"
-          values={pgArr.slice(-60)}
-          current={pgLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            pgLast === null
-              ? { label: "加载中", tone: "warn" }
-              : pgLast < 5
-                ? { label: "红色亏损·去化时钟上弦", tone: "ok" }
-                : pgLast < 6
-                  ? { label: "黄色预警", tone: "warn" }
-                  : pgLast > 8
-                    ? { label: "盈利丰厚·均值回归引力", tone: "warn" }
-                    : { label: "正常带", tone: "ok" }
-          }
-          note={`v57 猪粮比（猪价 ÷ 玉米价，发改委官方口径，2015+ 143 月）：v53 立了猪周期但缺成本分母——亏损深度才决定能繁去化速度。体制：中位 7.20，年代逐级下移 2016:12.1 → 2020:15.4（非瘟超级利润）→ 2023:5.7 → 2026:4.5（史上最差年）；分布红色 <5 占 10%、丰厚 >8 占 44%（利润市是常态、亏损是脉冲）。去化兑现时钟（单调梯度）：红色 <5 → 猪价 12 月后 +34.2%（5/6，半样本 +53.0%/+24.8%）、黄色 5-6 +11.6%（16/24）、正常 6-8 +0.4%、丰厚 >8 → −20.8%（n=63 亏损大头）——每轮深亏（2015/2021/2022/2023 四段）之后都兑现大反弹，生物学时滞约 10-12 月。但 CPI 传导为零（红色段 12 月后 CPI +1.6% vs 其余 +1.5%）——与 v53 后半传导减弱互证，降格画像不进记分卡。机制：猪粮比 vs 猪价 ρ=+0.83（分子主导）vs 玉米 −0.50（分母次之）；豆粕 vs 猪价 ρ=−0.18（供给推远强于成本推）。当前 ${pgLast !== null ? pgLast.toFixed(2) : ""}${pgMin !== null && pgLast !== null && pgLast <= pgMin + 0.05 ? "（全史最低）" : ""}（60 月 ${pgPct !== null ? Math.round(pgPct * 100) + "%" : ""} 分位）——2025-10 起连续 13 月深亏 = 2015+ 史上最长最深亏损段（均值 4.62 vs 前四段 4.8~5.3），= v53 能繁去化燃料判断的利润端定量确认：2027 反转期权的上弦状态；豆粕/玉米 ${mcrLast !== null ? mcrLast.toFixed(2) : ""}（${mcrPct !== null ? Math.round(mcrPct * 100) + "%" : ""} 分位）蛋白偏贵进一步压利润。`}
-          color={pgLast !== null && (pgLast < 6 || pgLast > 8) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="实际利率温度计（现金真实回报）"
-          values={crrArr.slice(-60)}
-          current={crrLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
-          status={
-            crrLast === null
-              ? { label: "加载中", tone: "warn" }
-              : crrLast < -1
-                ? { label: "通胀税·紧缩前夜", tone: "warn" }
-                : crrLast < 0
-                  ? { label: "负利率带", tone: "warn" }
-                  : crrLast < 1
-                    ? { label: "现金回报温和", tone: "ok" }
-                    : { label: "现金为王·正利率常态", tone: "ok" }
-          }
-          note={`v58 中国实际利率（10Y 名义 − CPI 同比，2002+ 298 月，零新数据）：体制是中国故事——中位 +1.48、70% 月份为正（高正 >1 占 63%）= 结构性正利率国（储蓄国 + 管制存款利率 + CPI 长期温和），与美国叙事相反。极端段：2008-02 −4.6（CPI 8.7% 通胀税顶）vs 2009-07 +5.3（危机通缩）。前瞻（诚实否定）：深负 <−1 → 上证 12 月 −14.9%（n=16，2007-08/2011 聚集——CPI 过热=紧缩前夜，与 v44 PMI 反向、v54 成本冲击同逻辑）；分位两端半样本完全翻转（前半 <20% −22.4%/后半 +9.4%）不进记分卡。机制（美国教科书在中国的诚实否定）：vs 沪金 12 月 ρ=−0.27（美国版 2022+ 为 −0.81——沪金由汇率与 v51 溢价驱动，与实际利率半断开）、vs M1 −0.12（存款搬家对实际利率弹性低）、vs 70 城房价 −0.09、vs 上证 +0.03。当前 ${crrLast !== null ? (crrLast >= 0 ? "+" : "") + crrLast.toFixed(2) + "pp" : ""}（60 月 ${crrPct !== null ? Math.round(crrPct * 100) + "%" : ""} 分位，12 月 ${crr12 !== null ? (crr12 >= 0 ? "+" : "") + crr12.toFixed(2) + "pp" : ""}）——10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""}：2023 年曾达 +2.5（类通缩现金为王），2026 收敛至 +0.9 = 再通胀正在稀释现金回报（与 v54 剪刀差 +5.0pp 同源的再通胀画像），但尚未进入通胀税区。`}
-          color={crrLast !== null && crrLast < 0 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="大小盘轮动钟（风格切换）"
-          values={mxrArr.slice(-60)}
-          current={mxrLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            mxrPct === null
-              ? { label: "加载中", tone: "warn" }
-              : mxrPct < 0.2
-                ? { label: "小盘极致·风格反转预警", tone: "warn" }
-                : mxrPct < 0.5
-                  ? { label: "小盘/成长占优", tone: "ok" }
-                  : mxrPct < 0.8
-                    ? { label: "大盘/价值占优", tone: "ok" }
-                    : { label: "大盘极致·成长修复预警", tone: "warn" }
-          }
-          note={`v59 大小盘轮动（沪深300 ÷ 创业板指，2010-06+ 198 月）：A股风格钟——比值↑=大盘/价值占优。体制四段完整叙事：2012 峰 3.50 → 2013-15 小盘疯牛 −51%（并购潮+杠杆牛）→ 2016-17 价值回归 +61%（供改+外资）→ 2019-21 核心资产 −30% → 2023-24 +28%（微盘量化）→ 2026 均值 1.40 = 全史最低年度、2026-06 触全史低 1.15。前瞻（相对有效、绝对降格）：极端区相对差单调回归——小盘极致 <20% 分位时未来 12 月大盘跑赢中位 +5.4pp、76% 月份跑赢（半样本 +22.7/+6.9 同向）；大盘极致 >80% 时创业板跑赢 −7.7pp（后半仅 n=6 脆弱）；但绝对收益端半样本翻转（前半 +9.6%/后半 −13.7%）= 极端后是普跌中大盘跌得少、非方向信号，不进记分卡。机制：Δ比值 vs 两融 12 月增速 ρ=−0.56（杠杆追小弹性——风格由保证金杠杆驱动）；vs M1 −0.09 / 量能 −0.12 / 信用利差 +0.15 皆弱（货币量不选边）。当前 ${mxrLast !== null ? mxrLast.toFixed(2) : ""}（60 月 ${mxrPct !== null ? Math.round(mxrPct * 100) + "%" : ""} 分位，12 月 ${mxr12 !== null ? (mxr12 >= 0 ? "+" : "") + mxr12.toFixed(2) : ""}）——近 12 月 CSI300 −12.6% vs 创业板 −27.5%（相对 +14.9pp）= 2026-06 全史低 1.15 后的暴力价值修复段，风格钟从成长极致摆回中上带。`}
-          color={mxrPct !== null && (mxrPct < 0.2 || mxrPct >= 0.8) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="铜博士温度计（需求+金融风向标）"
-          values={cdtArr.slice(-60)}
-          current={cdtLast}
-          fmt={(v) => Math.round(v).toLocaleString()}
-          status={
-            cdt12 === null
-              ? { label: "加载中", tone: "warn" }
-              : cdt12 > 0.2
-                ? { label: "过热·反向预警", tone: "warn" }
-                : cdt12 > 0
-                  ? { label: "偏热带", tone: "ok" }
-                  : cdt12 > -0.2
-                    ? { label: "降温带", tone: "ok" }
-                    : { label: "需求崩·宽松预期", tone: "warn" }
-          }
-          note={`v60 铜博士双圈（沪铜主连 CU0 收盘+持仓，2010-01+ 203 月）：铜 = 全球需求 + 中国信贷 + 金融属性三合一风向标。体制：中位 55580 元/吨，年代台阶清晰 2011:65872 → 2015-16 熊底 38400 → 2021:68798 → 2026:103359 史上最高年（2026-09 峰 109680），当前 92400 = 全史 94% 分位。前瞻（铜博士在中国是反向指标）：强动量 >+20% 后上证 12 月 −10.8%（n=33，正比例仅 21%、PPI 下行 85% 概率 −3.3pp），半样本一致（前半 −12.8%/后半 −5.5%）；episode 4/7 段负但 2020-11、2024-04 两个新鲜正反例——与 v56 同款瑕疵降格画像不进记分卡；分位口径翻转（前半 >80% −20.4%/后半 +3.8%）再次验证 v23 定律：动量有效水平无效。持仓四象限移植失败（诚实否定）：前半全负/后半全正——铜的绝对收益被 2011-17 熊市 vs 2018+ 牛市时代 beta 淹没，与 v56 债券 20/20 全正的微观结构不可比。机制：vs LME ρ=+0.94（内外盘定价一体，沪铜无独立信息）、vs 能源 +0.63、vs 螺纹 +0.70 = 商品 beta 的表达器。当前 12 月动量 +5.7% 未过热（2026-09 峰后已回落 −16%），60 月 81% 分位偏热；持仓 12 月 ${cdtOi12 !== null ? (cdtOi12 >= 0 ? "+" : "") + (cdtOi12 * 100).toFixed(1) + "%" : ""}，象限 ${(cdt12 !== null && cdtOi12 !== null) ? (cdt12 > -0.017 ? (cdtOi12 > 0.036 ? "增仓牛市" : "减仓逼空") : cdtOi12 > 0.036 ? "增仓投机" : "减仓出清") : ""}（四象限仅画像）。`}
-          color={cdt12 !== null && (cdt12 > 0.2 || cdt12 <= -0.2) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="沪银温度计（贵金属高 beta 腿）"
-          values={agtArr.slice(-60)}
-          current={agtLast}
-          fmt={(v) => Math.round(v).toLocaleString()}
-          status={
-            agt12 === null
-              ? { label: "加载中", tone: "warn" }
-              : agt12 > 0.3
-                ? { label: "暴涨·投机顶预警", tone: "warn" }
-                : agt12 > 0.1
-                  ? { label: "温和上行·risk-on", tone: "ok" }
-                  : agt12 > -0.3
-                    ? { label: "回落带", tone: "ok" }
-                    : { label: "崩塌·出清", tone: "warn" }
-          }
-          note={`v61 沪银双圈（AG0 收盘+持仓，2012-05+ 175 月）：贵金属高 beta 腿 + 逼空崩塌现场显微镜。体制：中位 4527 元/千克，2015-11 熊底 3202 → 2026-01 泡沫峰 27941（史上最高年 2026 均值 17060）→ 当前 10038（−64%）。当前微观：价 12 月动量 −21%、持仓 12 月动量 −36% = 减仓出清象限（多头认赔离场中）。四象限第三代移植失败（诚实否定）：铜败于时代 beta、银败于 episode 碎片化（减仓出清段 15 段 12 个单月，正负混杂）——v56 的 20/20 全正是国债特有（存量博弈市）。正向确认器（画像）：银温和涨带 +10~30% → 上证 12 月 +10.0%（n=46，半样本 +8.9/+10.5 同向）= risk-on 的贵金属表达；暴涨 >+30% 反而仅 +2.6%（过热衰减）。金银比预警（单一 era 活体复检）：沪版金银比 <60（银贵）后沪金 12 月 −20.5%（15/16 月全负）——但样本全在 2012-13 后泡沫 era；2025-12 起第二次进入 <60 区，正在活体复检中。机制：vs 沪金 ρ=+0.81（货币属性主导）、vs 铜 +0.58（半工业）。当前 ${agtLast !== null ? Math.round(agtLast).toLocaleString() : ""} 元/千克（60 月 ${agtPct !== null ? Math.round(agtPct * 100) + "%" : ""} 分位、全史 ${agtFullPct !== null ? Math.round(agtFullPct * 100) + "%" : ""}），沪金银银比 ${agtGsrLast !== null ? agtGsrLast.toFixed(1) : ""}（中位 72.2，走阔中）——与 v52 国际金银比急走阔互证：银崩后金的下一站是金银比给的。`}
-          color={agt12 !== null && (agt12 > 0.3 || agt12 <= -0.3) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="盈利分解温度计（盈利×估值）"
-          values={edcEArr.slice(-60)}
-          current={edcELast}
-          fmt={(v) => Math.round(v).toString()}
-          status={
-            edcE12 === null || edcV12 === null
-              ? { label: "加载中", tone: "warn" }
-              : edcE12 > 0.2
-                ? { label: "盈利顶·前瞻预警", tone: "warn" }
-                : edcE12 > 0.041 && edcV12 > -0.012
-                  ? { label: "双击·峰值定价风险", tone: "warn" }
-                  : edcE12 <= 0.041 && edcV12 <= -0.012
-                    ? { label: "双杀带·历史买点", tone: "ok" }
-                    : { label: "单因子驱动带", tone: "ok" }
-          }
-          note={`v62 盈利分解（E = 上价 ÷ PE，2005-04+ 260 月，零新数据）：价格动量 = 盈利动量 + 估值动量的恒等式解剖。盈利顶信号（记分卡第 38 条）：盈利 12 月动量 >+20% = 峰值盈利已定价 → 上证 12 月 −17.1%（n=37 正比例仅 19%，半样本 −17.8/−11.6 同向；episode 3 大段全负：2007-08 双击顶 −53.1%、2010-11 盈利牛顶 −16.8%、2021-08 盈利顶 −11.6%，35/37 月在负段，唯一大正例外 2008-12 危机底 +80%）。双击/双杀矩阵（年度尺度均值回归极强）：双击 −9.1% < 盈利牛 −2.3% < 估值牛 +3.5% < 双杀 +6.7%（正比例 75%，10/13 episode 为正）——涨上去的会跌、跌下来的会涨，A 股没有趋势延续只有均值回归。年代速写：2006/09/14/20 估值牛（盈利负贡献）、2007 双击、2008/18 估值杀、2021 盈利牛顶、2025 双击修复、2026 双杀。机制：盈利 vs PPI +0.32 / 工业增加值 +0.33 / 用电 +0.29（v55）= 量价各半函数，vs M1 +0.01（存款搬家不进盈利）。当前盈利 12 月动量 ${edcE12 !== null ? (edcE12 >= 0 ? "+" : "") + (edcE12 * 100).toFixed(1) + "%" : ""} × 估值动量 ${edcV12 !== null ? (edcV12 >= 0 ? "+" : "") + (edcV12 * 100).toFixed(1) + "%" : ""} = 双杀象限（PE ${edcPeLast !== null ? edcPeLast.toFixed(1) : ""}）——历史上双杀后 12 月 +6.7%（正比例 75%），与 v42 条件地量、v47 深贴水同族的反向买点带；盈利未到 +20% 预警线（第 38 条安静）。`}
-          color={edcE12 !== null && edcE12 > 0.2 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="外汇占款温度计（资本流动暗河）"
-          values={fxaArr.slice(-60).map((v) => v / 10000)}
-          current={fxaLast !== null ? fxaLast / 10000 : null}
-          fmt={(v) => v.toFixed(1) + "万亿"}
-          status={
-            fxa12 === null
-              ? { label: "加载中", tone: "warn" }
-              : fxa12 > 0.05
-                ? { label: "流入·印钞机重启", tone: "ok" }
-                : fxa12 > -0.05
-                  ? { label: "平台带·后干预时代", tone: "ok" }
-                  : { label: "深流出·外逃预警", tone: "warn" }
-          }
-          note={`v63 外汇占款（央行国外资产 1993+ 348 月，零新数据）：价格信号（汇率/溢价）之下的资金量暗河，三段体制完整——双顺差印钞机 2002-13（+1368%、峰 27.3 万亿、外占/基础货币 >100% 的被动投放时代）→ 汇改外逃 2014-16（−18%，2015-11→2017-09 连续 23 月深流出 = 保汇率消耗战）→ 后干预平台 2017+（21-22 万亿横盘，MLF/降准接棒，与 v30 投放体制切换互证）。前瞻（era-dependent 诚实否定）：大流入 >+20% → 上证 +5.2%（n=108）但全部在 1996-2011、后半零样本；深流出 <-5% → +4.3%（n=24，2015-17 外逃后是 2017-18 蓝筹牛）且前半零样本——极端各只存在于一个半样本，无法半样本验证，不进记分卡。机制：外占 12 月变化 vs 基础货币 ρ=+0.81（双胞胎通道——2014 前外占就是基础货币的主泵）；vs 上证同期仅 −0.04（热钱不是 A 股同步器，诚实否定热钱定价叙事）；vs M1 +0.16 弱。当前 ${fxaLast !== null ? (fxaLast / 10000).toFixed(1) + " 万亿" : ""}（12 月 ${fxa12 !== null ? (fxa12 >= 0 ? "+" : "") + (fxa12 * 100).toFixed(1) + "%" : ""}）= 2014 峰的 −20%、2017+ 平台 52% 位置；外占/基础货币 ${fxaShare !== null ? Math.round(fxaShare * 100) + "%" : ""}（旧常态 >100%）；年度动量 2025 −2.7% → 2026 转正 = 2014 年来罕见的回流迹象，与 v50 中间价 3% 深倒挂（升值压力）、v51 沪金溢价构成资本回流三重信号。`}
-          color={fxa12 !== null && fxa12 <= -0.05 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="消费温度计（社零——内需的体温）"
-          values={csrArr.slice(-60)}
-          current={csrLast}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            csrLast === null
-              ? { label: "加载中", tone: "warn" }
-              : csrLast < 0
-                ? { label: "冰点带·名义负增长", tone: "warn" }
-                : csrLast < 4
-                  ? { label: "冰点带·政策倒逼区", tone: "warn" }
-                  : csrLast < 8
-                    ? { label: "温带", tone: "ok" }
-                    : csrLast < 12
-                      ? { label: "热带", tone: "ok" }
-                      : { label: "过热带·前瞻转弱", tone: "warn" }
-          }
-          note={`v64 消费（社零同比 2008+ 196 月，零新数据）：体制单调下台阶——四万亿消费潮 2008-11 均值 18.2% → 电商降温 13.1% → L 型 9.7% → 消费降级 2022-26 均值 2.9%；2026 均值 0.6% = 全史最低正常年份。水平前瞻是反向的（实体热股市冷，与 v44 PMI 同构）：过热 >12% → 上证 12 月 −4.6%（n=76，半样本 −2.9%/−6.0% 同向）但 >12% 全部集中在 2008-15、后半仅 6 月——体制锁定，不进记分卡；4~8% 温带 +10.0%（n=20）却全在后半，同样锁定——水平带无法跨体制检验（诚实否定，与 v63 同结论）。真正的发现是机制：社零 vs M1 ρ=+0.61（消费是货币/收入现象）、vs 工业增加值 +0.85、vs 服务业 PMI +0.75（实体一致指标核心）；而中国版财富效应双向皆无——vs 房价仅 +0.12 且领先 12 月内衰减到零、vs 股市同期 −0.14（对照美国 v5：房价↔PCE r=+0.49 同步共动；中国的房价涨跌不驱动消费，收入与活钱才驱动）。冰点段（连续 <4%）= 政策倒逼买点：全史 5 段，段后 12 月上证 4/5 为正（2020-03 段 +25.1%、2024-03 段 +9.7%）。当前社零 ${csrLast !== null ? csrLast.toFixed(1) + "%" : ""}（实际 ≈${csrReal !== null ? csrReal.toFixed(1) + "%" : ""}，全史 ${csrPct !== null ? Math.round(csrPct * 100) + "% 分位" : ""}），已连续 ${csrIce} 个月 <4% = 全史最长冰点段（超过 2020 疫情段的 7 个月），12 月动能 ${csr12 !== null ? (csr12 >= 0 ? "+" : "") + csr12.toFixed(1) + "pp" : ""} 仍在恶化——消费冰点倒逼与 v62 盈利双杀带、v63 资本回流三重信号同处 2026 底部叙事带。`}
-          color={csrLast !== null && csrLast < 4 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="增速悖论温度计（GDP × 上证）"
-          values={gdpArr.slice(-40)}
-          current={gdpLast}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            gdpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : gdp4 !== null && gdp4 > 1
-                ? { label: "加速带·前瞻转弱", tone: "warn" }
-                : gdpLast > 10
-                  ? { label: "过热带·双位数", tone: "warn" }
-                  : gdpLast > 7
-                    ? { label: "高速带", tone: "ok" }
-                    : gdpLast > 5
-                      ? { label: "中速带·历史甜区", tone: "ok" }
-                      : { label: "低速带·5 时代", tone: "ok" }
-          }
-          note={`v65 增速悖论（GDP 同比 2006+ 83 季，零新数据）：终极问题——增长为什么不等于回报？同期共动仅 ρ=+0.21（GDP 几乎解释不了上证），而 GDP 自身是社零 +0.87 / 工业增加值 +0.78 / 用电 +0.69 / M2 +0.67 的和——**地产与股市都不在 GDP 的同步轨道上**（vs 一线房价仅 +0.06、vs 股市 +0.21，与 v64 财富效应双向皆无互证）。前瞻是反向的（中国大反向第三证，与 v44 PMI、v62 盈利顶同族）：过热 >10% → 上证 4 季 −5.5%（n=19）、中速 5~7% → +5.6%、低速 <5% → +4.8%（正比例 69%）——但水平带跨体制锁定（>10% 前半 +1.2 后半 −5.5 翻转，与 v64 同病），不进记分卡；动能口径更干净：GDP 4 季动能改善 >+1pp → 上证 4 季 −7.3%（正比例 27%，半样本 −16.4%/−5.5% 同向但 n=8/7 太薄）——加速带全在刺激后峰（2010 四万亿、2020-21 疫情修复），不是通胀-紧缩通道（加速后 CPI 仅 +0.4pp、利率仍降息）。换挡 episode：破 10%/7%/6% 后 4 季上证 +80%/+31%/+25%（n=3 危机 V 反弹，画像级）。体制速写：双位数 11.1% → 破 10 保 7.5 → 保 6 → 5 时代 5.1%。当前 GDP ${gdpLast !== null ? gdpLast.toFixed(1) + "%" : ""}（全史 ${gdpPct !== null ? Math.round(gdpPct * 100) + "% 分位" : ""}，2026 路径 5.0→4.7→4.6 温和放缓），动能 ${gdp4 !== null ? (gdp4 >= 0 ? "+" : "") + gdp4.toFixed(1) + "pp" : ""} 未到加速带；同期上证 4 季回报 −11% = 悖论活体现场（5% 增长 + 负回报）。`}
-          color={gdp4 !== null && gdp4 > 1 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="实体过热温度计（大反向指数）"
-          values={ohHeat.slice(-60)}
-          current={ohLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
-          status={
-            ohLast === null
-              ? { label: "加载中", tone: "warn" }
-              : ohLast > 1
-                ? { label: "深热带·前瞻预警", tone: "warn" }
-                : ohLast > 0
-                  ? { label: "温热带·前瞻预警", tone: "warn" }
-                  : ohLast > -1
-                    ? { label: "温冷带·历史甜区", tone: "ok" }
-                    : { label: "深冷带·方向不定", tone: "warn" }
-          }
-          note={`v66 实体过热指数（大反向元验证，6 成分滚动 60 月 z 合成，2008+ 197 月，零新数据）：PMI−50/工业/社零/用电/PPI/出口 六项各自 z 化后取均值——滚动 z 消除了单指标体制下移（v63 外占/v64 社零/v65 GDP 水平带锁定的共同病因），是首个跨体制半样本稳健的实体温度计。核心结果（记分卡第 39 条）：合成 >0 温热带 → 上证 12 月 −8.0%（n=56，正比例 25%，半样本 −12.7%/−5.4% 同向 n=20/36）；温冷 −1~0σ 甜区 → +7.4%（n=109，正比例 68%，两半样本 +7.3%/+8.5% 同向）；深冷 <-1σ 半样本翻转（前半 −1.6%/后半 +20.5%）不立买点——反向不对称：温冷是甜区、深冷是危机延长带。元增益（诚实）：极端档单项 PPI z>+1σ −9.6%（n=67）强于合成深热档，但合成在温热带的跨体制一致性是单项没有的；且合成与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立信息轨。滞胀象限：实体热·货币冻 → −11.2%（n=12，正比例 0% 全灭）。当前指数 ${ohLast !== null ? (ohLast >= 0 ? "+" : "") + ohLast.toFixed(2) + "σ" : ""} = 温热带（第 39 条已触发）：出口 ${ohCompZ["出口"] !== undefined ? "+" + ohCompZ["出口"].toFixed(1) + "σ" : ""} + PPI ${ohCompZ["PPI"] !== undefined ? (ohCompZ["PPI"] >= 0 ? "+" : "") + ohCompZ["PPI"].toFixed(1) + "σ" : ""} 拉动、PMI/工业/社零偏冷 = 外需定价的温热；M1 z ${ohM1Z !== null ? (ohM1Z >= 0 ? "+" : "") + ohM1Z.toFixed(2) : ""} 中性偏活——未到实体热·货币冻的最凶象限。`}
-          color={ohLast !== null && ohLast > 0 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="货币宽松温度计（放水钝化仪）"
-          values={meEase.slice(-60)}
-          current={meLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
-          status={
-            meLast === null
-              ? { label: "加载中", tone: "warn" }
-              : meLast <= -1
-                ? { label: "极紧·抗通胀区", tone: "warn" }
-                : meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5
-                  ? { label: "极松·钱未到位", tone: "warn" }
-                  : meLast > 1
-                    ? { label: "极松·传导回补", tone: "ok" }
-                    : meLast > 0
-                      ? { label: "偏松·政策先行", tone: "ok" }
-                      : { label: "中性区", tone: "ok" }
-          }
-          note={`v67 货币宽松指数（政策腿×传导腿 5 成分滚动 60 月 z，2010+ 191 月，零新数据）：政策利率/RRR/M1/M2/SHIBOR 3M 各自 z 化（利率类取负号统一「越大越松」）后取均值——核心发现是「**中国货币宽松钝化**」：极松 >+1σ 的 12 月前瞻发生 era 翻转，2011–18 放水是买点（极松 +7.4% 正比例 78% vs 其余月份 −2.8%），2018+ 放水失灵（极松 −0.7% 正比例 50% vs 其余 +4.8%）；episode 层面 2015-16/2020 两轮放水兑现（段尾后 12 月 +9.9%/+20.3%）、2022/2023 两轮失败（−3.9%/−7.1%）。机制三分解：① 传导衰减（政策腿→传导腿同期 ρ +0.59→+0.28 减半）；② 估值底座抬升（极松月上证 PE 分位 24%→68%——过去放水总踩在便宜处，如今放水踩在贵处）；③ 条件不可救（极松×低估值 n=9 与极松×高估值 n=12 零重叠各锁一个 era，交叉检验无解）。风险侧两条：极紧 <-1σ → −13.5% 正比例 13%（n=15，但 2011-01→2012-05 单段 era 锁定，不进记分卡）；实体热·货币紧象限 −10.3% 正比例 7%（n=14）= 独立货币度量复验 v66 滞胀象限（M1z 版 −11.2%/0%）。元增益（诚实）：M1 单项 z<-1σ → +6.6% 正比例 65%（n=48）仍优于合成极松——放水买点看 M1（v27）别看合成。当前指数 ${meLast !== null ? (meLast >= 0 ? "+" : "") + meLast.toFixed(2) + "σ" : ""}（${mePct !== null ? Math.round(mePct) + "% 分位" : ""}）：政策腿 ${mePol !== null ? (mePol >= 0 ? "+" : "") + mePol.toFixed(2) : ""}（利率/RRR 宽松极端）vs 传导腿 ${meTra !== null ? (meTra >= 0 ? "+" : "") + meTra.toFixed(2) : ""}——分腿 ${Object.entries(meCompZ).map(([k, v]) => `${k}${(v >= 0 ? "+" : "") + v.toFixed(2)}`).join(" ")}，M2 z 塌方 = **央行已松·钱未到位**活体；2026 路径 ${mePath}。钝化时代读数：别把放水当买点，等传导腿（M1/M2 回暖）跟上、或 v27 M1 极低/v64 消费冰点段出现才是买点信号。`}
-          color={meLast !== null && (meLast <= -1 || (meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5)) ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="中盘温度计（三档风格谱系）"
-          values={csi5Vals.slice(-60)}
-          current={csiLast}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            csiZ === null
-              ? { label: "加载中", tone: "warn" }
-              : csiZ > 1
-                ? { label: "深热带·前瞻预警", tone: "warn" }
-                : csiZ > 0
-                  ? { label: "温热带·前瞻转弱", tone: "warn" }
-                  : csiZ > -1
-                    ? { label: "温冷带·历史甜区", tone: "ok" }
-                    : { label: "深冷带·危机V带", tone: "warn" }
-          }
-          note={`v68 中证500（新源族：新浪 sh000905 日线 2005-01 起 5314 日，263 月）：把 v59 大/小两档补成大/中/小三档谱系。**周期含量假说证伪（诚实否定）**——中盘剔除大盘蓝筹后市值前 500 理论上周期股含量最高，但中/大钟（500/300）vs PPI 同期 ρ=−0.18、vs 螺纹 12 月动量 ρ=−0.11、中证500 自身动量 vs PPI +0.00：中盘跑赢的大波段（2013-15 +27%/+24%、2021 +26%）全是通缩或流动性宽松期——**中盘是题材/流动性动物，不是周期放大器**。真正半样本一致的是中盘自身温度（大反向第四证，与 v44/v62/v66 同族）：价格对自身 5 年均值 z——深热 >+1σ → 中证500 12 月 −13.9%（前半 −16.2/后半 −11.8 同向）、温热 −3.8%（两半同向）、**温冷 −1~0σ → +11.7%（两半 +14.3/+10.9 同向）**、深冷 +26.9%（n=12 危机 V 带）——四档×两半全同向单调，且深热时三档普跌（300 −14.2/创业板 −19.5）= 捕捉的是普涨顶部。相对钟极端弱反转（高分位 → −1.8%/45%、低分位 → +4.2%/70%）各锁一个 era 归档（v59 同病）。当前中证500 ${csiLast !== null ? csiLast.toFixed(0) : ""}（全史 ${csiPct !== null ? Math.round(csiPct) + "% 分位" : ""}），12 月动量 ${csi12 !== null ? (csi12 >= 0 ? "+" : "") + (csi12 * 100).toFixed(1) + "%" : ""}、3 月动量 ${csi3m !== null ? (csi3m >= 0 ? "+" : "") + (csi3m * 100).toFixed(1) + "%" : ""}，z ${csiZ !== null ? (csiZ >= 0 ? "+" : "") + csiZ.toFixed(2) + "σ" : ""} = **温冷带（历史甜区）**；中/大钟 ${csiRelLast !== null ? csiRelLast.toFixed(3) : ""}（10 年分位 ${csiRelPct !== null ? Math.round(csiRelPct) + "%" : ""}，6 月 1.814 → 连续 5 月回落）——2026 三档普跌：中证500 ${csiYtd(csi5Map) !== null ? ((csiYtd(csi5Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi5Map) as number) * 100).toFixed(1) + "%" : ""} / 沪深300 ${csiYtd(csi3Map) !== null ? ((csiYtd(csi3Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi3Map) as number) * 100).toFixed(1) + "%" : ""} / 创业板 ${csiYtd(csiCxMap) !== null ? ((csiYtd(csiCxMap) as number) >= 0 ? "+" : "") + ((csiYtd(csiCxMap) as number) * 100).toFixed(1) + "%" : ""}，小盘最惨（v59 6 月全史低后未修复反而 −31%）。`}
-          color={csiZ !== null && csiZ > 0 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="EPU 不确定性温度计（买恐慌的政策版）"
-          values={epuVals.slice(-60)}
-          current={epuLast}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            epuPct === null
-              ? { label: "加载中", tone: "warn" }
-              : epuPct > 0.8
-                ? { label: "极高·补偿带", tone: "ok" }
-                : epuPct > 0.6
-                  ? { label: "偏高", tone: "ok" }
-                  : epuPct > 0.4
-                    ? { label: "中带", tone: "warn" }
-                    : { label: "偏低·无补偿带", tone: "warn" }
-          }
-          note={`v69 EPU 政策不确定性（Baker-Bloom-Davis 日频 1985+ 15298 行，零新数据，从未做主族）：2025 年均 384 = **全史最高年**（超 2020 疫情 303），2025-04 峰 561 超 2020-04 的 555——关税时代把它从背景噪声变成主叙事。核心定律（买恐慌 v36 的政策版，全研究最干净的单调买侧信号）：EPU expanding 分位四档单调 → 标普 12 月——**极高 >80% → +18.9%（正比例 91%，无前视口径）** vs 极低 <20% → +5.3%/68%；两半样本同向（前半 +17.0/89%、后半 +19.3/93%）；episode 6 段 5 段兑现（2008-09 段尾后 +46.6%、2011 +27.3%、2020 +21.6%、2013 +19.0%）。与 v23/v33 第三次互证「水平有效动量无效」：急升/急降 12 月都是 +17% 无方向差。机制：EPU vs 产能利用率 ρ=−0.55（高不确定性=产能闲置）、高分位期金价 12 月 +24.8% vs 其余 +3.7%（**金价 2025-26 牛市的第二驱动**，与 v40 实际利率并行）、vs VIX ρ 仅 +0.31（政策不确定性与市场波动是两个轴）。诚实项：当前 2024-11→2025-11 段（史上最长 n=13）段尾后 12 月仅 **+4.8%** vs 历史 +19% = 唯一弱兑现段（1/6）；估值底座救不了解释（Buffett 分位 100% 下历史照样 +18.9%/94%，条件不改变定律）——高 EPU × 高估值 × 无崩盘底的组合是未走完的新形态。当前 EPU ${epuLast !== null ? epuLast.toFixed(0) : ""}（${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""}，2026 年均 ${epuY26 !== null ? epuY26.toFixed(0) : ""}）、VIX ${vixLast !== null ? vixLast.toFixed(1) : ""}（${vixPct !== null ? Math.round(vixPct) + "% 分位" : ""}）——EPU 与 VIX 双高而标普 12 月动量 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""} 未崩 = 分歧活体：按定律是顺风（+19%/91%），按 2025 段前例只兑现 +4.8%——盯段位与产能利用率（ρ −0.55）而非恐慌本身。`}
-          color={epuPct !== null && epuPct <= 0.4 ? "#fbbf24" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="产能利用率温度计（美联储反应计）"
-          subtitle="通胀之源已死版"
-          values={cuVals.slice(-60)}
-          current={cuLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            cuPct === null
-              ? { label: "加载中", tone: "warn" }
-              : cuPct > 0.8
-                ? { label: "热运转·加息计活", tone: "warn" }
-                : cuPct > 0.6
-                  ? { label: "偏热·政策观望", tone: "warn" }
-                  : cuPct > 0.4
-                    ? { label: "中带·通胀中性", tone: "ok" }
-                    : { label: "闲置·反向甜区", tone: "ok" }
-          }
-          note={`v70 产能利用率（制造业，月频 1967+ 718 行，零新数据）：供给侧的硬温度计——年代中枢 83.6→76.7 结构性下移（制造业空心化），当前读数要跟 expanding 分位比不是绝对值。**旧框架「热运转→通胀」已死（诚实否定）**：CAP 领先 CPI 6 月 ρ=+0.46 领先结构仍真，但水平传导 1996 后翻转——前半（1967–96）热运转 >82 此后 12 月 CPI +0.9pp 经典兑现，后半 −0.1pp 归零；更反直觉的是**后半闲置 <75 此后 CPI +1.3pp（2020 供应链教训：闲置≠通缩）**——美联储教科书框架在全球化+供给冲击时代失效。股市前瞻（2004+ n=263）单调反向：闲置 <40% 分位 → 标普 12 月 **+15.4%/正比例 95%**（两半 92%/98% 全同向，全研究最强正比例带）vs 热运转 >80% → +5.8%/64%（但两半翻转 −0.9/+6.1 不入信号，只留闲置买侧）。**美联储反应函数（最硬的发现）**：产能高分位后 12 月利率 +1.49pp vs 其余 −0.05pp——美联储对产能加息、对通胀本身反而降息（CPI 高分位后 12 月 −0.56pp，通胀顶=政策顶）；机制：vs EPU ρ=−0.49、vs 工业动量 +0.59（真实体同步器）、vs 失业仅 −0.32。**EPU×产能象限（v69 之谜的钥匙）**：高 EPU×产能闲置 = 全象限最优前瞻 +20.9%/94%（n=47 两半 91%/100%、2018+ 段 +23.3%/100%）；低 EPU×产能高（平静繁荣）最差 +4.8%/67%——v69 当前段弱兑现（+4.8%）的补偿条件在产能腿不在估值腿。当前 ${cuLast !== null ? cuLast.toFixed(1) : ""}（expanding ${cuPct !== null ? Math.round(cuPct * 100) + "% 分位" : ""}，12 月 ${cu12 !== null ? (cu12 >= 0 ? "+" : "") + cu12.toFixed(1) + "pp" : ""}）× CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × FEDFUNDS ${ffLast !== null ? ffLast.toFixed(2) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} = **高不确定×闲置象限**（历史最优）但 CPI 3.7% 不低——后闲置时代的滞胀形态，盯产能分位回升穿过 40%（甜区结束信号）与加息计重启。`}
-          color={cuPct !== null && cuPct > 0.6 ? "#f87171" : "#34d399"}
-        />
-        <GaugeCard
-          title="库存周期温度计（基钦钟）"
-          subtitle="供给侧第二腿"
-          values={ivVals.slice(-60)}
-          current={ivLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            ivPct === null
-              ? { label: "加载中", tone: "warn" }
-              : ivPct > 0.8
-                ? { label: "极高·复苏燃料带", tone: "ok" }
-                : ivPct > 0.6
-                  ? { label: "偏高·消化中", tone: "ok" }
-                  : ivPct > 0.4
-                    ? { label: "中带", tone: "ok" }
-                    : ivPct > 0.2
-                      ? { label: "偏低·晚周期", tone: "warn" }
-                      : { label: "极低·精益极限", tone: "warn" }
-          }
-          note={`v71 库存销售比（制造业库存/销售比，月频 1992+ 417 行，零新数据）+ 零售销售需求腿：基钦周期（3-4 年最短宏观周期）正典检验。**四相时钟对股市无分辨力（诚实否定）**：累库/去库 × 强/弱需求四象限的标普 12 月前瞻 +8.5%~+14.8%、正比例 79-84% 几乎无差——教科书库存时钟不择时股市，主动去库（周期底形态）两半 +8.2%/+15.5% 方向同但幅度翻倍只算弱分辨。**水平带反向（样本一边倒诚实注记）**：极高 >80% 分位 → 标普 12 月 +16.3%/85%（n=89）vs 偏低 20-40% 最弱 +3.2%/57%——高库存/销售比集中出现在衰退谷（销售崩得比库存快），本质是「危机后=复苏燃料」大反向家族；但前半样本仅 n=4（1990s-2000s 精益革命期水平单边下、expanding 高分位几乎不触发），n=85 全在后半 = 2015+ 时代现象，era 集中不入信号。**库存与产能正交（ρ=−0.06）**：v70 产能利用率与本族是两条独立供给侧时钟（一个管开工、一个管流转）；对 CPI 各滞后 ρ 仅 +0.10~+0.21 = **库存周期不是通胀周期**——供给侧对通胀的解释力整体坍塌（产能腿 v70 死 + 库存腿本族死），通胀只剩供给冲击腿（v45 能源）与关税腿。极高库存月标普 12 月最差 10% 分位 −6.7% vs 全样本 −8.5% = 高库存不恶化尾部。当前 ${ivLast !== null ? ivLast.toFixed(2) : ""}（expanding ${ivPct !== null ? Math.round(ivPct * 100) + "% 分位" : ""}，3 月动量 ${ivMom3 !== null ? (ivMom3 >= 0 ? "+" : "") + ivMom3.toFixed(2) : ""}）× 零售 12 月 ${retMom12 !== null ? (retMom12 >= 0 ? "+" : "") + retMom12.toFixed(1) + "%" : ""}（${retMom12 !== null && retMed !== null ? (retMom12 > retMed ? "强需求" : "弱需求") : ""}）= **${ivMom3 !== null && retMom12 !== null && retMed !== null ? (ivMom3 > 0 ? "累库" : "去库") + "×" + (retMom12 > retMed ? "强需求" : "弱需求") : ""}（被动去库形态）**；叠加 v70 产能 20% 分位闲置 = 供给双闲（产能闲+库存消化）× 需求强 = 复苏三重确认，唯标普 12 月 +4.8% 已price——盯库存分位跌破 60%（消化完成）与零售动量转弱（被动去库→主动累库的相变）。`}
-          color={ivPct !== null && ivPct > 0.6 ? "#34d399" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="中国曲线温度计（实体同步器）"
-          subtitle="美债定律的中国版"
-          values={ncVals.slice(-60)}
-          current={ncLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            ncPct === null
-              ? { label: "加载中", tone: "warn" }
-              : ncPct <= 0.2
-                ? { label: "极平·紧缩段", tone: "warn" }
-                : ncPct <= 0.4
-                  ? { label: "偏平", tone: "warn" }
-                  : ncPct <= 0.6
-                    ? { label: "中带", tone: "ok" }
-                    : ncPct <= 0.8
-                      ? { label: "偏陡·宽松段", tone: "ok" }
-                      : { label: "极陡·刺激段", tone: "ok" }
-          }
-          note={`v72 中国 10Y−2Y 曲线（日频 2002+ 6215 行→299 月，零新数据）：美债曲线定律（v2/v20 倒挂=衰退 9/10）的中国版检验，三连否定一肯定。**① 从未倒挂（结构性发现）**：299 个月零倒挂，全史最平仅 2017-05 的 0.05pp——央行直接管理短端，美式倒挂信号在中国体制上不存在；年代中枢 1.07→0.43 结构性走平（2012 后利率市场化+增长下台阶）。极平段（<0.3pp）年表：2013 钱荒 0.18、2017-18 去杠杆 0.05、2025 0.17——极平=流动性紧缩段而非衰退前瞻。**② 股市不定价曲线（诚实否定）**：水平分档非单调（极平 +5.4%/59% vs 偏平 −4.2%/44% vs 极陡 −4.2%/40%），且极平两半翻转（前半 −7.0%/34% → 后半 +5.1%/59%）、极陡两半翻转（−1.5% → +13.9%）——两端皆 era 锁定，美债曲线→美股的映射移植失败；四象限动量（牛陡/熊平/熊陡/走平）前瞻全在 ±2% 内无分辨。**③ 实体同步器（肯定项）**：曲线 vs 工业增加值同期 ρ=+0.51、领先 6 月 +0.64、领先 12 月 +0.65——中国曲线携带的真实信息在实体不在股市（注意水平趋势主导：曲线与工业增速同下台阶，是同步器不是择时器）；vs PPI 领先 12 月仅 +0.32 弱。**④ 独立国产轴**：vs 美国曲线 ρ+0.20、vs 中美利差（v31）−0.23、vs 信用利差（v48）+0.21 皆近正交。当前 ${ncLast !== null ? ncLast.toFixed(2) + "pp" : ""}（expanding ${ncPct !== null ? Math.round(ncPct * 100) + "% 分位" : ""}，3 月动量 ${ncMom3 !== null ? (ncMom3 >= 0 ? "+" : "") + ncMom3.toFixed(2) + "pp" : ""}）——2025-02 谷 0.17 修复至 2026-04 0.49 后再度走平；对照美曲线 ${ncUsY10 !== null && ncUsY2 !== null ? (ncUsY10 - ncUsY2 >= 0 ? "+" : "") + (ncUsY10 - ncUsY2).toFixed(2) + "pp" : ""}（刚出倒挂）、中美 10Y ${ncCnY10 !== null && ncUsY10 !== null ? (ncCnY10 - ncUsY10 >= 0 ? "+" : "") + (ncCnY10 - ncUsY10).toFixed(2) + "pp" : ""} 深倒挂（v31/v50 轴）、上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——曲线极平而股市已跌 9% = 紧缩段后期的中国图景，盯 0.30pp 极平线（跌破=2025 式流动性挤压重演）与陡峭化启动（实体回暖确认，配合 v71 被动去库）。`}
-          color={ncPct !== null && ncPct <= 0.4 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="进口内需温度计（外购腿）"
-          subtitle="记分卡第 40 条"
-          values={impVals.slice(-60)}
-          current={impLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1)}
-          status={
-            impPct === null
-              ? { label: "加载中", tone: "warn" }
-              : impPct > 0.8
-                ? { label: "极高·风险带（触发）", tone: "warn" }
-                : impPct > 0.6
-                  ? { label: "偏高", tone: "warn" }
-                  : impPct > 0.4
-                    ? { label: "中带", tone: "ok" }
-                    : impPct > 0.2
-                      ? { label: "偏低·修复带", tone: "ok" }
-                      : { label: "极低·深负带", tone: "warn" }
-          }
-          note={`v73 进口同比（美元计价，月频 1996+ 369 行，零新数据）：进口 = 内需的「外购」腿（大宗原料+资本品+高端消费），比社零少价格补贴扭曲、比 GDP 高频。**主信号（记分卡第 40 条，风险侧）**：expanding 分位 >80% → 上证 12 月 **−6.1%/正比例仅 20%**（n=41），半样本 −6.8%/25% 与 −7.8%/11% 两半同向，4 段 episode 3 段兑现（2003 段尾后 −6.5%、2004 段 **−29.9%**、2021 段 −7.8%，唯 2010 复苏段 +6.2% 反例）——进口极高分位 = 内需外购量价双热顶。机制：进口 vs 能源 12 月动量 ρ=+0.72（大宗通道，名义值含价格成分，分位口径自动扣除）、**vs PPI 领先 3 月 ρ=+0.69 = 量先于价**（进口是 PPI 的领先腿）、vs 工业 +0.57、vs 人民币动量 −0.30（升值伴随进口强）。诚实项：绝对水平深负 <-10% 两半翻转（+7.4% → −2.7%，2008-09 单段）不立买点；进口−出口剪刀差（内外需求差）内需深弱两半翻转（+10.7%/83% → −1.3%/47%）era 锁定归档；出口自身动量中性（v28 复认，出口深负水平带的 +13.2% 全是 2009 反弹单段）。年代中枢 19.1%→5.3% 结构性下移 = 分位口径必需。当前进口 ${impLast !== null ? (impLast >= 0 ? "+" : "") + impLast.toFixed(1) + "%" : ""}（expanding ${impPct !== null ? Math.round(impPct * 100) + "% 分位" : ""}）**触发第 40 条**——2025-10 +0.9% → 2026-01 +26.9% → 2026-10 +41.6% 急加速（关税抢购/补库或真内需），出口 ${expLast !== null ? (expLast >= 0 ? "+" : "") + expLast.toFixed(1) + "%" : ""}、剪刀差 ${impScis !== null ? (impScis >= 0 ? "+" : "") + impScis.toFixed(1) + "pp" : ""}（进口跑赢出口）× PPI ${ppiLast !== null ? (ppiLast >= 0 ? "+" : "") + ppiLast.toFixed(1) + "%" : ""} 上行 × 上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——量价双热而股市已跌 = 第 40 条的活体现场，唯 2010 反例提示复苏段可豁免：盯分位跌破 80%（警报解除）与 PPI 见顶顺序（量先于价，价顶后 3 月 = 进口顶）。`}
-          color={impPct !== null && impPct > 0.8 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="消费者信心温度计（家庭预期计）"
-          subtitle="信心反向定律"
-          values={mcVals.slice(-60)}
-          current={mcLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            mcPct === null
-              ? { label: "加载中", tone: "warn" }
-              : mcLast !== null && mcLast < 60
-                ? { label: "冰点·反向买点带", tone: "ok" }
-                : mcPct <= 0.2
-                  ? { label: "极低·买点带", tone: "ok" }
-                  : mcPct <= 0.4
-                    ? { label: "偏低", tone: "ok" }
-                    : mcPct > 0.8
-                      ? { label: "极高位·平庸带", tone: "warn" }
-                      : { label: "中高带", tone: "ok" }
-          }
-          note={`v74 密歇根消费者信心（1952-11 起 888 行，1977 前季频、1978+ 月频，dropna 678 读数，全库最长未用样本，零新数据）：信心 = 家庭部门的预期聚合器，行为金融经典「信心冰点 = 买点」的正面检验。**主定律（信心反向，正向买点带）**：冰点 <60 → 标普 12 月 **+15.4%/正比例 88%**（n=25），半样本 +18.8%/75% 与 +14.4%/94% 两半同向；绝对带全单调：冰点 +15.4% → 低位 +14.0% → 中带 +14.2% → 高位 +9.7% → 极高位 ≥95 仅 +7.5%（两端差 7.9pp，信心是美股少数单调的买侧轴）；无前视 expanding 版极低 <20% +14.0%/79% vs 极高 >80% +6.6%/79%，两半同向（极低前半 +8.0/后半 +17.0）。episode 4 段 3 大兑现：2008-09 段尾后 **+46.6%**、2011 +27.3%、2022 +26.3%，唯 2025-03 段仅 +4.8%（弱）。机制：**vs EPU ρ=−0.59 全场最强交叉 = v69 补偿定律的镜像面**（不确定性高 ⟺ 信心低，双温度计同源）、vs 失业率 −0.31、vs CPI 同比 −0.37（70s 滞胀：CPI>6%×信心<60 全史 15 月集中在 1974/1975/1980/2022）、vs 工业 +0.40。诚实三件：① 动量无分辨（6 月急降 +13.9%/64% vs 急升 +11.4%/85%，水平有效动量无效，v23/v33/v69 同构第四证）；② **信心的实体含金量低**：vs 零售同比 ρ仅 +0.18 且领先 3/6/12 月不增强（+0.13/+0.12/+0.11）——信心的信息含量在不确定性（EPU −0.59）不在消费计划，「问消费者买不买」不如「看不确定性高不高」；③ 极高位对照 episode 段尾选点脆弱（2016-12→2020-02 段尾恰停在疫情崩盘前夜 → +29%，非定律证据）。当前信心 ${mcLast !== null ? mcLast.toFixed(1) : ""}（expanding ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""}，12 月 Δ ${mcMom12 !== null ? (mcMom12 >= 0 ? "+" : "") + mcMom12.toFixed(1) : ""}）——2026-05 谷 44.8 **全史最低**，2025-08 起连续 ${mcColdRun} 月 <60 = **全史最长冰点段** × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} 镜像同框 × CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""}（非滞胀型冰点：通胀不到 70s 双位数）× 标普 12 月 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""}——与 v69 同款弱兑现分歧（双温度计同指未来 12 月上行，本轮至今只 +4.8%）：按定律是 +15%/88% 顺风带，历史唯二弱段（2025）都在关税时代——盯信心回升穿 60（买点带结束）与 EPU 分位回落（镜像确认），而非把信心当消费前瞻（ρ+0.18 传导弱）。`}
-          color={mcLast !== null && mcLast < 60 ? "#34d399" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="金融条件温度计（联储之眼）"
-          subtitle="105 价综合与买恐慌总开关"
-          values={fcVals.slice(-60)}
-          current={fcLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
-          status={
-            fcPct === null
-              ? { label: "加载中", tone: "warn" }
-              : fcPct > 0.8
-                ? { label: "极紧·危机带", tone: "warn" }
-                : fcPct > 0.6
-                  ? { label: "偏紧", tone: "warn" }
-                  : fcPct > 0.4
-                    ? { label: "中性", tone: "ok" }
-                    : fcPct > 0.2
-                      ? { label: "偏松", tone: "ok" }
-                      : { label: "极松·平庸带", tone: "warn" }
-          }
-          note={`v75 金融条件指数 ANFCI（芝加哥联储增长调整版，周频 1971+ 2915 行→671 月，零新数据）：105 个金融价格（利差/曲线/波动率/量）的加权综合，正=紧、负=松——美联储视角的「一切金融价格」，是政策与市场之间的中介目标。**主信号（动量买恐慌总开关，正向买点带）**：条件 6 月急松（Δ<分位 20）→ 标普 12 月 **+14.2%/正比例 96%**（n=53，两半 95%/100% 全同向——全研究最干净的正比例族之一）vs 急紧 +6.8%/58%——金融条件急松 = 联储救市响应 = 跨资产买恐慌（v36 VIX/v39 汇率/v69 EPU）的综合版总开关；缓动量无差（缓松 +13.2% vs 缓紧 +11.6%），信号全在尾部。**水平前瞻 era 锁定（诚实否定）**：绝对带极松 <-0.6 两半翻转（前半 +10.3%/92% → 后半 −0.7%/48%）——QE 时代极松不再等于未来收益，归档；无前视极紧 >80% −9.4%/48% 但 n=21 全是 2008-09 单段（单一事件污染）不立规则。**综合指数的独立增量（定性发现）**：条件极紧月中 76% 质量利差同极紧、41% 曲线倒挂——但 ANFCI 独有极紧（利差曲线皆不显）n=8 月后 12 月标普 **−39.3%**——条件先于单指标喊狼来了 = 综合指数的存在意义（n 薄只做判读）。**实体传导（增长调整的代价）**：条件极紧（n=103）后 12 月失业 **+1.01pp** vs 极松（n=157）−0.45pp；vs 联邦基金 ρ+0.52（政策传导硬）、vs VIX +0.54、vs 质量利差 +0.52、vs 曲线 −0.35。**体制（时代级发现）**：紧缩峰（>1.0）全史 14 段全部在 1971–1987 大通胀/沃尔克时代与 2008-09——**2009 后 18 年零紧缩峰**（Fed put 时代条件被托底），峰谱 1974 5.15 / 1982 4.28 / 2008 3.83。当前 ANFCI ${fcLast !== null ? (fcLast >= 0 ? "+" : "") + fcLast.toFixed(2) : ""}（expanding ${fcPct !== null ? Math.round(fcPct * 100) + "% 分位" : ""}，6 月 Δ ${fcMom6 !== null ? (fcMom6 >= 0 ? "+" : "") + fcMom6.toFixed(2) : ""}）× NFCI ${nfciLast !== null ? (nfciLast >= 0 ? "+" : "") + nfciLast.toFixed(2) : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} × 信心 ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""} 的三重恶化下金融条件仍偏松（38% 分位偏松带）= **政策叙事与实际条件的背离活体**：若 70s 规律（通胀 4%+ → 条件紧到 >1.0）在今天兑现，当前 -0.50 距离紧缩峰还有一个沃尔克级距离——盯 6 月 Δ 转急紧（>+0.14）与分位穿 60%（条件转紧确认），急松重现则是买恐慌开关（96% 前例）。`}
-          color={fcMom6 !== null && fcMom6 < -0.15 ? "#34d399" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="工资温度计（螺旋计）"
-          subtitle="通胀之人腿 · 三部曲终章"
-          values={whVals.slice(-60).map((v) => (v === null ? 0 : v))}
-          current={whLast}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            whPct === null
-              ? { label: "加载中", tone: "warn" }
-              : whPct > 0.8
-                ? { label: "极高·螺旋警报带", tone: "warn" }
-                : whPct > 0.6
-                  ? { label: "偏高", tone: "warn" }
-                  : whPct > 0.4
-                    ? { label: "中带", tone: "ok" }
-                    : whPct > 0.2
-                      ? { label: "偏低·降速带", tone: "ok" }
-                      : { label: "极低", tone: "warn" }
-          }
-          note={`v76 平均时薪 AHE（私人部门，月频 1964+ 754 行无 NULL，YoY 同日历月配对法，零新数据）：工资 = 通胀的「人腿」——供给侧三部曲终章（机器腿产能 v70 已死、货腿库存 v71 已死、人腿本族）。**工资→通胀传导同样死亡（era 检验）**：工资 expanding >80% 分位后 12 月 CPI 前半 **+0.60pp**（螺旋活）→ 后半 **−1.61pp**（n=12 全是 2021-22 段，工资高 = 通胀已见顶）——工资跟通胀走、不领通胀走；同期 ρ 仍 +0.40~+0.75（共存不因果）。**工资菲利普斯曲线三段完整叙事**：1964–85 大通胀 ρ=+0.14 **正斜率**（滞胀期失业高工资也高，螺旋自我实现、曲线失灵）→ 1986–2007 大缓和 ρ=−0.74（最陡最标准）→ 2008+ 平化 −0.38→−0.21。**美联储反应函数三部落齐（最硬）**：工资高分位后 12 月 FEDFUNDS **+2.05pp** vs 产能 +1.49pp（v70）vs 通胀本身 −0.56pp（v70）——**盯工资 > 盯产能 >> 盯通胀**：工资是联储就业使命的真实代理变量，通胀顶=政策顶而工资顶=加息计。股市前瞻弱：无前视极高 >80% 仅 −4.2%/50%（n=12 单段污染不立规则）、极低 <20% +11.4%/89%（n=118 但零界 era 集中，判读级）。机制：vs T5YIE 盈亏平衡 ρ+0.38（与交易通胀预期弱耦合）、vs 产能 ρ+0.34（人腿机器腿松耦合）。当前工资 YoY ${whLast !== null ? whLast.toFixed(1) + "%" : ""}（expanding ${whPct !== null ? Math.round(whPct * 100) + "% 分位" : ""}）——2025-10 4.0% → 2026-10 ${whLast !== null ? whLast.toFixed(1) + "%" : ""} **降速中**，低于 CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} = **实际工资负增长**（${whLast !== null && cpiYoY !== null ? (whLast - cpiYoY).toFixed(1) + "pp" : ""}）：70s 螺旋的必要条件（工资追通胀）不存在 × 核心 CPI ${whCoreYoY !== null ? whCoreYoY.toFixed(1) + "%" : ""} vs 头条裂口（供给侧而非工资驱动）× 信心 0% 分位——工资降速 = 联储加息计（+2.05pp 前例）解除，与 v75 条件偏松互证；盯工资回升穿 4.5%（螺旋警报）与 CPI−工资裂口收敛（供给冲击消退）。`}
-          color={whPct !== null && whPct > 0.8 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="通胀预期温度计（市场定价计）"
-          subtitle="三轴：盈亏平衡/远期锚/实际"
-          values={ieBe.vals.slice(-60)}
-          current={ieLast}
-          fmt={(v) => v.toFixed(2) + "%"}
-          status={
-            iePct === null
-              ? { label: "加载中", tone: "warn" }
-              : ieTerm !== null && ieTerm > 0.5
-                ? { label: "近端恐慌·风险带", tone: "warn" }
-                : ieLast !== null && ieLast <= 1.6
-                  ? { label: "通缩带·买点带", tone: "ok" }
-                  : ieLast !== null && ieLast > 2.6
-                    ? { label: "恐慌带", tone: "warn" }
-                    : iePct > 0.6
-                      ? { label: "偏高带", tone: "warn" }
-                      : { label: "中带·锚定区", tone: "ok" }
-          }
-          note={`v77 通胀预期三轴（T5YIE 盈亏平衡 / T5YIFR 5Y5Y 远期 / DFII5 实际利率，日频 2003+ 6232 行→287 月均，零新数据）：会计恒等 名义 = 实际 + 盈亏平衡，本族拆开看市场定价的通胀。**主发现一（通缩带买点，两半稳）**：盈亏平衡 <1.6% → 标普 12 月 **+14.5%/89%**（n=56，两半 +12.1/90% 与 +15.0/89% 同向）vs 恐慌带 >2.6% +6.4%/70%——通胀预期越崩未来越好（买恐慌的预期版，v36/v75 同族），全史通缩 7 段（2008-09 谷 **−1.40%** 唯一负值、2015-16、2020 谷 0.67）；恐慌带两半翻转（+9.7/100% → −5.5/42%，2004-06 石油时代 vs 2021-22）era 锁定不立。**主发现二（近端恐慌 term 风险带）**：term = 盈亏平衡−远期 >+0.5（通胀恐慌集中近端）→ 标普 **−9.3%/38%**（n=8，2021-22 单事件集中，薄样本判读级）；term<−0.5（远端崩 = 危机已定价）反而 +13.4%/90%。**主发现三（锚定三段叙事）**：5Y5Y 在 2.0–2.5% 锚定带占比 2003–09 68% → 2010–19 41%（Taper 时代最脱锚）→ **2020+ 86% 史上最锚定**（FAIT 框架+2022 加息后 credibility 反而最强）。**主发现四（TIPS 系统性低估）**：盈亏平衡 − 未来 12 月 CPI 均值 = **中位 −0.44pp、低估月份 71%**——TIPS 买方长期为通胀保护多付/市场长期不信通胀兑现（流动性+可信度双溢价）。机制：预期是同步器不是领先器（vs CPI 同期 ρ+0.79 → 领先 12 月衰减 +0.39）；名义 5Y 年变动中**实际利率贡献 71% vs 预期仅 29%**（r* 时代名义=实际）；金价 vs 实际 ρ+0.31 正号（v40「2022+ 脱钩」复认）、vs EPU ρ−0.03 正交。当前盈亏平衡 ${ieLast !== null ? ieLast.toFixed(2) + "%" : ""}（expanding ${iePct !== null ? Math.round(iePct * 100) + "% 分位" : ""}）× 远期 ${ieFwLast !== null ? ieFwLast.toFixed(2) + "%" : ""}（锚定带内）× 实际 ${ieReLast !== null ? (ieReLast >= 0 ? "+" : "") + ieReLast.toFixed(2) + "%" : ""} × term ${ieTerm !== null ? (ieTerm >= 0 ? "+" : "") + ieTerm.toFixed(2) + "pp" : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × 核心 PCE 3.1% 而市场只定价 2.2% 上下 = **市场赌通胀回落**，但 −0.44pp 低估惯性前例反而支持实现通胀继续高于定价；金价 12 月 +1.2% 熄火 × 实际利率 2.5% 高位（v40 双轴都顶）——盯 term 升破 +0.5（近端恐慌警报，−9.3%/38% 前例）与盈亏平衡跌回 2.0 目标带（通胀交易退潮确认）。`}
-          color={ieLast !== null && ieLast <= 1.6 ? "#34d399" : ieTerm !== null && ieTerm > 0.5 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="流动性温度计（数量面）"
-          subtitle="放水叙事证伪 · RRP 弹药计"
-          values={nlVals.slice(-60)}
-          current={nlLast}
-          fmt={(v) => v.toFixed(2) + "T"}
-          status={
-            nlPct === null
-              ? { label: "加载中", tone: "warn" }
-              : nl12 !== null && nl12 > 0.3
-                ? { label: "放水段·无信号", tone: "ok" }
-                : nl12 !== null && nl12 < -0.3
-                  ? { label: "收水段·无信号", tone: "warn" }
-                  : nlPct > 0.8
-                    ? { label: "缓注·平庸带", tone: "warn" }
-                    : { label: "中带", tone: "ok" }
-          }
-          note={`v78 美国流动性三件套（WALCL 联储总资产 / TGA 财政部账户 / RRP 逆回购，周频 2002-12+ 1249 行→288 月末，零新数据）：净流动性 = WALCL − TGA − RRP，是 2020 时代风险资产的核心数量叙事。**主结论（大诚实否定）：「美联储放水 = 买股票」流行叙事全史证伪**——放水段（Δ12>+0.3T）标普 12 月 +13.8%/80% vs 收水段（Δ12<−0.3T）**+13.4%/93% 无差异**（收水正比例反而更高）；放水两半正比例翻转（94%→57%）；缓注平静带最平庸（+7.8%/72%）；水平分位 era 单调上行失效（2008+ 几乎总在 80%+ 分位，n=210 无信号）。机制三件：净流动性 vs 银行准备金 ρ+0.97 = **会计恒等镜像**（净流动性就是准备金，无新信息）；vs 标普同期 ρ**−0.33** = 放水是危机响应（同期股市在跌的救命钱，因果倒置）；vs 金融条件仅 −0.16（数量面与价格面 v75 弱耦合）。**RRP 是三件套唯一活信号**：RRP 大降（Δ12<−0.5T，货基资金流向风险资产）→ 标普 12 月 **+16.4%/100%**（n=17）vs RRP 大升 >+0.5T 仅 +1.0%/55%（对称两向）；收水段尾后 12 月 +13.0%/+27.9%（2019/2023 两段 = 收水结束即底部，n=2 定性）。当前 WALCL ${nlWLast !== null ? nlWLast.toFixed(2) + "T" : ""}（2022 峰 8.94T，QT −2.2T）− TGA ${nlTLast !== null ? nlTLast.toFixed(2) + "T" : ""} − RRP ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 净流动性 ${nlLast !== null ? nlLast.toFixed(2) + "T" : ""}（expanding ${nlPct !== null ? Math.round(nlPct * 100) + "% 分位" : ""}，12 月 Δ ${nl12 !== null ? (nl12 >= 0 ? "+" : "") + nl12.toFixed(2) + "T" : ""}）——QT 后缓注平庸带 × **RRP 已从 2.64T 峰归零至 ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 信号弹药耗尽**（未来 RRP 大降买点失效）× 准备金 ${"2.98T"}：数量面无信号时代，盯价格面（v75 金融条件）与 RRP 若重启回升（货基回流的逆风信号）。`}
-          color={nl12 !== null && nl12 > 0.3 ? "#94a3b8" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="日元温度计（套息·平仓计）"
-          subtitle="carry 甜点带 · 急升日元=平仓买点"
-          values={jpFx.vals.slice(-60)}
-          current={jpLast}
-          fmt={(v) => v.toFixed(1)}
-          status={
-            jpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : jp3 !== null && jp3 < -7
-                ? { label: "急升·平仓买点带", tone: "ok" }
-                : jp3 !== null && jp3 > 7
-                  ? { label: "大贬·顺风带", tone: "warn" }
-                  : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3
-                    ? { label: "carry 甜点带", tone: "ok" }
-                    : { label: "漂移·平庸带", tone: "ok" }
-          }
-          note={`v79 日元（DEXJPUS 日频 1971+ 14575 行→671 月末 + JP_10Y 组美日 10Y 利差，零新数据）：全球最大套息货币 × 传统避险标签的双核检验。**主发现一（急升日元 = 平仓买点，两半同向）**：3 月急升 <−7%（套息平仓恐慌）→ 标普 12 月 **+16.1%/89%**（n=18，前半 +12.1%/80%、后半 +17.5%/100%）——买恐慌家族第 5 个成员（v36 VIX/v39 FX/v69 EPU/v77 通缩带），V 形两端强中间弱（漂移 ±3 仅 +11.2%）；⚠ 2008-01/03 两段是恐慌中继（后 12 月 −40%），10/12 段为底，2024-08 套息大平仓后 12 月 +16.1% 是最近正例。**主发现二（carry 甜点带非线性）**：美日利差 1.5–3pp 时 carry 实得中位 **+5.01%**（日元反而升值 −2.9%/63% 双赚）vs 利差 >3pp 仅 +0.80%（+2.5% 贬但幅度远小于利差）vs <1.5pp −3.23%——利差越宽 carry 越瘦（贬值已定价），UIP 非线性；两半 >3pp 方向一致（+3.9/57% → +1.1/64%）。**主发现三（era 断点）**：日元极强 <20% 分位 2013 前 −2.2%/45% 延续强 vs **2013+ +10.9%/100% 贬**（安倍体制把极强锁成回归贬，体制内均值回归 n=30 但一次性浪潮，叙事级）。**诚实否定（避险标签月频证伪）**：日元 3 月动量 vs VIX 同期 ρ−0.12/领先 −0.03（不是恐慌计）、vs 金价 **ρ−0.38 反号**（避险双簧否定，金涨日元贬）、vs 标普同期 +0.09 同号（避险镜像否定）——「避险货币」只在事件采样成立，月频上日元与风险资产同向漂移；利差 vs FEDFUNDS ρ+0.60（carry 全由联储侧驱动，BOJ 1998 后钉零）。当前 ${jpLast !== null ? jpLast.toFixed(1) : ""}（expanding ${jpPct !== null ? Math.round(jpPct * 100) + "% 分位" : ""}，3 月 ${jp3 !== null ? (jp3 >= 0 ? "+" : "") + jp3.toFixed(1) + "%" : ""}）× 利差 ${jpSpread !== null ? (jpSpread >= 0 ? "+" : "") + jpSpread.toFixed(2) + "pp" : ""} **甜点带内**（历史 carry 实得 +5.01%）——套息仍在营业、无平仓警报（|3 月|<7%）：盯 3 月急升破 −7%（平仓买点触发器，2024-08 前例）与利差走阔破 3pp（carry 转瘦、贬值定价加深）。`}
-          color={jp3 !== null && jp3 < -7 ? "#34d399" : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3 ? "#60a5fa" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="劳动市场温度计（萨姆衰退计）"
-          subtitle="衰退触发器 11/12 · 初请最快信号"
-          values={lbU.vals.slice(-60)}
-          current={lbSahm}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
-          status={
-            lbSahm === null
-              ? { label: "加载中", tone: "warn" }
-              : lbSahm >= 0.5
-                ? { label: "萨姆触发·衰退确认", tone: "danger" }
-                : lbSahm >= 0.25
-                  ? { label: "预警带 0.25–0.50", tone: "warn" }
-                  : lbIcsaPct !== null && lbIcsaPct > 0.9
-                    ? { label: "初请恐慌·买点带", tone: "ok" }
-                    : { label: "安静带", tone: "ok" }
-          }
-          note={`v80 劳动市场全景（LFPR 参与率 1948+ 946 月 + UNRATE + ICSA 初请周频 1967+ 3124 行，零新数据）：v19 失业率主族的两个盲区拆解。**萨姆法则（诚实定案：衰退时点器，不是股市方向器）**——Sahm = 失业率 3 月均值 − 12 月低点 ≥0.50 触发：全史 14 时点捕捉 NBER 衰退 **11/12**（4 月内，仅 1959/2003 两假信号）**但股市 episode 完全抵消**：2008-01 触发后 12 月 **−40.1%** vs 2020-04 触发后 **+43.6%**（恐慌中继 vs 恐慌底），两半正比例 67%→100% 翻转——按引擎规则门槛（episode 一致性）否决，降级判读级：触发 = 衰退确认（宏观意义），不等于股市方向。**参与率崩 = 买恐慌第 6 成员（两半稳，98%）**：LFPR 12 月降 >0.5pp → 标普 12 月 **+14.6%/98%**（n=42，前半 +11.7%/97%、后半 +28.6%/100%）——工人被推出劳动力 = 联储宽松启动；带间 V 形：崩 98% > 升 72% > 平稳 77%。**初请 = 最快买恐慌信号（两半 95%/93%）**：ICSA >90% 分位 → 标普 **+21.6%/94%**（n=33）vs <20% 仅 +13.0%；2020 年初请首触比萨姆**领先 1 月**（周频 vs 月频）。隐性失业：失业率降 >0.3pp 的月份 21% 时间参与率同降（假改善嫌疑 n=72/348）；广义失业（加灰心工人）当前 6.3% vs 官方 4.1%（隐性 2.2pp）但前瞻力不优于官方（>8% 时 +14.0%/84% vs +14.2%/94%）——诚实否定；LFPR vs UNRATE 同期 ρ+0.27（水平同向漂移：老龄化结构主导，周期性只在变动层 −0.18）。当前 LFPR ${lbLfpr !== null ? lbLfpr.toFixed(1) + "%" : ""}（12 月 ${lbLfpr12 !== null ? (lbLfpr12 >= 0 ? "+" : "") + lbLfpr12.toFixed(1) + "pp" : ""}，疫情缺口 1.4pp 结构性退休）× 失业 ${lbUnrate !== null ? lbUnrate.toFixed(1) + "%" : ""} × **Sahm ${lbSahm !== null ? (lbSahm >= 0 ? "+" : "") + lbSahm.toFixed(2) + "pp" : ""}（离触发线 0.47pp 深度安静）** × 初请 ${lbIcsaLast !== null ? lbIcsaLast.toFixed(0) + "k" : ""}（${lbIcsaPct !== null ? Math.round(lbIcsaPct * 100) + "% 分位" : ""}，54 年人均最低区 = 劳动市场极强）——实体强 × 情绪冷（v74 信心冰点）的 2026 分裂画像：衰退触发器弹药充足，盯 Sahm 爬上 0.25 预警带与初请分位回升穿 80%（历史上最快警报）。`}
-          color={lbSahm !== null && lbSahm >= 0.5 ? "#f87171" : lbSahm !== null && lbSahm >= 0.25 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="消费温度计（储蓄垫计）"
-          subtitle="防御急升=买点 · 耗尽=虚假韧性"
-          values={ceS.vals.slice(-60)}
-          current={ceSav}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            ceSav === null
-              ? { label: "加载中", tone: "warn" }
-              : ceSav12 !== null && ceSav12 > 1.5
-                ? { label: "防御急升·买点带", tone: "ok" }
-                : ceSav12 !== null && ceSav12 < -1.5
-                  ? { label: "耗储蓄带", tone: "danger" }
-                  : ceSavPct !== null && ceSavPct > 0.8
-                    ? { label: "高储蓄·蓄水带", tone: "ok" }
-                    : ceSavPct !== null && ceSavPct <= 0.2
-                      ? { label: "耗尽区", tone: "warn" }
-                      : { label: "中带", tone: "ok" }
-          }
-          note={`v81 美国消费引擎（PSAVERT 储蓄率 1959+ 813 月全史 + REAL_DISP_INCOME 实际收入全史 + REAL_PCE 实际消费——⚠ 源数据仅 2007+ 非空，诚实披露；零新数据）：GDP 七成是消费，v74 检验了信心（说的），本族检验消费（做的）。**主发现（储蓄防御急升 = 买恐慌第 7 成员，两半稳）**：3 月均储蓄率 12 月升 >+1.5pp（防御模式启动）→ 标普 12 月 **+24.1%/91%**（n=46，前半 +20.4%/88%、后半 +25.7%/93%）vs 缓升带仅 +9.5%——居民集体囤垫子 = 恐慌顶点；储蓄率 >80% 分位 +28.6%/93%（n=14）同向。**耗储蓄带后半失效（翻转警报）**：12 月降 <−1.5pp（耗垫子）前半 +13.6%/100% → **后半 −0.4%/50%**——靠储蓄维持的消费在垫子变薄时失去股市顺风。**当前正处耗尽区（虚假消费韧性）**：储蓄率 ${ceSav !== null ? ceSav.toFixed(1) + "%" : ""}（vs 疫情前 2019 均值 7.3% = **−3.5pp**，12 月 Δ ${ceSav12 !== null ? (ceSav12 >= 0 ? "+" : "") + ceSav12.toFixed(1) + "pp" : ""} 仍在降）× 消费 YoY ${cePceY !== null ? (cePceY >= 0 ? "+" : "") + cePceY.toFixed(1) + "%" : ""} 稳 × 收入 YoY ${ceIncY !== null ? (ceIncY >= 0 ? "+" : "") + ceIncY.toFixed(1) + "%" : ""} 弱 × 缺口 ${ceGap !== null ? (ceGap >= 0 ? "+" : "") + ceGap.toFixed(1) + "pp" : ""}（消费远超收入）——**信心冰点（v74 说的）但没人多存钱（ρ−0.05 正交）**，消费稳靠垫子维持而垫子快没了：虚假韧性，收入回升或储蓄率触底是消费持续性的两个出口。**诚实否定**：消费是确认器不是领先器（vs GDP 同期 +0.68、GDP 领先 4 季 +0.69 > 消费领先 −0.14——投资先动消费后确认）；消费负增长衰退确认力弱（5/27，2020/2022 污染）vs 收入 YoY<0 稍强（14/93）；消费 >3% 过热带反而 +1.7%/55%（过热=顶部信号 n=49）；财富效应弱（vs 净资产 +0.35 同期、领先 −0.22 反号）。`}
-          color={ceSav12 !== null && ceSav12 > 1.5 ? "#34d399" : ceSavPct !== null && ceSavPct <= 0.2 ? "#f87171" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="贝弗里奇温度计（匹配效率计）"
-          subtitle="空缺×失业曲线 · quits 微观信心"
-          values={bvQ.vals.slice(-60)}
-          current={bvQuits}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            bvQuits === null
-              ? { label: "加载中", tone: "warn" }
-              : bvQuits > 2.5
-                ? { label: "敢辞过热·顶带", tone: "warn" }
-                : bvQuits <= 2.0
-                  ? { label: "冰封带·降温", tone: "warn" }
-                  : bvVU !== null && bvVU > 1.5
-                    ? { label: "偏热带", tone: "warn" }
-                    : { label: "平衡带", tone: "ok" }
-          }
-          note={`v82 贝弗里奇族（JOLTS 空缺/离职/雇佣 2000-12+ 310 月 + MFG 每周工时 1138 月 + 失业率组 V/U，零新数据）：v80 检验了就业数量，本族检验匹配效率与边际调整——2022-23 软着陆大辩论的复盘。**主发现一（贝弗里奇软着陆实锤）**：空缺-失业曲线 ρ 2010-19 **−0.98**（教科书）→ 2020-22 −0.65（疫情外移混乱）→ 2023+ **−0.86 回归**；空缺从 12.3M 峰（2022-03）降 39% 至 ${bvJoLast !== null ? bvJoLast.toFixed(2) + "M" : ""} 而失业仅 3.4→4.1%——Figura-Powell「空缺先降失业不升」路径真实兑现（萨姆规则也未触发，两者相容）。**主发现二（quits 反向顶带，era 锁定）**：离职率 >2.5%（劳动者最敢辞 = 实体最热）→ 标普 12 月 **−1.4%/45%**（n=22，集中 2021-22 通胀顶）——与 v81 消费 >3% 过热带 +1.7%/55% 同构：实体过热 = 股市顶，⚠ 单事件集中判读级；正常带 2–2.5% 最好 +13.6%/87%（n=113）。**主发现三（当前 quits 逼冰封线 = 微观信心同步降温）**：quits ${bvQuits !== null ? bvQuits.toFixed(1) + "%" : ""}（2021 峰 3.0% → 冰封线 2.0% 边缘，vs 疫情前 ~2.3% 偏低）——微观信心实值版（敢辞）与 v74 宏观信心冰点终于同向（ρ+0.24 弱但方向同步）；quits vs 空缺 ρ+0.78 景气双簧、vs EPU −0.11。**诚实否定**：V/U 水平带无强信号（松带两半 +10.4%/80% 与 +15.4%/84% 平庸）；MFG 工时 3 月降 >0.3h 衰退捕捉 4/26 太弱（但增 >+0.2h 衰退 0/49 + 正比例 92% 平稳顺风）；失业持续 27.1 周偏高（错配）但失业率 4.1% 低——长失业占比与总量低并存 = 结构错配非周期弱。当前 V/U ${bvVU !== null ? bvVU.toFixed(2) : ""} 平衡 × 工时 ${bvHLast !== null ? bvHLast.toFixed(1) + "h" : ""}（3 月 ${bvH3 !== null ? (bvH3 >= 0 ? "+" : "") + bvH3.toFixed(1) + "h" : ""} 无裁员首信号）× 初请 3% 分位（v80）——慢降温不是衰退型；盯 quits 跌破 2.0% 冰封线（微观信心确认）与工时 3 月降 >0.3h（零裁员调整首信号，历史后 6 月衰退月 4/26 + 标普 +19.6% 买点前例）。`}
-          color={bvQuits !== null && bvQuits > 2.5 ? "#f87171" : bvQuits !== null && bvQuits <= 2.0 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="财政温度计（r−g 滚雪球计）"
-          subtitle="利息负担 × 债务 × 增长消化"
-          values={fbIb.vals.slice(-100)}
-          current={fbIbLast}
-          fmt={(v) => v.toFixed(2) + "%"}
-          status={
-            fbRg === null || fbIbLast === null
-              ? { label: "加载中", tone: "warn" }
-              : fbRg > 1
-                ? { label: "滚雪球带", tone: "danger" }
-                : fbIbLast > 4
-                  ? { label: "重负回升带", tone: "warn" }
-                  : fbRg < 0 && fbIbLast < 3
-                    ? { label: "消化带", tone: "ok" }
-                    : { label: "过渡带", tone: "ok" }
-          }
-          note={`v83 财政赤字族（INTEREST_BURDEN 利息/GDP 1947+ 319 季 + US_DEBT_GDP 债务/GDP 1966+ 242 季 + FED_DEFICIT/GDP 1947+ + GS10，零新数据；⚠ FED_DEFICIT 源序列按收−支存负值，已翻正为赤字口径）：MMT vs 财政主导之辩的数据面。**主发现一（Blanchard 滚雪球算术史检成立）**：r>g 季（n=102）债务/GDP 年变动 **+1.68pp**、78% 升 vs r<g 季（n=136）仅 **+0.18pp**、51% 升——r−g 差主导债务动态，赤字只是放大器（r>g 且赤字 +1.85pp vs r<g 且赤字 +0.52pp）；年代看仅 1980s 出现长正段（+2.0pp 滚雪球年代），2010s 最负（−2.9pp 大消化）。**主发现二（赤字顺风带单调，反向解读）**：赤字/GDP 4–8% 扩张带标普 4 季 **+16.3%/89%**（n=35）> 战争级 >8% +12.1%/73%（n=15，前半 +8.0%/78% 后半 +20.5%/67% 两半都正）> 常态 +9.6% > 收敛 <2% 仅 +6.6%/62%——大赤字 = 财政注入顺流，且赤字 vs 产出缺口 ρ**−0.55**（n=310）凯恩斯反周期实锤（大赤字集中衰退期 = 自动稳定器，顺风带含反弹混杂非因果利好）；「挤出警报」利息负担 >3% 带反而 +16.4%/100%（n=13 全在 2023+，era 锁定判读级）。**主发现三（机制三项）**：赤字 vs 2s10s ρ**+0.36**（供给挤压期限溢价 → 曲线陡，n=201）✓ 经典传导；赤字 vs 金价 4 季 ρ**+0.42**（n=134）财政主导计季度动量成立（v40 金价实际利率主导的补证）；利息负担 vs GS10 ρ+0.80（利率的财政后果传导实锤）。**当前画像**：债务/GDP ${fbDebtLast !== null ? fbDebtLast.toFixed(0) + "%" : ""}（超二战峰 119%，2020 峰 133% 回落）× 利息负担 ${fbIbLast !== null ? fbIbLast.toFixed(2) + "%" : ""}（2022 低谷 2.34% 后持续回升，距 90s 峰 4.99% 不到 1pp）× 赤字/GDP ${fbDefR !== null ? fbDefR.toFixed(1) + "%" : ""}（4–8% 扩张带）× r−g ${fbRg !== null ? (fbRg >= 0 ? "+" : "") + fbRg.toFixed(1) + "pp" : ""}（GS10 ${fbGs !== null ? fbGs.toFixed(2) + "%" : ""} < 名义增长 ${fbGY !== null ? fbGY.toFixed(1) + "%" : ""}，增长仍在消化）——Blanchard 条件未破但利息负担回升段最陡，盯 r−g 转正（滚雪球带触发）与利息负担破 4.5%（90s 峰区）。`}
-          color={fbRg !== null && fbRg > 1 ? "#f87171" : fbIbLast !== null && fbIbLast > 4 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="速度温度计（MV 名义过热计）"
-          subtitle="流通速度 × M2 × 产出缺口"
-          values={vvV.vals.slice(-100)}
-          current={vvVLast}
-          fmt={(v) => v.toFixed(2)}
-          status={
-            vvV4 === null
-              ? { label: "加载中", tone: "warn" }
-              : vvMv !== null && vvMv > 8
-                ? { label: "名义过热带", tone: "warn" }
-                : vvV4 > 3
-                  ? { label: "转手加速·过热带", tone: "warn" }
-                  : vvV4 < -3
-                    ? { label: "囤积·买点带", tone: "ok" }
-                    : { label: "平稳带", tone: "ok" }
-          }
-          note={`v84 货币流通速度族（M2_VELOCITY 1959+ 271 季 0 null + M2 813 月 + CPIAUCSL + OUTPUT_GAP 311 季 + GDP/GS10，零新数据；月频序列按季末月对齐）：MV=PQ 恒等式的最后一项，v78 数量面/v83 财政面之后收口。**主发现一（通胀由 V 主导不由 M——2020-21 货币主义反例的定量定案）**：V 动量 vs CPI YoY ρ**+0.42** vs M2 动量仅 **+0.09**（n=267）；vs 名义增长 +0.54 vs +0.28——「印钱→通胀」在季度动量上基本死，转手意愿（需求热度）才是通胀腿；2020-21 案例复盘：M2 +25% 而 V 从 1.44 崩至 1.13（囤积/资产通胀非商品通胀），2022 V 回升才与通胀同爆。**主发现二（MV 名义过热带 = 股市顶，反向家族第 4 员）**：MV 合成动量 >+8%（名义 GDP 过热）→ 标普 4 季仅 **+2.4%/50%**（n=8 全在后半）vs 正常带 4–8% +11.4%/82%——与 v81 消费过热、v82 quits 过热同构：名义活动过热 = 股市顶；名义收缩 <0% 反而 +23.5%/100%（n=5，V 型买点）。**主发现三（V 两端带 U 形）**：V 动量 >+3%（转手加速）+21.1%/100%（n=10 后半）顺流；<−3%（囤积/陷阱）**+17.9%/91%**（n=23，前半 +15.7%/86% 后半 +19.4%/100% 两半稳——买恐慌同构）；最差是缓降带 −3~0 仅 +3.5%/59%（阴跌带）。**诚实否定**：产出缺口水平带区分度弱（偏热 +9.7% vs 偏冷 +11.6% 无序），缺口 >+2% 过热带可评窗口仅 1 季；V 水平分位无信号；V 动量 vs 标普前瞻 ρ−0.10。**机制**：Okun ρ−0.83 实锤（缺口-失业标准链）；V vs GS10 ρ+0.54（利率 = 持币机会成本方向正确）；V vs CPI 水平 ρ+0.17 弱（长期下行趋势污染）。**当前画像**：V ${vvVLast !== null ? vvVLast.toFixed(2) : ""}（2020 谷 1.13 回升 +26%，**vs 疫情前缺口 −1% 囤积已完全解除**——与 v81 储蓄耗尽同构）× 4 季动量 ${vvV4 !== null ? (vvV4 >= 0 ? "+" : "") + vvV4.toFixed(1) + "%" : ""} 平稳 × M2 动量 ${vvM4 !== null ? (vvM4 >= 0 ? "+" : "") + vvM4.toFixed(1) + "%" : ""} × MV 动量 ${vvMv !== null ? (vvMv >= 0 ? "+" : "") + vvMv.toFixed(1) + "%" : ""}（4–8% 正常带，离 8% 过热线远）× CPI YoY ${vvCpi !== null ? (vvCpi >= 0 ? "+" : "") + vvCpi.toFixed(1) + "%" : ""} × 缺口 ${vvOgLast !== null ? (vvOgLast >= 0 ? "+" : "") + vvOgLast.toFixed(1) + "%" : ""}（偏热未过热）——名义端健康不过热；盯 MV 动量破 +8%（名义过热带，历史上股市顶）与 V 动量破 −3%（囤积买点带）。`}
-          color={vvMv !== null && vvMv > 8 ? "#f87171" : vvV4 !== null && vvV4 < -3 ? "#34d399" : "#94a3b8"}
-        />
-        <GaugeCard
-          title="曲线温度计（un-inversion 计）"
-          subtitle="2s10s 倒挂计时 · 陡峭化警报"
-          values={cvSp.vals.slice(-240)}
-          current={cvSpLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
-          status={
-            cvSpLast === null
-              ? { label: "加载中", tone: "warn" }
-              : cvD12 !== null && cvD12 > 1
-                ? { label: "急陡·警报带", tone: "danger" }
-                : cvSpLast < 0
-                  ? { label: "倒挂带·计时中", tone: "warn" }
-                  : cvWasInv && cvSpLast < 1
-                    ? { label: "回正观察带", tone: "warn" }
-                    : { label: "正常带", tone: "ok" }
-          }
-          note={`v85 曲线倒挂族（US_2Y10S_SPREAD 1976+ 12614 日 0 null 月均化 + DGS2/10/30 + FEDFUNDS，零新数据）：史上最著名衰退领先器的 2022-26 悬案解剖。**主发现一（倒挂悖论大诚实否定）**：倒挂月标普后 6 月 **+7.9%/95%** vs 正挂月 +5.1%/72%——倒挂期股市反而更强；浅倒挂带 12 月 +14.3%/90% 全带最好——「倒挂=卖股」证伪（与 v78 放水叙事否定同款），倒挂是债市事件不是股市卖信号。**主发现二（un-inversion 计时器 + 首个失败案例）**：真倒挂（≥10 月）回正后衰退 lag 中位 6–9 月（1989-90 组 12/9/3、2000 组 1、2006-07 组 20/8/6；双谷型 1980/81 衰退先到）；**2022-07→2024-08 倒挂 26 月史上最长**（超 1978 的 20 月）最深 −0.93pp，回正后至今 26 月无衰退 = 真倒挂组**首个失败案例**，且同期标普 12 月 +16.1% 市场也未定价——解释腿与 v82/v84 对话：贝弗里奇软着陆（空缺 −39% 失业不升）+ V 回补囤积解除 + 缺口仅 +1.7% 未过热 = 「无衰退倒挂」，倒挂指标从必然领先器降级为概率抬升器。**主发现三（bear steepener = 2008 一役记忆，判读级）**：12 月陡峭化 >+1pp 全样本 −5.4%/38%（n=21）但 **19/21 集中 2007-12 段**（GFC），2013/2021 复现时 +6~+20% 反转——急陡警报是 2008 的记忆不是稳态规律；FF>GS10 政策倒挂 +20.3%/100%（n=13 买恐慌同构：激进救市=底部区）；两条倒挂计 ρ−0.89 共线留一条即可。**诚实否定**：slope 水平 vs 标普前瞻 ρ−0.07；butterfly 曲率带区分度弱（高曲率 +10.3%/100% n=18 era 锁定）。**当前画像**：2s10s ${cvSpLast !== null ? (cvSpLast >= 0 ? "+" : "") + cvSpLast.toFixed(2) + "pp" : ""}（2024-08 回正后缓陡，12 月 Δ ${cvD12 !== null ? (cvD12 >= 0 ? "+" : "") + cvD12.toFixed(2) + "pp" : ""} 无急陡警报）× 2s ${cvG2 !== null ? cvG2.toFixed(2) + "%" : ""}/10s ${cvG10 !== null ? cvG10.toFixed(2) + "%" : ""}/30s ${cvG30 !== null ? cvG30.toFixed(2) + "%" : ""} × butterfly ${cvBf !== null ? (cvBf >= 0 ? "+" : "") + cvBf.toFixed(2) : ""} 中性 × FF ${cvFfLast !== null ? cvFfLast.toFixed(2) + "%" : ""} 政策正常化——回正已 26 月、无急陡，曲线侧衰退警报解除（与 v80 萨姆安静、v82 慢降温一致）；盯 12 月急陡 >+1pp（2008 型 bear steepener 复现）与再倒挂。`}
-          color={cvD12 !== null && cvD12 > 1 ? "#f87171" : cvSpLast !== null && cvSpLast < 0 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="住房温度计（利率传导计）"
-          subtitle="开工 × 许可 × 房贷利率"
-          values={hsH.vals.slice(-120)}
-          current={hsH.m.get(hsK ?? "") ?? null}
-          fmt={(v) => Math.round(v).toString() + "k"}
-          status={
-            hsHy === null
-              ? { label: "加载中", tone: "warn" }
-              : hsHy < -20
-                ? { label: "住房衰退带", tone: "danger" }
-                : hsPy !== null && hsPy < -15 && hsHy < 0
-                  ? { label: "双降·预警带", tone: "warn" }
-                  : hsHy > 15
-                    ? { label: "景气带", tone: "ok" }
-                    : { label: "平稳带", tone: "ok" }
-          }
-          note={`v86 住房族（HOUST 1959+ 814 月 0 null + PERMITS 1960+ 802 月 + MORTGAGE30 1971+ 2904 周 0 null，零新数据）：利率传导最敏感部门 × 最大乘数部门。**主发现一（住房是衰退放大器非触发器）**：8 场衰退中 6 场衰退内开工最深跌 **−38%~−55%**（1969 −38.7 / 1973 −48.4 / 1980 −50.6 / 1981 −45.5 / 1990 −48.5 / 2007 −54.8）；例外两场：2001 仅 −0.9%（科技衰退住房旁观）、2020 −26.4%（封锁机械效应）；2007 是唯一住房先触发（前 12 月已 −17.3%）——住房崩通常与衰退同爆而非领先。**主发现二（升息压住房不压股市）**：房贷利率 12 月升 >+1pp → 开工 YoY 中位 **−8.2%**（n=24）但标普 12 月 **+18.0%/96%**——利率传导到实体住房而不传导到股市（2004-06/2013-14/2021 温和升息期股市皆强）；利率敏感度年代减半：开工 vs GS10 ρ 1980s **−0.40** → 2010s+ **−0.20**（供给约束年代住房钝化）；实际房贷利率 vs 开工 ρ+0.04 无信号（名义利率动量才是传导腿）。**主发现三（衰败带前坏后好翻转，不进引擎）**：开工 YoY<−20% 住房衰退带前半 −0.7%/50%（n=34，GFC 段）→ 后半 +24.2%/100%（n=3 仅疫情 V）；许可崩 <−15% 同款翻转（前半 −0.7%/50% n=42 → 后半 +22.7%/100% n=7）——半样本不一致，判读级；许可 vs 开工同期 ρ+0.88 领先性 0 月（现代供应链下纸面与开工同步，许可不是领先腿）；开工景气带 >+15% 两半都好（+14.5%/97% & +13.5%/75% 顺流确认器）。**当前画像**：开工 ${hsK && hsH.m.get(hsK) !== undefined ? Math.round(hsH.m.get(hsK) as number) + "k" : ""}（YoY ${hsHy !== null ? (hsHy >= 0 ? "+" : "") + hsHy.toFixed(1) + "%" : ""}，**vs 2019 均值 1292k 缺口 +1%——7.19% 高利率下开工竟回到疫情前水平，「住房冻结」叙事未兑现**）× 许可 ${hsK && hsP.m.get(hsK) !== undefined ? Math.round(hsP.m.get(hsK) as number) + "k" : ""}（YoY ${hsPy !== null ? (hsPy >= 0 ? "+" : "") + hsPy.toFixed(1) + "%" : ""} 转降 = 短周期暗线）× 房贷利率 ${hsMLast !== null ? hsMLast.toFixed(2) + "%" : ""}（12 月 Δ ${hsMD12 !== null ? (hsMD12 >= 0 ? "+" : "") + hsMD12.toFixed(2) + "pp" : ""}）× 实际房贷利率 +3.1%（vs 1983 峰 +11.4%）——与 v82 慢降温一致：住房不冷不热；盯开工 YoY 破 −20%（住房衰退带）与许可 YoY 破 −15% 且开工转负（双降预警）。`}
-          color={hsHy !== null && hsHy < -20 ? "#f87171" : hsPy !== null && hsPy < -15 && hsHy !== null && hsHy < 0 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="实体活动温度计（CFNAI 衰退计）"
-          subtitle="CFNAI-MA3 × ISM × 工业生产"
-          values={raCf.vals.slice(-120)}
-          current={raCfLast}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
-          status={
-            raCf3 === null
-              ? { label: "加载中", tone: "warn" }
-              : raCf3 < -0.7
-                ? { label: "衰退级增长带", tone: "danger" }
-                : raCf3 < -0.2
-                  ? { label: "趋势下带", tone: "warn" }
-                  : raCf3 > 0.2
-                    ? { label: "趋势上带", tone: "ok" }
-                    : { label: "趋势正中带", tone: "ok" }
-          }
-          note={`v87 实体活动综合族（CFNAI 1967+ 715 月 0 null = 85 指标加权 everything index + US_ISM_PMI 1970+ 669 月 + INDPRO 1919+ 1294 月世纪腿，零新数据）：衰退计工业标准的全面史检。**主发现一（NBER 捕捉 8/8 零误报）**：CFNAI-MA3 <−0.7 官方衰退线在 8 场 NBER 衰退 ±3 月窗内全部触发、且 1967+ 无一次无衰退支持的触发段——零误报确认器；但它与衰退同爆而非领先（确认器不是警报器），触发时平均已处衰退下半场。**主发现二（实体越差股市越好，完美单调）**：MA3 带 vs 标普 12 月前瞻单调递增——<−0.7 带 **+22.2%/68%**（n=19）→ 趋势下 +13.3%/80% → 趋势中 +13.1%/86% → **趋势上反而最弱 +7.6%/75%**；ISM 更极致：PMI<45 深衰带 **+26.7%/100%**（前半 +22.9%/100% 后半 +38.4%/100% 零例外）→ >55 强带 +6.8% 最差；IP 世纪腿同款（<−5% +23.5%/96% → >+4% +6.1%）——与 v81 消费过热/v84 MV 过热同构的反向家族第 5 员：实体深衰=股市买点（买恐慌轴第 8 员），实体过热=股市平庸。**主发现三（机制链闭合）**：CFNAI vs 失业 6 月Δ ρ−0.59（实体-劳动链 ✓）；PMI vs CFNAI ρ+0.72 快慢一致；ISM 制造 vs 非制造 ρ+0.70~0.78（制造业占 GDP 仅 11% 但信号未失效、结构转移下仍同步）；非制 <45 带 +30.0%/100%（n=9）。**诚实项**：<−0.7 带后半 n=4 基本是 2020 V 型（n=19 样本小且事件聚集）；可评窗 2004+ 仅含 3 场衰退；ISM 已停更 2025-09（交付滞后，卡片 ISM 读数为 14 月前）。**当前画像**：CFNAI ${raCfLast !== null ? (raCfLast >= 0 ? "+" : "") + raCfLast.toFixed(2) : ""} / MA3 ${raCf3 !== null ? (raCf3 >= 0 ? "+" : "") + raCf3.toFixed(2) : ""}（2026-09，官方线 −0.70/−0.20，**趋势正中——实体既不过热也无衰退迹象**）× ISM 制造 ${raPmiLast !== null ? raPmiLast.toFixed(1) : ""}（2025-09 停更前读数，收缩区）× IP YoY ${raIpY !== null ? (raIpY >= 0 ? "+" : "") + raIpY.toFixed(1) + "%" : ""} 正常——三腿与 v80 劳动极强、v86 住房回 2019 一致：**实体面平稳、衰退计安静**；盯 MA3 破 −0.2（趋势下=逼近线）与 −0.7（衰退级=8/8 确认器触发，历史此后 12 月 +22% 是反弹起点而非卖点）。`}
-          color={raCf3 !== null && raCf3 < -0.7 ? "#f87171" : raCf3 !== null && raCf3 < -0.2 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="信贷温度计（金融化计）"
-          subtitle="消费信贷 × 银行信贷 × 信贷/GDP 缺口"
-          values={bkCc.vals.slice(-120)}
-          current={bkCcK ? (bkCc.m.get(bkCcK) ?? null) : null}
-          fmt={(v) => (v / 1e3).toFixed(0) + "k"}
-          status={
-            bkCcY === null
-              ? { label: "加载中", tone: "warn" }
-              : bkCcY >= 8
-                ? { label: "信贷热带", tone: "danger" }
-                : bkCcY < 0
-                  ? { label: "去杠杆·买点带", tone: "ok" }
-                  : bkCcY < 3
-                    ? { label: "低增带", tone: "ok" }
-                    : { label: "正常带", tone: "ok" }
-          }
-          note={`v88 信贷周期族（CONSUMER_CREDIT 1943+ 1005 月 0 null 世纪腿 + BANK_CREDIT 1973+ 2811 周 0 null + CREDIT_TO_GDP 季频 BIS 式缺口，零新数据）：金融周期 literature 核心主张的美国单国检验。**主发现一（信贷热=股市顶，反向家族第 6 员）**：消费信贷 YoY >8% 信贷热带标普 12 月 **−9.3%/38%**（n=8，后半 −9.3%/29%）vs 去杠杆 <0% 带 **+16.3%/97%**（前半 +14.2%/95% 后半 +26.1%/100% 两半稳）——信贷过热与 v81 消费过热/v84 MV 过热/v87 实体过热同构：融资端透支=股市顶，信贷收缩=买点（买恐慌轴第 9 员）；银行信贷同款（收缩 +17.3%/95% vs 强扩张 >8% +6.8%/68%）且收缩月 0% 处衰退内（收缩发生在衰退后修复期=确认器反向）。**主发现二（credit gap 衰退领先器在美国降级）**：信贷/GDP 缺口（10 年滚动偏离）去杠杆 <−3pp +16.3%/100% vs 繁荣 >+3pp +9.9%/75%，但衰退前 24 月曾处繁荣带仅 **3/8**——BIS 缺口主张源于跨国危机样本，美国单国仅 2007 一场信贷危机，缺口是画像不是警报器。**主发现三（金融化世纪斜率）**：信贷/GDP 40.6%（1973-83）→ 74.0%（2020 峰）→ 59.8%（当前）；消费信贷 YoY 年代中枢单调下台阶 12.1%（1950s）→ 3.4%（2020s）——消费者加杠杆速度结构性降速；世纪 4 段去杠杆（1944 战时管制谷 −17.9%、1991、2009-11 21 月、2020）。**机制诚实项**：银行信贷 vs 失业 ρ−0.17 弱、vs GS10 ρ+0.07 无（信贷不受利率驱动、也非实体主驱动——与 v86 住房钝化同构）；消费信贷 vs 零售 ρ+0.36 融资腿存在但不主导（v81 储蓄耗尽同框）；热带 n=8 小且前半 n=1。**当前画像**：消费信贷 YoY ${bkCcY !== null ? (bkCcY >= 0 ? "+" : "") + bkCcY.toFixed(1) + "%" : ""}（正常带下沿贴线）× 银行信贷 YoY ${bkBcY !== null ? (bkBcY >= 0 ? "+" : "") + bkBcY.toFixed(1) + "%" : ""} 正常 × 信贷/GDP ${bkCgLast !== null ? bkCgLast.toFixed(1) + "%" : ""}（缺口 ${bkGap !== null ? (bkGap >= 0 ? "+" : "") + bkGap.toFixed(1) + "pp" : ""} 首次深去杠杆区）——**后金融化时代画像：信贷不热**，与 v84 V 囤积解除、v81 储蓄耗尽一致；盯消费信贷 YoY 破 +8%（信贷热带=反向家族警报）与缺口回升破 +3pp（繁荣带）。`}
-          color={bkCcY !== null && bkCcY >= 8 ? "#f87171" : bkCcY !== null && bkCcY < 0 ? "#34d399" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="核心通胀温度计（供给冲击计）"
-          subtitle="核心 PCE × 总−核心剪刀差 × 真实耐用品"
-          values={pcCore.vals.slice(-120)}
-          current={pcCoreY}
-          fmt={(v) => v.toFixed(2) + "%"}
-          status={
-            pcSc === null || pcCoreY === null
-              ? { label: "加载中", tone: "warn" }
-              : pcSc > 1
-                ? { label: "供给冲击带", tone: "danger" }
-                : pcSc < -1
-                  ? { label: "供给侧通缩带", tone: "warn" }
-                  : pcCoreY >= 3.5
-                    ? { label: "热通胀·目标远带", tone: "warn" }
-                    : { label: "目标上方·中性带", tone: "ok" }
-          }
-          note={`v89 核心通胀族（PCEPILFE 1959+ 813 月 0 null = 美联储 2% 目标官方口径 + PCEPI + DURABLES_PCE，零新数据）：政策 anchor 指标本体首次直检。**主发现一（通胀水平不定价，大诚实否定）**：核心 PCE 带对标普 12 月前瞻几乎零分辨——通缩 <1.5% +13.2%/87% / 目标区 +10.8%/81% / 偏热 +14.8%/88% / 热通胀 ≥3.5% +12.0%/66%，无单调结构；与 v84「通胀由 V 主导不由水平主导」呼应：盯通胀动量别盯通胀水平。**主发现二（剪刀差供给冲击计，本族最强）**：总−核心 >+1pp 供给冲击带标普 12 月 **+0.9%/52%** vs 中性带 +13.8%/88%——13pp 裂口；且冲击次年总 PCE −2.7pp（供给侧冲击自然消退 = transitory 一侧定量证据）；但前半 −9.4%/43%（n=21，油价冲击叠 GFC era 锁定）vs 后半 +6.1%/75%（n=8）半样本翻转，判读级不进引擎；供给侧通缩 <−1pp（能源跌）+12.1%/74% 且次年 +2.0pp（能源跌多在衰退后段=需求弱）。**主发现三（菲利普斯三段死亡 + Fed 不盯通胀第三证）**：核心 PCE vs 失业 ρ 1960-89 **+0.45** → 1990-2019 −0.02 → 2020-26 **−0.62**（现代反转=滞胀形态，与 v76 工资→通胀 era 死亡互证）；核心 PCE ≥2.5% 时 FF 12 月Δ 中位 **−0.09pp** vs <2.5% 时 +0.05pp——美联储对通胀本体无反应，反应函数在工资（v76 +2.05pp）与产能（v70 +1.49pp）；两口径 ρ+0.92（CPI 中位高 0.32pp 庇护所权重）。**耐用品腿（利率敏感第二部门）**：景气带 >+5% +2.9%/59% 最差（前半 +5.0%/100% n=8 vs 后半 −0.4%/48% n=33 翻转判读级）；8/8 衰退内真实耐用品全跌（−4.2%~−21.1%，同步放大器与 v86 住房同构不领先）；vs 房贷利率 ρ−0.21 比住房更钝。**当前画像**：核心 PCE ${pcCoreY !== null ? pcCoreY.toFixed(2) + "%" : ""}（目标上方 1.1pp、2020s 中枢 3.3% 新常态）× 总 PCE ${pcTotY !== null ? pcTotY.toFixed(2) + "%" : ""} × 剪刀差 ${pcSc !== null ? (pcSc >= 0 ? "+" : "") + pcSc.toFixed(2) + "pp" : ""} 温和供给压力（未到 +1pp 冲击带）× 真实耐用品 YoY ${pcDurRY !== null ? (pcDurRY >= 0 ? "+" : "") + pcDurRY.toFixed(1) + "%" : ""} 正常——与 v76 工资降速、v77 市场赌回落一致：通胀粘在 3% 但驱动在退；盯剪刀差破 +1pp（供给冲击带=52% 逆风带）与核心破 3.5%（热通胀·目标远带）。`}
-          color={pcSc !== null && pcSc > 1 ? "#f87171" : pcSc !== null && pcSc < -1 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="利润温度计（资本份额计）"
-          subtitle="NIPA 利润 × 利润/GDP 份额 × 80 年分位"
-          values={pfCp.vals.slice(-120)}
-          current={pfShare}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            pfY === null || pfShare === null
-              ? { label: "加载中", tone: "warn" }
-              : pfY >= 15
-                ? { label: "利润热·股市毒带", tone: "warn" }
-                : pfY < -10
-                  ? { label: "利润衰退·买点带", tone: "ok" }
-                  : { label: "正常带", tone: "ok" }
-          }
-          note={`v90 企业利润族（CORP_PROFITS NIPA 真值口径 1946+ 314 季 + GDP，零新数据）：v62 市场隐含盈利的美国真值对照。**主发现一（利润份额 80 年史高活体）**：利润/GDP ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} = **1946 以来最高（${pfSharePct !== null ? Math.round(pfSharePct) + "" : ""}% 分位，1986 谷 3.7% → 2026 峰 13.1% 四十年翻倍）**——年代中枢 5.3%（1980s）→ 10.4%（2010s）→ 11.5%（2020s），与 v76 工资停滞完美镜像（劳动份额下降=资本份额上升）；机制腿：份额 vs GS10 ρ**−0.54**——高利率=资本份额谷（1980s 5.3% × GS10 两位数）、低利率=资本份额峰，「金融压制/低利率把分配从劳动转向资本」的定量骨架。**主发现二（利润热=股市毒，半样本翻转）**：利润 4 季 YoY >+15% 热带标普 12 月前半 +12.0%/98%（n=45）→ 后半 **−9.2%/27%**（n=15）——翻转不进引擎，但与 v62 市场口径「盈利顶 >+20% → 上证 −17.1%」同构：现代利润高增长不再推升股市（分配红利见顶 + 低基数效应）；当前利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""} 正处热带 × 标普 12 月已实现仅 +0.9% = 后半模式活体现场。**主发现三（利润衰退=买点，买恐慌轴第 10 员）**：利润衰退 <−10% 带 +20.4%/100%（前半 100% 后半 100% n=12 零例外，分子崩=底部区）；12 场衰退 10 场衰退内利润崩 −9%~−46%（GFC −46% 最深，例外 1990 +4.3%/2020 −2.0% 现代韧性）；前 6 月利润动量 8/12 为正 = 利润与衰退同爆不领先（与 v87 CFNAI 同款确认器）；利润 β 4.4x 放大（std 15.6pp vs GDP 3.5pp）。**诚实项**：份额带对股市无单调（高份额 +14.0%/76% vs 低份额 +8.4%/83%，前半 +17.9%/100% 后半翻转）——分配失衡不伤害股市（股市就是资本）；当前 +26.6% 含 2025-06 低基数效应；热带 n=15 小。**当前画像**：利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""}（${pfK ?? ""}）热带 × 份额 ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} 80 年史高 × GS10 5.13%——**资本份额极值年代**（税改+低利率+议价权三红利叠加）；盯份额回落（分配再平衡拐点=股市结构逆风）与利润 YoY 破 −10%（衰退买点带）。`}
-          color={pfY !== null && pfY >= 15 ? "#fbbf24" : pfY !== null && pfY < -10 ? "#34d399" : "#34d399"}
-        />
-        <GaugeCard
-          title="中美联动温度计（脱钩计）"
-          subtitle="滚动 12 月相关 × 上证/标普比值"
-          values={lnSh.vals.slice(-120).map((v, i) => v)}
-          current={lnCorr}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
-          status={
-            lnRatioPct === null
-              ? { label: "加载中", tone: "warn" }
-              : lnRatioPct > 80
-                ? { label: "相对泡沫带", tone: "danger" }
-                : lnRatioPct < 20
-                  ? { label: "史低棘轮带", tone: "warn" }
-                  : { label: "脱钩常态带", tone: "ok" }
-          }
-          note={`v91 中美联动族（CN_SHCOMP 1990+ 36 年 × US_SPX，可评重叠 2004+ 274 月，零新数据）：全球因子 vs 本地因子的 A 股定价分野首次直检。**主发现一（美股→A 股月度传导三年代全零，大诚实否定）**：SPX 3 月回报 vs A 股次 3 月 ρ 2005-14 **−0.00**、2015-19 **−0.10**、2020-26 **−0.05**——月度尺度上美股对 A 股零领先信息（「美股涨 A 股跟涨」叙事定量证伪；隔夜情绪或有、月度没有）；美股上月跌 >5% 时 A 股次月反而 **+1.4%**（独立超跌反弹）。**主发现二（单向棘轮：极贵崩、极便宜不涨）**：上证/标普比值 >80 分位（>2.06）→ A 股 12 月 **−16.5%/23%**（2007/2015 双顶确认，与 v34 ERP/v59 大小盘钟同构相对贵=卖）；**<20 分位（<0.84）→ 仅 +1.2%/55% 均值回归失败**——A 股相对便宜不是买点（价值陷阱 20 年），比值是单向棘轮不是钟摆。**主发现三（当前史低活体）**：比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} = **${lnRatioPct !== null ? Math.round(lnRatioPct) + "" : ""}% 分位**（2007 峰 3.84 → 2026-10 史低 0.47，**−87%**；近 10 年 −65%）——A 股 vs 美股超长期跑输幅度史无前例。**相关体制诚实项**：滚动 12 月相关年代稳定 +0.28~+0.39；体制带前半/后半完全翻转（高相关前半 −16.2%/19% 2008 危机体 vs 后半 +8.0%/83% 共振体）判读级；机制腿：相关 vs VIX ρ+0.26 弱（恐慌略趋同）、vs 美元 ρ+0.02 零；高相关体制下美股上月跌 >3% → A 股当月 −0.6% vs 低相关体制 +1.5%（体制放大存在但 n=13 小）。**当前画像**：滚动相关 ${lnCorr !== null ? (lnCorr >= 0 ? "+" : "") + lnCorr.toFixed(2) : ""}（偏高·再挂钩中）× 比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} 史低棘轮带 × 上证 12 月 ${lnSh12 !== null ? (lnSh12 * 100 >= 0 ? "+" : "") + (lnSh12 * 100).toFixed(1) + "%" : ""} vs 标普 ${lnSpx12 !== null ? (lnSpx12 * 100 >= 0 ? "+" : "") + (lnSpx12 * 100).toFixed(1) + "%" : ""} × VIX 28.4——史低比值 + 再挂钩 = 美股若回撤 A 股难独善；盯比值 >0.84（脱离棘轮带=修复开始）与相关破 0.6（全球一体=美股回调放大器）。`}
-          color={lnRatioPct !== null && lnRatioPct > 80 ? "#f87171" : lnRatioPct !== null && lnRatioPct < 20 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="估值世纪钟（棘轮计）"
-          subtitle="巴菲特指标 78 年 × 股债性价比"
-          values={bfBf.vals.slice(-120)}
-          current={bfPct}
-          fmt={(v) => v.toFixed(0) + "%"}
-          status={
-            bfPct === null
-              ? { label: "加载中", tone: "warn" }
-              : bfPct >= 99
-                ? { label: "史高棘轮带", tone: "warn" }
-                : bfPct >= 80
-                  ? { label: "高位棘轮带", tone: "warn" }
-                  : bfPct >= 20
-                    ? { label: "中位带", tone: "ok" }
-                    : { label: "深 value 带", tone: "ok" }
-          }
-          note={`v92 估值世纪钟族（BUFFETT 非金融股权市值/GDP 1947+ 315 季 78 年 × EARNINGS_YIELD × GS10，零新数据）：巴菲特称「任何时刻可能是最佳单一估值指标」——美股估值侧首次直检。**主发现一（世纪棘轮，不是钟摆）**：年代中枢 51%（1950s）→ 73 → 51 → 44（1980s 谷）→ 83（1990s）→ 106 → 128 → **194%（2020s）**——90 年代起每代都比上代贵，2020s 中枢 = 1950s 的 3.8 倍；1982 谷 32% → 当前 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""} **全史最高就是现在**（8 倍摆幅）。**主发现二（大诚实否定：估值不择时）**：>90% expanding 分位带（n=200）标普 12 月 **+12.0%/81%**——与市场整体无异，且前半 +9.0%/77% vs 后半 **+13.8%/83% 更贵反而更好**；FED model（E/Y−GS10 >+2pp 股远便宜带 n=239）+11.6%/80% vs 中性带 +15.8% 同样无分辨力；「高估值×高利率双杀」象限 12 月 +12.0%/84% vs 高估值×低利率 +12.4%/79% **双杀不存在**——估值是背景变量不是择时变量（12 月尺度零分辨力，世纪棘轮下 76% 时间都在 >90% 分位=分位被结构性污染）。**主发现三（机制三骨架）**：巴菲特 vs GS10 ρ**−0.59**——低利率抬估值 78 年定量证据，与 v90 利润份额 vs GS10 ρ−0.54 孪生（低利率同时抬资本份额×估值倍数=40 年金融化一体两面）；大牛市分解：标普 4 季涨 >15% 时（n=32）估值贡献 **+15.6%** vs 盈利贡献 +7.5%——**大牛市 2/3 靠估值扩张**（牛=估值现象非盈利现象）；均值回归死亡：高于均值连续 **142 季=36 年**（1990 至今未破）——「估值会回归均值」在世时间内从未发生。**当前画像**：巴菲特 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""}（${bfPct !== null ? Math.round(bfPct) + "" : ""}% 分位史高）× E/Y ${bfEyLast !== null ? bfEyLast.toFixed(2) + "%" : ""} ≈ GS10 ${bfGsLast !== null ? bfGsLast.toFixed(2) + "%" : ""}（股债差 ${bfFed !== null ? (bfFed >= 0 ? "+" : "") + bfFed.toFixed(2) + "pp" : ""} 打平）× 标普 12 月 +0.9% 横盘——贵且不涨；股债差从长期 +2pp 以上收窄到打平 = 相对口径吸引力正常化中；盯 E/Y 跌破 GS10（股债差转负=债优于股的历史罕见区）与利润份额回落（v90：分配拐点=倍数坍塌引信）。`}
-          color={bfPct !== null && bfPct >= 80 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="生产率引擎（引擎计）"
-          subtitle="NFB 生产率 78 年 × 分配缺口"
-          values={prP4Series.slice(-120)}
-          current={prP4}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            prP4 === null
-              ? { label: "加载中", tone: "warn" }
-              : prP4 >= 3
-                ? { label: "引擎全开", tone: "ok" }
-                : prP4 >= 2
-                  ? { label: "强跑带", tone: "ok" }
-                  : prP4 >= 1
-                    ? { label: "中间带（最弱）", tone: "warn" }
-                    : { label: "停滞反弹窗", tone: "warn" }
-          }
-          note={`v93 生产率族（PROD_NFB 非农企业产出/小时 × ULC_NFB 单位劳动成本 × REAL_COMP 实际报酬/小时，1947+ 319 季 78 年，零新数据）：工资（v76）+利润（v90）+生产率三角闭合——分配恒等式活体检验。**主发现一（世纪三线）**：黄金时代 1950s 生产率 +2.8×实际工资 +3.1（工资跑赢=劳动份额 1960 峰）→ 1970s 崩塌（生产率 1.9×ULC 6.1=滞胀根源，1974 生产率 −2.2 全史最差）→ 2000s IT 复兴尾焰 2.7 → 2010s 大停滞 1.3 → 2020s 回升 2.3；实际工资年代中枢 1950s 后 70 年从未重上 +1.3——**劳动的世纪失速**。**主发现二（引擎确认器，非单调 U 型）**：生产率 >3% 加速带 → 标普 12 月 **+14.2%/96% 正比例**（n=53 仅 2 次负，全场最高之一；半样本 100%/93% 稳健）；中间带 1~2% 反而最弱 +6.7%/74%，停滞带 <1% +14.2%/83%（多为衰退后反弹窗）——两端好中间弱，生产率是顺风确认器不是择时器（可评窗 2004+ 263 月，受标普序列起点限制）。**主发现三（分配恒等式闭合）**：缺口（生产率−实际工资增速）>1pp → 此后 12 月利润份额 **+4.6%**（n=403）vs 工资跑赢 >1pp **−7.6%**（n=150），ρ=+0.39（n=940）；劳动份额（实际报酬/生产率）当前 ${prLabLast !== null ? prLabLast.toFixed(1) : ""} = **1947 以来全史最低**（${prLabPct !== null ? Math.round(prLabPct) + "" : ""}% 分位，1960 峰 162.6 → −44%）——v90 利润份额 13.1% 史高的完美镜像。**ULC 腿**：ULC >3.5% → 此后 12 月 CPI +4.4% vs <0 带 +1.9%（v4「ULC 热是粘性 CPI 最强领先」世纪重确认）；股市正比例 94%→70% 成本挤压。**机制诚实项**：生产率 vs GS10 ρ=−0.15——「生产率抬自然利率」世纪口径不成立（加速多发生在衰退后宽松期，与利率周期混淆）；vs 利润 YoY ρ=+0.32；78 年 15 次加速 episode 含 2023-12。**当前画像**：AI 加速 2023-12 现形（峰 +3.5%）→ 已退潮至 ${prP4 !== null ? (prP4 >= 0 ? "+" : "") + prP4.toFixed(1) + "%" : ""}（强跑带非加速带）；ULC ${prU4 !== null ? (prU4 >= 0 ? "+" : "") + prU4.toFixed(1) + "%" : ""} 偏热下沿 × 实际工资 ${prC4 !== null ? (prC4 >= 0 ? "+" : "") + prC4.toFixed(1) + "%" : ""} → 缺口 ${prGap !== null ? (prGap >= 0 ? "+" : "") + prGap.toFixed(1) + "pp" : ""} 生产率跑赢=利润份额仍在扩张通道、劳动份额 ${prLabLast !== null ? prLabLast.toFixed(1) : ""} 史低续创新低。盯生产率重返 >3%（AI 第二波现形）与缺口转负（工资追上=利润份额拐点，v90 倍数坍塌引信）。`}
-          color={prP4 !== null && prP4 >= 3 ? "#34d399" : prP4 !== null && prP4 >= 2 ? "#5eead4" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="政策利率温度计（驼峰计）"
-          subtitle="Fed Funds 72 年 × 实际利率 × 规则残差"
-          values={irFf.slice(-240)}
-          current={irFfLast}
-          fmt={(v) => v.toFixed(2) + "%"}
-          status={
-            irR === null
-              ? { label: "加载中", tone: "warn" }
-              : irR >= 2
-                ? { label: "限制带（胜率降）", tone: "warn" }
-                : irR >= 0
-                  ? { label: "中性带", tone: "ok" }
-                  : irR >= -2
-                    ? { label: "温和压抑带", tone: "ok" }
-                    : { label: "深负压抑带", tone: "warn" }
-          }
-          note={`v94 政策利率族（FEDFUNDS 有效联邦基金利率 1954-07+ 868 月 72 年 × CPIAUCSL × GS10，零新数据）：政策利率本体首次直检（v85 只做曲线形状、15.6 只做实际利率衰退腿一角）。**主发现一（世纪驼峰）**：年代中枢 2.4%（1950s）→ 4.2 → 7.1 → **10.0%（1980s 大通胀顶）**→ 5.1 → 3.0 → **0.6%（2010s ZIRP 谷）**→ 2.9（2020s）——一代驼峰；19.10%（1981-06 沃尔克峰）↔ 0.05%（2020-04 谷）**381 倍摆幅**；72 年 25 轮加息段/28 轮降息段。**主发现二（大诚实否定：利率水平不择时股市）**：零利率/中带/高带标普 12 月中位**全部 +13.6%**（正比例 81%/88%/74%）；「5%+ 压制股市」12 月尺度证伪；半样本完全翻转（前半 ≥3% +6.6%/61% vs 后半 ≥3% **+18.5%/100%**）判读级不稳定——与 v92 估值不择时同构：水平变量是背景不是择时器；世纪腿 vs 衰退同样内生（高利率带衰退月 16% 是政策反应函数不是预测器）。**主发现三（Friedman 世纪口径失败）**：实际利率 r<−2（深负压抑）→ 此后 12 月 CPI +3.3% vs r>2（限制性）→ **+3.3% 完全零差**——「高实际利率压通胀」12 月前瞻无信号（Volcker 通胀惯性 + 衰退后低通胀的内生滞后污染）；标普腿 r>2 正比例 67% vs r<0 83%——限制性利率胜率降 16pp 是本族唯一活弱信号。**周期腿（Fed put 真伪，n=5 事件级）**：首降后 12 月标普——衰退式两场 −13.0%/−20.4%（2007/2008）vs 保险式三场 +19.6%/+53.7%/+34.4%（2019/2020/2023）：**首降本身零信息，降息性质定方向**；加息起点后 12 月 3 涨 1 跌同样零方向。**机制**：期限溢价（GS10−FF）72 年 [−6.5pp（1981-01 沃尔克 FF>GS10）, +3.9pp（1992-12）]，年代 1970s +0.4 → 2010s +1.8 → 2020s +0.3 大起大落；FF vs CPI 同期 ρ+0.71 跟随；规则残差 FF−(CPI+2)：2022-03 **−10.4pp 史上最深落后曲线**（v89「Fed 不盯通胀」定量骨架）vs 1981-06 +7.4 沃尔克超额紧缩；残差 >2 后衰退月 15% vs 松带 12%（弱）。**当前画像**：FF ${irFfLast !== null ? irFfLast.toFixed(2) + "%" : ""}（中带）× 实际利率 ${irR !== null ? (irR >= 0 ? "+" : "") + irR.toFixed(1) + "%" : ""} 恰中性 × 规则残差 ${irTaylor !== null ? (irTaylor >= 0 ? "+" : "") + irTaylor.toFixed(1) + "pp" : ""}（对 CPI+2 规则仍松 2pp）× 期限溢价 ${irTp !== null ? (irTp >= 0 ? "+" : "") + irTp.toFixed(2) + "pp" : ""} 回归常态 × 近 12 月 Δ ${irD12 !== null ? (irD12 >= 0 ? "+" : "") + irD12.toFixed(2) + "pp" : ""} 平台——不松不紧的中间地带，无信号位。盯实际利率上穿 +2（限制带=胜率降）与规则残差转正（对规则由松转紧）。`}
-          color={irR !== null && irR >= 2 ? "#f87171" : irR !== null && irR < -2 ? "#fbbf24" : "#34d399"}
-        />
-        <GaugeCard
-          title="油价毒带计"
-          subtitle="WTI 40 年动量 × 能源交叉"
-          values={olW12Series.slice(-120)}
-          current={olW12}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            olW12 === null
-              ? { label: "加载中", tone: "warn" }
-              : olW12 >= 20
-                ? { label: "急涨毒带", tone: "danger" }
-                : olW12 < -20
-                  ? { label: "崩盘反弹窗", tone: "ok" }
-                  : olW12 < 0
-                    ? { label: "回落带", tone: "ok" }
-                    : { label: "温和带", tone: "ok" }
-          }
-          note={`v95 油价族（WTI 1986-01+ 40 年 491 月 × GASOLINE × NATGAS，零新数据）：油价本体美侧首次直检（v45 只做中国侧生意社指数、v16 只做 Hamilton 冲击腿）——成本冲击 vs 需求信号两假说对撞。**主发现一（油价急涨=股市毒，引擎级）**：12 月涨幅 >20% 急涨带 → 标普 12 月 **+6.4%/69%**（n=88）vs 崩盘带 <−20% **+19.1%/89%**（n=54）——13pp 中位差/20pp 正比例差，半样本前后一致（急涨前半 +6.5%/73% 后半 +4.0%/64%，崩盘 +18.5%/100% 与 +19.6%/85%）；>95 分位油恐慌极值带（n=17）标普 12 月 **−1.2%/47%**——成本冲击假说完胜需求信号假说（美侧复现 v45 中国侧 PPI 结论），温和涨 0~20% 反而 +13.2%/90% 无害——**>20% 是毒性阈值**。**主发现二（大诚实否定：油不前瞻通胀）**：油价 12 月 vs CPI 同期 ρ+0.48 强，但前瞻传导近零——>20% 带此后 12 月 CPI +3.0% vs 其他带 +2.5~2.6%（仅 +0.4pp），滚动分位 >90 带此后 CPI +2.3% = <10 带 +2.2% 完全零差；油 vs 10Y 盈亏平衡 ρ**+0.05 零**（市场 40 年把油价当噪声不传导通胀预期）——「油是通胀之父」是同期会计关系不是前瞻因果。**主发现三（世纪平台）**：年代中枢 1990s $19.7 → 2000s $51.5（中国超级周期 +162%）→ 2010s $72.7 → 2020s $72.4 双代平台；12 月变化均值 +10.1% 长期正漂移；事件——2008-07 油 $147 峰后 12 月油 −44%×标普 −22%（双杀）、2020-04 负油价后油 +230%×标普 +43.6%（V 型）、2022-06 能源危机后油 −34%×标普 +17.6%。**机制**：油 vs 美元/欧元 ρ+0.19 弱（「弱美元油牛」证伪）；WTI vs 汽油 ρ+0.71（汽油是 CPI 传导通道）；vs 天然气 ρ+0.10（天然气独立市场）。**当前画像**：WTI $${olWti.length ? olWti[olWti.length - 1].toFixed(1) : ""} × 12 月 ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}（滚动分位 ${olWPct !== null ? Math.round(olWPct) + "" : ""}%）——**正处急涨毒带内**（历史同带标普 12 月仅 +6.4%/69%，全场最差带）；汽油 12 月 ${olGas12 !== null ? (olGas12 >= 0 ? "+" : "") + olGas12.toFixed(1) + "%" : ""} 跟涨（ρ0.71 通道已点燃）× 天然气 ${olNg12 !== null ? (olNg12 >= 0 ? "+" : "") + olNg12.toFixed(1) + "%" : ""} 独立——盯 12 月涨幅跌破 +20%（脱离毒带）与分位上穿 95（恐慌极值 −1.2%/47% 区）。`}
-          color={olW12 !== null && olW12 >= 20 ? "#f87171" : olW12 !== null && olW12 < -20 ? "#34d399" : "#5eead4"}
-        />
-        <GaugeCard
-          title="套息风暴计"
-          subtitle="日元 56 年 3 月动量 × 美元篮子"
-          values={fxJ3Series.slice(-120)}
-          current={fxJ3}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            fxJ3 === null
-              ? { label: "加载中", tone: "warn" }
-              : fxJ3 <= -7
-                ? { label: "套息风暴窗（恐慌买点）", tone: "ok" }
-                : fxJ3 < 0
-                  ? { label: "日元温和升", tone: "ok" }
-                  : fxJ3 <= 7
-                    ? { label: "日元温和贬", tone: "ok" }
-                    : { label: "日元急贬带", tone: "warn" }
-          }
-          note={`v96 美元汇率族（DEXJPUS×GBPUSD 1971-01+ 56 年 671 月 × DEXUSEU 1999+ × BROAD_DOLLAR 2006+ 校验，零新数据）：美元本体美侧首次直检（v91 只做中美联动 A 股侧）——美元荒-美元潮汐通道 vs 日元套息开关两假说对撞。**主发现一（套息平仓风暴=买点，引擎级）**：日元 3 月急升（¥/$ 跌 ≤−7% 套息平仓风暴，n=18）→ 此后标普 12 月 **+16.1%/89%** vs 基线 +11.9%/85%——风暴是恐慌已发生的信号不是前瞻毒（1998 LTCM、2008、2024-08 三场风暴后全修复），半样本前后一致（前半 +12.1%/80%、后半 +17.5%/100%）；2024-07 现场验证（此后 12 月标普 +14.8%）；12 月窗日元大升 ≤−15%（n=7）+15.5%/86% 同向。**主发现二（大诚实否定：美元动量不择时股市）**：美元急弱带（三腿篮子 12 月 ≤−4%）标普 +6.4%/71% vs 中间带 +14.3%/89% 表面差 8pp，但半样本翻号（急弱前半 +5.0%/66% vs 后半 +18.2%/82%）——2008 弱美元=衰退镜像、2019 弱美元=宽松顺风，体制混杂判读级不稳定；美元动量前瞻通胀同样近零（急弱带此后 CPI +3.9% vs 急强带 +3.1%，仅 +0.8pp，同期 ρ+0.01——「弱美元输入通胀」56 年只剩微弱痕迹）。**主发现三（世纪画像）**：日元 ¥358（1971 固定 360 尾巴）→ 五大时代——美元危机 358→199、沃尔克美元牛 202→248、Plaza 超升 255→102（振幅 209%）、危机避险顶 ¥76（2012-01 史低）、安倍贬值时代 76→160（+113%）；年代中枢 289→217→119→112→105→**143（2020s 跳回贬值平台）**；英镑 $2.25→$1.31 单边世纪斜坡（−42%，无一代回升前代中枢）。**机制**：日元避险体制 2015 后死亡（日元升 vs 次月标普 ρ+0.19→−0.01，套息交易主导定价）；等权三腿篮子 vs 官方宽美元指数 ρ+0.86（代理有效）；美元篮子 vs 10Y 名义同期 ρ+0.07（「强美元=高美债利率」月度层面证伪）。**当前画像**：日元 ¥${fxJpy.length ? fxJpy[fxJpy.length - 1].toFixed(1) : ""} × 3 月 ${fxJ3 !== null ? (fxJ3 >= 0 ? "+" : "") + fxJ3.toFixed(1) + "%" : ""} × 12 月 ${fxJ12 !== null ? (fxJ12 >= 0 ? "+" : "") + fxJ12.toFixed(1) + "%" : ""}——安倍时代高位区、无风暴；英镑 $${fxG.vals.length ? fxG.vals[fxG.vals.length - 1].toFixed(2) : ""} × 12 月 ${fxG12 !== null ? (fxG12 >= 0 ? "+" : "") + fxG12.toFixed(1) + "%" : ""} 世纪斜坡延伸——盯 3 月 ¥/$ 跌破 −7%（套息风暴窗=恐慌买点 +16.1%/89% 区）与避险体制复活（日元升与美股滚动相关转负为正）。`}
-          color={fxJ3 !== null && fxJ3 <= -7 ? "#34d399" : fxJ3 !== null && fxJ3 > 7 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="世纪利差计"
-          subtitle="BAA−AAA 107 年质量利差"
-          values={cbSpreadSeries.slice(-120)}
-          current={cbSpread}
-          fmt={(v) => v.toFixed(2) + "pp"}
-          status={
-            cbSpread === null
-              ? { label: "加载中", tone: "warn" }
-              : cbSpread >= 2.5
-                ? { label: "危机带（恐慌买点）", tone: "ok" }
-                : cbSpread >= 1.5
-                  ? { label: "宽带", tone: "ok" }
-                  : cbSpread >= 0.75
-                    ? { label: "中位带", tone: "ok" }
-                    : { label: "世纪压缩带", tone: "warn" }
-          }
-          note={`v97 公司债世纪族（AAA_YIELD×BAA_YIELD 1919-01+ 107 年 1294 月 + USREC 1900+ + INDPRO 1919+ 大萧条实体腿 + CORP_EQUITY_MV 1945+，零新数据）：质量利差（BAA−AAA）107 年本体首检——v88 只做 BAA−GS10 超额利差（1953+），大萧条段是 1953+ 窗永远补不上的唯一应力测试。**主发现一（利差是衰退同步计不是领先计，大诚实否定级）**：全样本 12 月跳升 >+1pp → 未来 12 月衰退概率 88% vs 基准 33% 看似预测器，但条件化到当时不在衰退的扩张月后信号塌缩——水平 >1.5pp 入衰退概率 19% vs 基准 20% 零信号、跳升 >+0.75pp 仅 29%（n=7）、压缩带 14% 弱——**88% 是「衰退已来」的会计事实不是前瞻**，世纪口径证伪「利差预测衰退」（Fama-French 式叙事在月度水平层面死亡）。**主发现二（宽利差=恐慌买点，反向恐慌族第四员）**：危机带 >2.5pp 市值 4 季 +42.8%/100%（n=3）、标普腿 >1.5pp 12 月 +22.2%/85% vs 压缩带 +10.6%/77%——与 v36 恐慌买点、v95 崩盘反弹窗、v96 套息风暴买点同构；压缩带弱拖累（+9.6%/73%）但不毒且半样本不稳。**主发现三（大萧条应力测试）**：1929-09 股市崩盘月利差仅 1.32pp（信用没先炸）→ 1932-05 峰 **5.64pp**（=2008 峰 3.38 的 1.7 倍）× 工业生产 −51.5%；1937-38 双底利差 1.31→3.17×IP −32.5%；2008 九个月 V 型回笼（窗内峰 3.38→1.89）vs 大萧条四年不回笼。**机制**：年代中枢 1930s 2.17 世纪最高代 → 1940s-60s 0.59~0.79（二战锚定/管制时代）→ 1980s 1.41 → 2020s 0.73；信息在结构（利差）不在水平——BAA>8% vs <5% 市值前瞻 +12.3% vs +9.4% 近零差（水平只是通胀年代镜像，与 v94 利率水平不择时同构）。**当前画像**：利差 ${cbSpread !== null ? cbSpread.toFixed(2) + "pp" : ""}（全史分位 ${cbPct !== null ? Math.round(cbPct) + "" : ""}%）× BAA ${cbBaaLast !== null ? cbBaaLast.toFixed(2) + "%" : ""} × 12 月 Δ ${cbD12 !== null ? (cbD12 >= 0 ? "+" : "") + cbD12.toFixed(2) + "pp" : ""}——**世纪自满区**（史低 0.32 于 1966；2022 加息冲击只推到 1.17 vs 2008 3.38 vs 1932 5.64）；但 C 节已证自满≠前瞻危险——水平不危险、压缩也无所谓，**唯跳升才是事件**：盯 12 月 Δ 上穿 +0.75pp（真前瞻唯一活信号）与水平上穿 1.5pp。`}
-          color={cbSpread !== null && cbSpread >= 2.5 ? "#34d399" : cbSpread !== null && cbSpread < 0.75 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="工业收缩计"
-          subtitle="INDPRO 107 年 12 月动量"
-          values={inIpySeries.slice(-120)}
-          current={inIpy}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            inIpy === null
-              ? { label: "加载中", tone: "warn" }
-              : inIpy < -5
-                ? { label: "深收缩买点窗", tone: "ok" }
-                : inIpy < 0
-                  ? { label: "温和收缩带", tone: "ok" }
-                  : inIpy < 5
-                    ? { label: "扩张带", tone: "ok" }
-                    : { label: "过热带", tone: "warn" }
-          }
-          note={`v98 工业百年族（INDPRO 1919-01+ 107 年 × MFG_WEEKLY_HOURS 1939+ 87 年 NBER 鼻祖 × PAYEMS 1939+ 87 年 × PPI 1913+ 113 年全库最长，零新数据）：实体腿拉满一个世纪——v87 只做 CFNAI 1961+，PPI 美侧本体首检（v45/v54 只做中国侧）。**主发现一（实体深收缩=强买点，引擎级）**：IP YoY <−5% 深收缩带 → 股权市值 4 季 **+26.8%/92%**（n=25，半样本 26.8%/94% 与 28.3%/88% 完全一致）vs 过热带 >5% +6.6%/69%——20pp 中位差；标普腿收缩带 +15.5%/89% vs 过热带 +2.8%/50%——与 v36/v95/v96/v97 同构（反向恐慌族第五员），机制支撑：IP 动量自相关 ρ−0.06 零惯性（深收缩自带均值回归）；过热带半样本翻号（前半 +4.9%/63% 后半 +21.2%/90%）不进记分卡。**主发现二（百年减速线）**：IP YoY 年代中枢黄金时代 +4.3~+6.0 → 1980s +1.4 → **2020s +0.6 百年最慢代**；非农 2~3% → 2020s +1.1；周工时 40.2~41.8 窄带无趋势（「工时不撒谎」）。**主发现三（周工时领先计诚实检验，对照 v97 同步计死亡）**：仅扩张月条件化，工时缓降 −0.5~0h → 入衰退概率 **30% vs 基准 17%**（+13pp 唯一温和存活信号，NBER 鼻祖的现代遗产）；深降 >−0.5h 仅 22%（被复苏期污染）、非农裁员 <0 反而 11%（裁员月多在衰退尾）。**应力测试**：大萧条 IP −51.4% vs 二战动员 +106%（非农 +34.9%）vs 1946 复员 −33.9%（史上最陡供给侧塌方）vs COVID −16.6% 但 2 年 V 型 +20%（大萧条谷后 5 年仅 +1%）。**大诚实否定**：IP 过热带此后 CPI +3.4% vs 深收缩带 +2.3%（+1.1pp 弱前瞻）；同期 IP vs PPI ρ+0.44 vs CPI ρ**−0.04**——产能热传导 PPI 不传导 CPI（传导链断在消费端，呼应 v89）；菲利普斯就业版 ρ+0.22 弱存活（失业版 v89 已死）。**当前画像**：IP YoY ${inIpy !== null ? (inIpy >= 0 ? "+" : "") + inIpy.toFixed(1) + "%" : ""}（分位 42% 温和）× 周工时 ${inWh.length ? inWh[inWh.length - 1].toFixed(1) + "h" : ""}（12 月 ${inWh12 !== null ? (inWh12 >= 0 ? "+" : "") + inWh12.toFixed(1) + "h" : ""}，分位 88% 偏高）× 非农 YoY ${inPe12 !== null ? (inPe12 >= 0 ? "+" : "") + inPe12.toFixed(1) + "%" : ""}（慢）× **PPI YoY ${inPpi12 !== null ? (inPpi12 >= 0 ? "+" : "") + inPpi12.toFixed(1) + "%" : ""}（分位 90% 热）**——实体温、生产端通胀热（与 v95 油毒带联动）——盯 IP YoY 跌破 −5%（深收缩买点窗）与工时缓降持续（领先信号）。`}
-          color={inIpy !== null && inIpy < -5 ? "#34d399" : inIpy !== null && inIpy >= 5 ? "#fbbf24" : "#5eead4"}
-        />
-
-        <GaugeCard
-          title="家庭弹药计"
-          subtitle="PSAVERT 68 年 × 消费信贷 84 年"
-          values={psvSav.slice(-120)}
-          current={psvSavLast}
-          fmt={(v) => v.toFixed(1) + "%"}
-          status={
-            psvSavLast === null
-              ? { label: "加载中", tone: "warn" }
-              : psvSavLast < 3
-                ? { label: "透支区", tone: "warn" }
-                : psvSavLast < 4.5
-                  ? { label: "弹药耗尽带", tone: "warn" }
-                  : psvSavLast < 8
-                    ? { label: "正常储蓄带", tone: "ok" }
-                    : { label: "高储蓄弹药带", tone: "ok" }
-          }
-          note={`v99 家庭部门族（PSAVERT 1959-01+ 68 年 × REAL_DISP_INCOME 1959+ 68 年 × CONSUMER_CREDIT 1943-01+ 84 年 × GDP 1947+，零新数据）：家庭部门占 GDP 70% 首次整族直检（v64/v81 消费只做水平与信心、v88 信贷只做非金融总部门）。**主发现一（家庭去杠杆=股市买点，反向恐慌族第六员）**：消费信贷 12 月增长 <0 去杠杆带 → 股权市值 4 季 **+14.7%/100%**（n=18）vs 信贷热 >8% +9.1%/66%；仅扩张月条件化信贷热入衰退概率 **25% vs 基准 18%**（+7pp 弱升温，v88 总部门结论的家庭版确认）。**主发现二（跨期选择计死亡）**：储蓄率水平对此后 12 月实际收入零分辨力（<3% +3.1% vs 3~6% +3.0% vs >10% +3.9%，四带皆 ~3%）——低储蓄≠透支未来收入；但股权腿反直觉单调：高储蓄 6~10% 带 +13.9%/82% vs <3% +6.9%/67%（高储蓄=股市弹药）——诚实标注：<3% 带是**单事件带**（37 月中 33 月集中在 2005-08 GFC 前夜，另 2022×3 通胀挤压），统计上等于「GFC 前夜」一个样本。**主发现三（信贷/GDP 水平零信号，v92/v94/v97 同款第四例）**：80 分位线 17.6% 上下带市值 4 季 +11.2%/77% vs +11.4%/76% 完全无差。**体制三线**：储蓄率世纪下台阶 1970s 12.4% 峰 → 2000s 4.3% 谷 → 2010s-20s ~6% 新中枢；信贷增长百年减速线 +11.1%（1970s 峰）→ **+2.7%（2020s 最慢代，八个年代无一回升）**；信贷/GDP 4.3%（1947）→ 18.1%（2008 峰）→ 20.6%（2020 疫情峰）→ 15.8%（当前，家庭真实去杠杆 18 年首降）。**实验场**：2005-07 储蓄荒谷 1.4% → 此后 6 季市值 **−32.9%**（GFC，全史唯一极低储蓄段对应最大股灾）；2020-04 储蓄率 31.8% 峰 → 2021 实际消费 12 月 +25.5% V 型（超储→消费 100% 兑现）→ 2022-04 回落 +3.0%。**大诚实否定**：低储蓄此后 12 月 CPI +3.6% vs 高储蓄 +4.5%（需求拉动假说死亡，高储蓄带 CPI 更高是 1970s 年代混杂）；储蓄率动量自相关 ρ+0.73（高惯性体制变量）vs 收入动量 ρ+0.16（收入加速不可预测）。**当前画像**：储蓄率 ${psvSavLast !== null ? psvSavLast.toFixed(1) + "%" : ""}（全史分位 ${psvSavPct !== null ? psvSavPct.toFixed(0) + "%" : ""}，距 2005 式透支区一步）× 实际收入 12 月 ${psvInc12 !== null ? (psvInc12 >= 0 ? "+" : "") + psvInc12.toFixed(1) + "%" : ""}（停滞）× 消费信贷 12 月 ${psvCc12 !== null ? (psvCc12 >= 0 ? "+" : "") + psvCc12.toFixed(1) + "%" : ""}（历史最慢区=冷信贷利好带 +13.1%/81%）× 信贷/GDP 15.8%（vs 峰 20.6%）——**家庭弹药耗尽态**：消费重启只能靠收入加速（而收入动量 ρ+0.16 不可预测），不能再靠储蓄或信贷；盯储蓄率跌破 3%（透支区，2005 式 GFC 前信号）。`}
-          color={psvSavLast !== null && psvSavLast < 3 ? "#fbbf24" : psvSavLast !== null && psvSavLast >= 8 ? "#34d399" : "#5eead4"}
-        />
-
-        <GaugeCard
-          title="复合共振计"
-          subtitle="百族收官 · 八旗共振（WTI 12M 驱动线）"
-          values={olW12Series}
-          current={rsDn}
-          fmt={(v) => v.toFixed(0)}
-          status={
-            rsPn >= 2
-              ? { label: "买点共振窗", tone: "ok" }
-              : rsDn >= 2
-                ? { label: "危险共振区", tone: "danger" }
-                : rsDn === 1
-                  ? { label: "单旗偏暖带", tone: "warn" }
-                  : { label: "无共振中性带", tone: "ok" }
-          }
-          note={`v100 复合共振族（百族里程碑收官）：把已各自检验过的家族阈值旗标组装成两台共振计，八旗全部复用页内既有数据线零新请求。危险共振 D——油毒 D1（v95 WTI 12M>+20%，命中率 31.7%）× IP 过热 D2（v98 ≥+5%，13.5%）× 家庭信贷热 D3（v99 >+8%，19.2%）× 储蓄透支 D4（v99 <3%，7.6%）；买点共振 P（反向恐慌族六员合唱）——VIX 恐慌 P1（v36 >40，2.3%）× 利差危机 P2（v97 >2.5pp，1.8%）× 油崩 P3（v95 <−20%，19.2%）× 深收缩 P4（v98 <−5%，5.4%）。**主发现一（危险共振 2 旗=真危险区）**：市值 4 季 0 旗 +14.7%/88% → 1 旗 +11.7%/82% → **2 旗 −7.7%/46%**（单调递减）；仅扩张月入衰退概率 9% → 9% → **23%**（+14pp）；11 段 ≥2 旗片段中 1987/2000/2007-08/2021-22 四段对应大熊市（−9.6%/−18.9%/−21.3%/−20.2%）但 1994/1996/1999/2005 七段假信号——过热不必然崩，共振抬概率不保底。**主发现二（买点共振 2+ 旗=强买点，标普腿最干净）**：标普 12 月 0 旗 +11.4%/80% → 1 旗 +14.2%/82% → **2+ 旗 +29.1%/100%**（n=20，后半 +32.6%/100% 一致）；37 年仅 2 段 ≥3 月共振（2008-10→2009-09、2020-02→09）——事件级稀有但全兑现。**主发现三（旗间相关不对称，机制级最优雅）**：危险旗近零相关（ρ−0.11~+0.19——四面旗测四个独立器官：油价/产能/杠杆/储蓄）vs 恐慌旗中高相关（VIX-利差 ρ+0.55、利差-深收缩 ρ+0.57——同一危机的多张脸）——**过热是分散的局部现象，恐慌是同步的全身现象**；这解释了危险共振要数数（独立信息可加）而买点共振数数是冗余（最强单旗 VIX +35.5%/100% ≥ 共振 +30.4%，恐慌冗余）。**大诚实否定**：危险 3+ 旗 n=4 全为 2020-21 反弹窗 +28.3%（V 型里危险旗也亮）；≥1 旗合计 +12.7%/82% 抹平强旗差距——弱旗强旗不能合并计数，只有 ≥2 阈值化有意义；市值腿 2008 段起点 −6.1%（恐慌旗亮时下坠半程未走完）。**当前画像**：危险共振 ${rsDn}/4 亮（油毒 ${rsD1 ? "亮" : "灭"} · IP 过热 ${rsD2 ? "亮" : "灭"} · 信贷热 ${rsD3 ? "亮" : "灭"} · 储蓄透支 ${rsD4 ? "亮" : "灭"}）× 买点共振 ${rsPn}/4 亮（VIX 恐慌 ${rsP1 ? "亮" : "灭"} · 利差危机 ${rsP2 ? "亮" : "灭"} · 油崩 ${rsP3 ? "亮" : "灭"} · 深收缩 ${rsP4 ? "亮" : "灭"}）——仅油毒单旗（WTI 12M ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}），无共振，温和偏暖态；盯危险第二旗点亮（尤其信贷热或 IP 过热跟进=共振区）与任一恐慌旗（VIX >40 或利差 >2.5pp 即近买点窗）。`}
-          color={rsPn >= 2 ? "#34d399" : rsDn >= 2 ? "#f87171" : rsDn === 1 ? "#fbbf24" : "#5eead4"}
-        />
-
-        <GaugeCard
-          title="财政世纪计"
-          subtitle="80 年收支 × 债务/GDP × 产出缺口"
-          values={fsDefSeries}
-          current={fsDef}
-          fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
-          status={
-            fsDef === null
-              ? { label: "加载中", tone: "warn" }
-              : fsDef < -6
-                ? { label: "深赤字刺激带", tone: "ok" }
-                : fsDef < -3
-                  ? { label: "中赤字带", tone: "ok" }
-                  : fsDef < 0
-                    ? { label: "常赤字带", tone: "ok" }
-                    : { label: "盈余危险带", tone: "warn" }
-          }
-          note={`v101 财政世纪族（FED_OUTLAYS/RECEIPTS 1947+ 79 年季 SAAR × GDP × GDPC1×GDP_POTENTIAL 产出缺口 1949+ × US_DEBT 1966+ 60 年，零新数据）：财政是最后一个没整族直检的 GDP 大部门（v29 只做中国杠杆脉冲、v83 只做美财政脉冲）。**主发现一（赤字顺周期利好，盈余是前瞻毒药）**：市值 4 季深赤字 <-6% → **+14.7%/89%**（后半 +15.1%/91% 一致）单调降至盈余 ≥0% → **−0.6%/48%**（前后两半皆负）——盈余带胜率接近抛硬币；缩支 <0 带 +19.4%/83% 全场最高（财政版反向恐慌）。**主发现二（扩张月盈余=衰退前夜，完全反直觉单调）**：仅扩张月条件化入衰退概率——深赤字 **0%** / 中赤字 8% / 常赤字 26% / 盈余 **40%**——财政越健康衰退越近（盈余=顶部过热的镜子：1969、1998-2001、2007 赤字都小）；和平时代唯一长盈余段 1998-2001 紧接科网熊+2001 衰退。**主发现三（产出缺口是活着的衰退领先计）**：缺口 >1% 过热 → 入衰退概率 **32%** vs 正常 8% vs 负缺口 5%；市值腿极端过热 >3% +3.2%/62% vs 负缺口深 +17.3%/83% 单调。**大诚实否定**：赤字→此后 CPI 深赤字 +2.9% vs 盈余 +3.0%（财政通胀假说 79 年无痕死亡，MMT 担忧的通道不存在）；**Reinhart-Rogoff 审判**——债务/GDP >90% 此后 4 季实际 GDP +2.4% vs <60% +3.2%，90% 悬崖不存在（仅 0.8pp 温和梯度）；债务/GDP 分位带市值 +11.9%/81% vs +12.1%/75% **水平零信号第五例**（v92/v94/v97/v99 同款）；赤字 vs 家庭信贷同期 ρ+0.46（顺周期非挤出）。**实验场**：2009 ARRA（和平最深 −9.0%）→ 后 4 季 +42.8%；2020 CARES（全史最深 −26.8%）→ +46.2%（转移支付→v99 储蓄率 31.8%→消费 V 型闭环）；战时 42% 峰值在库外（数据 1947 起，诚实标注）。**体制**：支出/GDP 年代线 1950s 17% → 2020s 24% 逐代抬升；赤字年代 1950s −0.5% → 2020s −6.1% 无一代逆转；债务/GDP 1966 40% → 1981 低点 31% → 2020 峰 133% → 当前回落。**当前画像**：支出/GDP 24% × 收入/GDP 19% × 盈余率 ${fsDef !== null ? (fsDef >= 0 ? "+" : "") + fsDef.toFixed(1) + "%" : ""} × 债务/GDP ${fsDebtG !== null ? fsDebtG.toFixed(0) + "%" : ""}（vs 峰 133%）× 产出缺口 ${fsGap !== null ? (fsGap >= 0 ? "+" : "") + fsGap.toFixed(1) + "%" : ""}（>1% 过热带，衰退概率 32% 区）× 支出冲动 ${fsOutY !== null ? (fsOutY >= 0 ? "+" : "") + fsOutY.toFixed(1) + "%" : ""}——**过热期仍深赤字的矛盾组合**：赤字带利好市值但缺口过热带利空且逆周期弹药已在消耗；盯产出缺口回落与盈余率走向 0（越健康越危险的反读法则）。`}
-          color={fsDef !== null && fsDef < -6 ? "#34d399" : fsDef !== null && fsDef >= 0 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="定律出境计"
-          values={ivN225}
-          current={ivChg12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`}
-          status={
-            ivChg12 === null
-              ? { label: "加载中", tone: "warn" }
-              : ivChg12 < -20
-                ? { label: "世纪陷阱带", tone: "danger" }
-                : ivVol63 !== null && ivVol63 > 23
-                  ? { label: "高波动常态带", tone: "warn" }
-                  : { label: "水平零分辨带", tone: "ok" }
-          }
-          note={`v102 国际验证族（JP_N225 日经 1949+ 78 年 FRED 镜像——库中最深股指 × JP_RATE 1953 × JP_CPI 1955 × EA_HICP × DE_10Y 70 年）：101 族美国定律首次出国受审。**主发现一（反向恐慌族被日经处决）**：日经 12 月深跌 <-20% → 此后 12 月仅 **+2.7%/54%**、超额 **−6.4pp**（美股同带 +20.4%/92%）——-20% 带不是买点是飞刀；更深 <-30% 才 +19.0%/74%（只有世纪极值弹得动）；半样本前半 +25.6% vs 后半 −4.0%——规律随时段漂移，非结构不变量。零利率时代内深跌 → **−4.9%**（美国定律在失去的三十年里死亡）。**主发现二（波动恐慌同样失效）**：63 日已实现波动 >80 分位（恐慌带）→ +6.2%/61%，反而 <20 分位死水带 +11.7%/83%——高波动在日经标记的不是底是续跌。**主发现三（水平不择时完美复制）**：200DMA 热 +9.6% / 常态 +9.2% / 冷 +8.8% 三带全无差（水平零信号第六例，v92/94/97/99/101 同款——这条美国定律是真普适）。**日本实验室**：零利率 25 年（n=276 月）12 月前瞻 +9.2%/70% vs 高利率时代 +9.6%/70%（利率水平对股市零影响）；实际回报 1970-2022 名义 +15176% vs CPI 平减后 +2478%（通胀吃掉 6/7）；1990-2012 年化 **−5.4%/y** → 2013-2026 **+12.4%/y**（安倍体制一切两段）；世纪顶 1989-12（38916 点）→ 2024-02 才收复——**34 年来回**，谷底 −81%。**机制**：美股恐慌底有联储+财政兜底（v99/v101 实验场的 V 型），日经世纪熊无此结构——反向恐慌是制度产物不是市场通律。**当前画像**：日经 12 月 ${ivChg12 !== null ? (ivChg12 >= 0 ? "+" : "") + ivChg12.toFixed(0) + "%" : ""} × 波动 ${ivVol63 !== null ? ivVol63.toFixed(0) + "%" : ""}（90 分位恐慌带——在日无买点含义）× 200DMA ${ivMa200 !== null ? (ivMa200 >= 0 ? "+" : "") + ivMa200.toFixed(0) + "%" : ""}（冷带——无信号）× 日 10Y ${ivJp10Last !== null ? ivJp10Last.toFixed(2) + "%" : ""} × 德 10Y ${ivDe10Last !== null ? ivDe10Last.toFixed(2) + "%" : ""} × 欧元区 HICP ${ivEaCpi12 !== null ? (ivEaCpi12 >= 0 ? "+" : "") + ivEaCpi12.toFixed(1) + "%" : ""}——高波动+冷 200DMA 在美国读作买点组合、在日读作噪声（置信度按国别分账）。`}
-          color={ivChg12 !== null && ivChg12 < -20 ? "#f87171" : ivVol63 !== null && ivVol63 > 23 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="外储长波计"
-          values={rxFx}
-          current={rxFx12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            rxFx12 === null
-              ? { label: "加载中", tone: "warn" }
-              : rxFx12 < -10
-                ? { label: "失血警戒带", tone: "danger" }
-                : rxFx12 > 30
-                  ? { label: "景气热流带", tone: "warn" }
-                  : rxFx12 > 5
-                    ? { label: "温和流入带", tone: "warn" }
-                    : { label: "稳态带", tone: "ok" }
-          }
-          note={`v103 外储长波族（CN_FX_RESERVES 1978-12+ 48 年 421 月亿美元——库内最深中国序列 × CN_GOLD_RESERVES 同跨度 × IMF_GOLD 1992+ × USDCNY 中间价 1994+ × 基础货币，零新数据）：外储是新兴市场资产负债表的命门（1997 亚洲危机死亡机制：外储耗尽→货币崩），48 年中国活体。**体制四时代**：稀缺 1978-94（2→319 亿，1980 年甚至 **−13 亿**转负）→ 大积累 1994-2013（351→39932 亿，+26.8%/y × 20 年）→ 保卫战 2014-16（−25% 万亿防御）→ 稳态+购金 2017-（+1.3%/y）。**金储世纪转向**：1978 1280 万盎司 → 2000 **1267（22 年纹丝不动）** → 2015 5666 → 当前 7830（**6 倍世纪线**，三波：2015-16 +75% / 2018-19 +6% / 2022-26 +25%）；金价计份额 2000 年 2.1% → 当前 **9.4%**——从美债到黄金的储备哲学切换。**主发现一（外储→汇率传导律，活着的 IMF 机制）**：外储 12 月变化带 → 人民币 12 月：暴增 >+30% → **92% 升值** / 温和流入 22% 贬值概率 / 稳态 52% / 流出 <-10% → **+4.7% 贬值、77% 概率**——外储失血是贬值前兆（2015-16 三杀实验：外储 −25% × 上证 −27% × 人民币 +13.5%）。**主发现二（失血带是 A 股反向买点）**：流出 <-10% → 上证 12 月 **+7.3%/79%**（n=14，中国版恐慌底：2016 初/2008 末/2020）；暴增带也偏正 +6.1%/56%——**V 型非单调**：温和流入反而最弱（−1.2%）——热钱不是牛市燃料，2005-07 展示柜（外储 +52% × 上证 +451%）是时代孤本。**大诚实否定**：(1) IMF 覆盖度（外储/基础货币）死亡——高覆盖 >73% → 人民币反而 −1.8% 升值（管制汇率下 adequacy 无前瞻力）；(2) 外储增速 vs 贸易顺差 ρ **−0.56**（不是镜子！顺差高企的 2015-16 恰逢外储大降——资本账户主导制，外储变化反映的是资本流动不是贸易）；(3) 外储水平分位带 +3.8% vs +0.6% 近零差（水平零信号第七例，弱单调性存疑）。**当前画像**：外储 ${rxFx.length ? (rxFx[rxFx.length - 1] / 1e4).toFixed(2) + " 万亿" : ""} × 12 月 ${rxFx12 !== null ? (rxFx12 >= 0 ? "+" : "") + rxFx12.toFixed(1) + "%" : ""}（稳态带）× 金储份额 ${rxGoldShare !== null ? rxGoldShare.toFixed(1) + "%" : ""} × 覆盖度 ${rxCover !== null ? rxCover.toFixed(0) + "%" : ""} × 中间价 ${rxCny.length ? rxCny[rxCny.length - 1].toFixed(2) : ""}（12 月 ${rxCny12 !== null ? (rxCny12 >= 0 ? "+" : "") + rxCny12.toFixed(1) + "%" : ""} ${rxCny12 !== null && rxCny12 > 0 ? "贬值中" : "升值中"}）——盯外储 12 月增速破 −10%（贬值前兆 + A 股反向买点双触发器）。`}
-          color={rxFx12 !== null && rxFx12 < -10 ? "#f87171" : rxFx12 !== null && (rxFx12 > 5 || rxFx12 < -5) ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="欧洲世纪计"
-          values={epFr}
-          current={epFr12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            epFr12 === null
-              ? { label: "加载中", tone: "warn" }
-              : epFr12 < -20
-                ? { label: "深跌买点带", tone: "danger" }
-                : epFr12 > 30
-                  ? { label: "热潮退潮带", tone: "warn" }
-                  : { label: "常态无信号带", tone: "ok" }
-          }
-          note={`v104 欧洲世纪面板族（OECD 股指月度镜像：FR_SP 法国 1955+ **72 年 862 月（面板最深）** × GB_SP 英国 1957+ 69 年 × DE_SP 德国 1960+ 67 年 × EZ_SP 欧元区 1986+ 39 年——yahoo 日线被 429 挡，月度镜像是欧洲腿现实最优解）：v102 只审了日本一国，欧洲四国是第二现场。**主发现一（反向恐慌族在欧洲复活）**：四国合并 12 月深跌 <-20%（n=231）→ 此后 12 月 **+16.6%/73%**（基准 +8.1%，超额 +8.5pp）；更深 <-30% n=87 → **+26.2%/91%**；逐国：英 +20.3%/79%、德 +16.0%/72%、法 +15.1%/76%、欧元区 +11.9%/64%——对比 v102 日经同带仅 **+2.7%/54%（死刑）**：定律地理学成形——美欧活、日本死（世纪熊无兜底结构）。分世纪：1990 前 +25.9%/85% vs 1990 后 **+12.0%/66%**——现代化衰减但未死。**主发现二（波动恐慌带四国全活）**：12 月滚动波动 >80 分位恐慌带：英 +14.6%/85%、德 +11.3%/71%、法 +17.0%/73%、欧元区 +19.0%/85%——全面跑赢死水带（+4.8~13.4%）；日经是全球唯一反例。**主发现三（10 月均线冷带跑赢热带——欧洲特色）**：冷 <-10%：英 +17.9% vs 热 +10.2%；德 +14.2% vs +9.2%；法 +13.6% vs +11.2%；深冷 <-25% 四国胜率全部 100%（n=4-8 小样本）——与美股 200DMA 零信号（v92 六例）不同，但与深跌带高度重叠、非独立水平信号。**实验场**：德国最深熊不是 2008（−54%）而是 **2003 科技熊 −68%**；英国战后最深 1974-12 **−70%**（石油危机）；2008 四国同步 V 型：谷底 12 月后 +46~49%；月度粒度漏掉 2020 闪崩（诚实）。**大诚实否定**：深跌带 3 月前瞻英国 **−2.8%/44%**（飞刀还在落，12 月窗才有肉）；EZ_SP 止 2026-01（陈旧 9 月，当前画像不采信）。**当前画像**：法国 12 月 ${epFr12 !== null ? (epFr12 >= 0 ? "+" : "") + epFr12.toFixed(0) + "%" : ""} × 英国 ${epGb12 !== null ? (epGb12 >= 0 ? "+" : "") + epGb12.toFixed(0) + "%" : ""} × 德国 ${epDe12 !== null ? (epDe12 >= 0 ? "+" : "") + epDe12.toFixed(0) + "%" : ""}（${epFr.length ? "1955 年以来第 " + Math.round((epFr.filter((x) => x < epFr[epFr.length - 1]).length / epFr.length) * 100) + " 分位" : ""}）——无深跌、无热潮：欧洲在两律的盲区里。`}
-          color={epFr12 !== null && epFr12 < -20 ? "#f87171" : epFr12 !== null && epFr12 > 30 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="商品世纪计"
-          values={cmCu}
-          current={cmCu12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            cmCu12 === null
-              ? { label: "加载中", tone: "warn" }
-              : cmCu12 < -30
-                ? { label: "商品崩带", tone: "danger" }
-                : cmCu12 > 30
-                  ? { label: "商品过热带", tone: "warn" }
-                  : { label: "中性带", tone: "ok" }
-          }
-          note={`v105 大宗商品世纪族（IMF PCPS 全球价月度镜像 14 商品 **统一 1992-2026 同窗 35 年**：金/铜/铝/镍/锌/铁矿石 + 油/欧气/煤 + 小麦/玉米/大豆/糖/棉花，12 新腿 + 库内金铜；中国腿螺纹钢/沪铜）：商品是「不生息的实体赌注」。**世纪实际回报榜（CPI 平减）**：金 **+4.6%/y** > 欧气 +4.4% > 铁矿 +3.1% > 铜 +3.0% > 油 +2.6% > 煤 +1.4% > 锌 +1.0% > 铝 +0.4% ≈ 0（豆/镍/玉/糖）> 棉 −1.2% > 麦 **−1.5%/y**——世纪累计金 +1057% vs 小麦 +45%；等权名义 +4.5%/y、实际仅 **+1.9%/y** vs 同窗标普 +8.7%/y——商品篮子跑输股指一半，农产品实际归零。超级周期：2002-07 **+22.8%/y**（赢家镍）→ 2012-17 −8.6%/y → 2017-22 +13.2%（欧气）→ 2022-26 +1.1% 平。**中美镜像传导**：等权 12 月 vs 中国 PPI 同步 ρ **+0.78**（lag6 +0.68）vs 美核心 CPI lag0 仅 +0.10（lag12 +0.40）——中国是商品国（同步强传导）、美国是服务国（钝感）→ **商品带→股指前瞻中美符号相反**：商品崩 <-30% → 标普 **+25.3%/100%**（n=11，需求恐慌买点）vs 上证 **−3.8%/27%**（通缩需求崩）；商品热 >+40% → 标普 +4.3%/58%、上证 −3.4%/42%（成本毒）。**中国需求腿（螺纹钢毒带）**：螺纹热 >+25% → 上证 **−9.6%/22%**（超额 −11.7pp）；钢厂利润热 >+25% → **−12.1%/24%**（n=29 最强空）；利润崩反而 +5.1%/67%——钢价/利润过热=政策紧缩前兆。**联动结构**：金 vs 工业品全样本 ρ +0.16，2008 危机 +0.72（QE 同涨）、2020 **−0.55**（真避险切换）；平均两两相关 0.27→0.38→0.45 逐代抬升——金融化让商品越来越一篮子。**大诚实否定**：商品 12 月热 >+40% → 自身前瞻 **−1.7%/49%**、崩 <-30% → +8.9%/60%——**商品是均值回归不是动量**（与股票恐慌律同构）；金实际 +4.57%/y vs 等权实际 +1.86%/y——35 年真对冲只有金。**当前画像（2026-09）**：等权 12 月 **+34.0%**（过热带边缘）：铜 ${cmCu12 !== null ? (cmCu12 >= 0 ? "+" : "") + cmCu12.toFixed(0) + "%" : ""}（距峰 +0% 创新高）× 油 ${cmOil12 !== null ? (cmOil12 >= 0 ? "+" : "") + cmOil12.toFixed(0) + "%" : ""} × 金 ${cmGold12 !== null ? (cmGold12 >= 0 ? "+" : "") + cmGold12.toFixed(0) + "%" : ""}（距 2026 峰 −18%）× 麦 ${cmWheat12 !== null ? (cmWheat12 >= 0 ? "+" : "") + cmWheat12.toFixed(0) + "%" : ""} × 铁矿 ${cmIron12 !== null ? (cmIron12 >= 0 ? "+" : "") + cmIron12.toFixed(0) + "%" : ""}（−54% 深坑）× 中国 PPI +5.7%（已传导）× 美核心 CPI +2.6%（仍钝感）——商品热+中国 PPI 起但螺纹未过热：成本毒未到上证毒带阈值。`}
-          color={cmCu12 !== null && (cmCu12 < -30 || cmCu12 > 40) ? (cmCu12 < -30 ? "#f87171" : "#fbbf24") : "#5eead4"}
-        />
-        <GaugeCard
-          title="美元周期计"
-          values={dlDxy}
-          current={dlDxy12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            dlDxy12 === null
-              ? { label: "加载中", tone: "warn" }
-              : dlDxy12 < -8
-                ? { label: "美元急跌带", tone: "danger" }
-                : dlDxy12 > 8
-                  ? { label: "美元急涨带", tone: "warn" }
-                  : { label: "稳态带", tone: "ok" }
-          }
-          note={`v106 美元周期族（H.10 双边 56 年：DEXJPUS 1971+ / DEXUSUK 1971+ / DEXCHUS 1981+ 45 年 + 广义贸易加权美元 DTWEXBGS 2006+——零新数据纯库内深矿，v105 十四商品全是美元计价，美元是缺的那根轴）：**时代结构（双边压力指数 = 日元 + 英镑逆 等权）**：Volcker 超级美元 1979-85 **+67%** → 广场协议崩 1985-87 **−39%** → 90 年代平台 → 强势美元 1995-2002 +18% → 弱美元时代 2002-11 −19% → QE 修复 2011-16 +35% → 现代 1.00-1.29 大箱体；广义美元四周期：2008 危机 +21%、2014-15 +15%、2022 +11%、当前 122.7 距峰 −5.1%。**主发现一（金美元镜像神话死亡）**：ρ(美元 12 月, 金 12 月后) 长史 406 月仅 **+0.05**——强美元带金反而 **+9.5%/86%**（现代广义口径 +13.8%/84%），两端急动带金都涨（弱带 +9.8%/83%）、稳带最弱 +2.7%——美元急动=危机尾部=金涨，与方向无关；2022+ 更是纪录美元与纪录金共存（>80 分位带金 +28.6%/100%，但 39/43 月落在 2022-25 单一 regime，非独立证据——恰是 v103 央行购金转向的镜像）。**主发现二（商品负传导真实）**：压力指数 vs 十四商品等权前瞻 ρ **−0.12**：美元弱 <-8% → 商品 **+14.0%/76%** vs 强带 +1.7%/54%——弱美元带=商品超级周期伴生（2003、2009-10）。**主发现三（A 股 0/17 死刑带）**：广义美元弱 <-8%（n=17，五段：2008-10→2008-05 / 2009-11→2010-03 / 2011-05→08 / 2018-01 / 2021-04→05）→ 上证 12 月后 **−20.2%/0%**（五段 −42.5%/−6.2%/−19.8%/−25.7%/−11.7% 全负）——美元急跌不是「宽松牛市」而是危机下半场，A 股从不缺席；美元强带上证仅 −2.1%/44% 但 2008-10 段 +38.8%（危机顶后均值回升）。ρ(美元 12 月, 中国外储 12 月) **−0.22**——美元强=中国外储承压（v103 资本回流美国第三证）。**主发现四（标普与美元同向悖论）**：强带 **+13.6%/87%** ≥ 稳带 +13.0%/82% > 弱带 +4.7%/73%——「弱美元利好美股」folk 死亡：强美元=美国相对跑赢（资本回流推股）。**大诚实否定**：(1) 利差锚死亡——美德利差 12 月增量 → 美元 ρ 同步仅 +0.08、领先 6 月 +0.01（n=657），carry 教科书 56 年近乎零；(2) 美元无动量——强带后自身 12 月 +0.7%/53% 无延续，弱带后 +7.4%/82% 是极端均值回归（2008/2011/2018/2022 全是危机反转）；(3) 水平分位高分位金信号是单一 regime 伪独立。**当前画像（2026-11）**：广义美元 ${dlDxy.length ? dlDxy[dlDxy.length - 1].toFixed(1) : ""} × 12 月 ${dlDxy12 !== null ? (dlDxy12 >= 0 ? "+" : "") + dlDxy12.toFixed(1) + "%" : ""} × 日元 ${dlJpy.length ? dlJpy[dlJpy.length - 1].toFixed(0) : ""}（12 月 ${dlJpy12 !== null ? (dlJpy12 >= 0 ? "+" : "") + dlJpy12.toFixed(1) + "%" : ""}）× 金 12 月 ${dlGold12 !== null ? (dlGold12 >= 0 ? "+" : "") + dlGold12.toFixed(0) + "%" : ""}——强美元平顶 × 金同涨 × 人民币 H10 6.67（12 月 −5.7% 逆美元升值）：镜像神话死亡后的新体制。`}
-          color={dlDxy12 !== null && dlDxy12 < -8 ? "#f87171" : dlDxy12 !== null && dlDxy12 > 8 ? "#fbbf24" : "#5eead4"}
-        />
-        <GaugeCard
-          title="超级周期计"
-          values={scMini}
-          current={scDev}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            scDev === null
-              ? { label: "加载中", tone: "warn" }
-              : scDev < -25
-                ? { label: "深坑带", tone: "danger" }
-                : scDev < -8
-                  ? { label: "冷带（价值区）", tone: "ok" }
-                  : scDev <= 8
-                    ? { label: "中性带（下跌中继）", tone: "warn" }
-                    : scDev <= 25
-                      ? { label: "热带（持有区）", tone: "ok" }
-                      : { label: "过热带", tone: "warn" }
-          }
-          note={`v107 商品超级周期解剖族（v105 十四商品面板当单一资产类别拆解，零新数据；卡面相位 = 铜/油/金/麦/铁矿五腿迷你等权偏离 60 月均线）：**周期编年（名义等权 1992=1.00 → 今 4.61）**：2001-10→2008-07 **81 个月 +293%**（真超级周期，含 2008-11 V 型与 2011 双顶）→ 2011-04→2016-01 **57 个月 −58%** 大熊 → 2020-04→2022-08 压缩版 28 个月 +200% → 2024-02 起当前上弦 27 个月 +34%——形态：超级周期约 7 年上涨 + 5 年下跌，疫情周期压缩到 2 年。**相位钟（偏离 60 月均线分带 → 等权前瞻，非单调）**：深坑 <-25% 12 月后 +8.5%/68%、**36 月后 +20.0%/96%**（n=25——超级周期的肉在 3 年窗）；冷带 36 月后 +5.8%/79%；热带 +8~25% 12 月后 **+21.0%/57%**（相位有动量）；过热带 12 月后 +13.9%/64%；**最差是中性带 ±8%：12 月后 −5.3%/35%**——价格贴均线不是安全区是下跌中继。相位≠冲量：偏离度（相位）12 月窗有延续性、12 月涨幅（冲量）均值回归（v105 热 >+40% → −1.7%）——两者合成：深坑冷带买（3 年窗）、热带可持有、警惕「中性」。**板块轮动钟**：2002-07 金属领涨 +6.0%/y（农产品 −5.9%）→ 2011-16 熊市农产品防御 +5.9% → 2020-22 能源 **+32.2%** → 2023-26 金属再领涨 +19.7%；**当前 12 月能源 +27.2% 反超金属 −17.5%**——周期晚期能源接力形态。**个体解剖（实际价 30 年分位）**：铜 **99**（30 年最贵）> 金 97 > 欧气 96 > 煤 81 > 油 75 ≈ 铝 75 > 铁矿 59 … 深价值端棉花 21、糖 34、镍 37；**金是唯一有 12 月动量持续性的商品（AR1 +0.38）**，其余 13 个全部 ≈0 或负（均值回归机器）；欧气是赌场（年波动 94.8%、65 个暴涨月 vs 69 个崩月）。**油铜识别器（Hamilton 反转）**：油涨铜跌（教科书供给冲击）→ 标普 **+12.0%/92% 不毒**；四态全正，最弱是油铜双涨（过热晚期）+6.8%/76%——**对美股而言商品过热比供给冲击更毒**（与 v105 商品热毒带一致）；油/铜比高低分位无分辨力（+10.3% vs +18.6%）。**铜博士重定性**：铜 12 月 vs 美国 CLI 同步 ρ **+0.59**、领先 6 月 +0.30，但 vs 工业生产无领先（lag+6 −0.09）、对中国 CLI 领先 6 月 +0.36——铜不是先行指标，是「与先行指标同步的温度计」。**当前深读（2026-09 面板）**：相位 ${scDev !== null ? (scDev >= 0 ? "+" : "") + scDev.toFixed(1) + "%" : ""}（${scPct !== null ? "历史第 " + scPct.toFixed(0) + " 分位" : ""}）× 距 2019 谷 77 个月（谷后等权 +136%）× 油/铜比 12 分位（铜极贵）× 油铜双涨：油 ${cmOil12 !== null ? (cmOil12 >= 0 ? "+" : "") + cmOil12.toFixed(0) + "%" : ""} × 铜 ${cmCu12 !== null ? (cmCu12 >= 0 ? "+" : "") + cmCu12.toFixed(0) + "%" : ""}（四态中最弱前瞻 +6.8%/76%）× 实际等权 35 年仅 +1.9%/y——**形态像 2006-07：超级周期晚期（铜实际价新高、能源开始接力、油铜双涨过热态）**。`}
-          color={scDev !== null ? (scDev < -25 ? "#f87171" : scDev <= 8 && scDev >= -8 ? "#fbbf24" : scDev > 25 ? "#fbbf24" : "#5eead4") : "#5eead4"}
-        />
-        <GaugeCard
-          title="金三锚计"
-          values={gmGold}
-          current={gmGold12}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
-          status={
-            gmGold12 === null
-              ? { label: "加载中", tone: "warn" }
-              : gmGold12 < -20
-                ? { label: "弱动量死亡带", tone: "danger" }
-                : gmGold12 > 20
-                  ? { label: "强动量带", tone: "ok" }
-                  : { label: "盘整带", tone: "warn" }
-          }
-          note={`v108 金的三重锚族（v106 杀了美元锚 ρ+0.05、v107 发现金是 14 商品唯一动量商品 AR1+0.38——本族验剩下两根锚 + 体制切换；零新数据）：**动量锚（带层 vs 规则层）**：金强动量 >+20% → 12 月后 **+11.6%/77%**、36 月后 +20.8%/76%（延续）；弱动量 <-20% → 12 月后 **−5.7%/29%**、36 月后 −4.2%/0%（n=7 死亡带——金的熊是长阴跌不是 V 型）；但 **10 月均线择时规则在金上无效（−0.1pp）**而在油 +3.1pp、铜 +3.1pp、十四商品等权 **+3.6pp**（在场仅 54%）——规则超额来自崩盘规避，油/铜/等权崩得深所以躲得起，金回撤浅恢复快不吃这套：**商品用均线、金用年度动量带**。**实际利率锚断代史（滚动 60 月 ρ(金 12 月, 实际利率 12 月增量)）**：1992-2002 −0.12（70% 月负）→ 2003-11 −0.00（52%）→ **2012-21 −0.67（97% 月负，教科书时代）** → **2022+ +0.15（0% 月负——锚彻底翻转）**；市场实际利率口径（10Y−盈亏平衡 2003+）全窗 ρ−0.40；水平带非单调：**正 0~2% 温和区金最强 +15.1%/75%** vs 高 >2% +3.1%/60%、负 <0% +2.3%/58%——「负实际利率=金 boom」folk 死亡（1970s 是例外不是规律）。**危机对冲铁证**：标普熊市带 12 月 <-15%（n=15）→ 金 12 月后 **+28.1%/100%**；牛市带 +7.9%/65%；股 ρ 中位 −0.05——金不是股的对冲是**股灾的对冲**。**金银比（沪金/沪银 2012+）**：比值高位 >80 分位 → 沪银 12 月后 **+34.0%/100%**（n=35）；低位 <20 分位 → −20.2%/0%——白银是高贝塔金 + 比值强均值回归。**体制切换（2022 分界）**：旧体制 波动 12% × AR1 +0.28 × 利率敏感 −0.27 × 股ρ −0.08 × **+5.5%/y** → 新体制 波动 14% × **AR1 +0.59** × 利率敏感 −0.18（减半）× 股ρ +0.06 × **+18.4%/y**——v103 央行购金 6× 的市场投影。**大诚实否定**：金 10 年滚动实际年化中位 +4.3%、最差 −4.7%、**负十年占 23%**（最差窗 1992-2002）——金不是保证的通胀对冲，四分之一个十年亏实际购买力；高通胀 >4% → +6.1%/72% vs 低通胀 +4.2%/59%——短期通胀对冲只有弱版本。**当前画像（2026-10）**：金 ${gmGold.length ? gmGold[gmGold.length - 1].toFixed(0) : ""} × 12 月 ${gmGold12 !== null ? (gmGold12 >= 0 ? "+" : "") + gmGold12.toFixed(1) + "%" : ""} × 10 月均线${gmMa10 === null ? "" : gmMa10 ? "上方" : "下方（盘整）"} × 事后实际利率 ${gmReal !== null ? (gmReal >= 0 ? "+" : "") + gmReal.toFixed(2) + "%" : ""}（正 0~2% 温和区=历史最强带边缘）× 金银比 ${gmRatio !== null ? gmRatio.toFixed(0) : ""}（60 分位中性）× 新体制年化 +18%/y——盘整在最强实际利率带里：带层动量归零、体制层顺风未变。`}
-          color={gmGold12 !== null && gmGold12 < -20 ? "#f87171" : "#5eead4"}
-        />
-        <GaugeCard
-          title="商品波动计"
-          values={vlWhVol}
-          current={vlWhV}
-          fmt={(v) => `${v.toFixed(0)}%`}
-          status={
-            vlWhV === null
-              ? { label: "加载中", tone: "warn" }
-              : vlWhP !== null && vlWhP > 80
-                ? { label: "农产品波动毒带", tone: "danger" }
-                : (vlCuP !== null && vlCuP > 80) || (vlOilP !== null && vlOilP > 80)
-                  ? { label: "工业品波动买点带", tone: "ok" }
-                  : { label: "常态波动带", tone: "ok" }
-          }
-          note={`v109 商品波动率结构族（v105-v108 拆完商品价格结构，本族拆第二维波动率；零新数据；卡面 = 小麦 12 月滚动年化波动）：**波动世纪榜（分年代中位年化波动）**：欧气 15%→22%→22%→**68%**（2020s 爆炸）、煤 12→21→19→30%、铁矿 5→23→32→27%、等权 7→12→9→**14%**；**等权波动聚集 AR1(12) +0.55 vs 标普 +0.32——商品的波动比股市更可预测**（高波动月后面还是高波动月，能源贡献主导）。**波动冲击前瞻的分裂人格（>80 分位高波动带 → 自身 12 月后）**：**小麦 −19.3%/11% vs 低波动带 +12.4%/73%**（农产品波动冲击 = 毒——供给冲击进行时，价格冲顶后崩）；同带里油 +5.6%/56%、铜 +4.1%/61%、金 +5.9%/68%、等权 +5.9%/57% vs 低波动 −4.6%/43%——**工业品/油高波动 = 需求恐慌 V 型买点**。同指标反着用：农产品恐慌要跑、工业品恐慌要接。**波动传染 ≠ 价格传染**：平均两两波动相关 1993-02 +0.00 → 2003-12 +0.34 → 2013-26 +0.23（没持续），而价格相关单调升 0.27→0.38→0.45——金融化让价格一篮子化、波动各吵各的；油波动 → 铜波动 ρ+0.24 弱传染。**欧气赌场解剖**：季节性全场最强（8 月 +4.8%/月、2 月 −2.6%；波动 1 月 59% 冬春高）；**暴涨 >+80% → 12 月后 −17.6%/43%（n=37）、崩 <-40% → +23.4%/79%（n=43）——赌场里唯一稳的规则是强均值回归**：暴涨做空、崩了买。**风险调整世纪榜（实际回报/波动，夏普式）**：金 **0.36**（第二名铜 0.15 的 2.4 倍）、铁矿 0.11、欧气 0.10、油 0.09、6 个商品 ≤0；等权 ≈0.0x vs 标普 0.54——**商品整体风险调整后不配做核心仓位：只配做信号源 + 金的单独配置**。**诚实否定**：等权波动五分位前瞻驼形非单调（Q1 低 −4.6%/43% 最差、Q3 +11.1%/70% 最高、Q5 高 +5.9%/57%），ρ+0.05——「低波动 = 自满顶」只有 Q1 端弱支持，波动水平本身不是择时器，**分板块看才有信号**（B 节分裂人格）。**当前画像（2026-10 面板）**：铜 12 月波动 ${vlCuV !== null ? vlCuV.toFixed(0) + "%" : ""}（${vlCuP !== null ? vlCuP.toFixed(0) + " 分位" : ""}）× 麦 ${vlWhV !== null ? vlWhV.toFixed(0) + "%" : ""}（${vlWhP !== null ? vlWhP.toFixed(0) + " 分位" : ""}）× 油 ${vlOilV !== null ? vlOilV.toFixed(0) + "%" : ""}（${vlOilP !== null ? vlOilP.toFixed(0) + " 分位" : ""}）——农产品波动常态（毒带未触发）；油/欧气波动若进 80 分位上方即触发「工业品买点带」（v107 能源板块 92 分位互证，与油高波动前瞻 +5.6%/56% 一致）。`}
-          color={vlWhP !== null && vlWhP > 80 ? "#f87171" : "#5eead4"}
-        />
-        <GaugeCard
-          title="对冲健康计"
-          values={sbRho}
-          current={sbCur}
-          fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
-          status={
-            sbCur === null
-              ? { label: "加载中", tone: "warn" }
-              : sbCur > 0.2
-                ? { label: "对冲失效带（通胀体制）", tone: "danger" }
-                : sbCur < -0.2
-                  ? { label: "对冲黄金带", tone: "ok" }
-                  : { label: "中性相关带", tone: "warn" }
-          }
-          note={`v110 股债相关体制族（资产配置轴最后一块拼图：股债相关性本身；零新数据，DGS10 1962+ × CORP_EQUITY_MV 1945+ 长史代理 × ^GSPC/US_SPX 现代腿；债券月收益 = 常数久期近似 y/12 − 8·Δy；卡面 = 滚动 36 月 ρ(股, 10Y 债)）：**体制史（MV 代理长史）**：1975-84 沃尔克 ρ **+0.27**（仅 2% 月负——通胀时代股债齐跌）→ 1985-96 +0.03 → 1997-2007 **−0.14**（负月 67%）→ 2008-21 对冲黄金时代；现代腿（GSPC）2007+ 全窗 −0.24 → **2022 后 +0.52——相关大翻转已是既成事实**。**主发现（通胀是股债对冲的开关）**：CPI<2% 条件 ρ −0.06 × 双杀月 2.6% × 股灾月债券 **+0.30%**；高通胀 >4% 条件 ρ **+0.19** × 双杀月 **8.3%**（低通胀的 3 倍）× 股灾月债券 **−0.85%**——通胀体制里债券接不住飞刀。**股灾月债券断代**：1965-81 −0.38%/38% → 1982-2007 −0.03%/48% → 2008-21 QE 时代 **+1.46%/70%**（对冲最甜）→ 2022-26 **−0.63%/33%**；现代腿 GSPC<-4% 月 2004+ 债券 +0.16%/55%，但 **2022 后 −2.31%**——2022 股灾月债券月均亏 2.3%，对冲死了。**60/40 解剖**：对冲黄金期 60/40 月波动 9.3% × 双杀月 4.8% vs 失效期 **12.2% × 8.5%**（波动 +30%）；但失效期年化 +13.5% vs 黄金期 +6.4%——失效常伴高增长高通胀，股票腿自己涨。**体制极持续**：滚动 ρ 季度 AR1 **+0.92**；高通胀带当前 ρ +0.08 → 36 月后 +0.18（通胀把相关推向正），低通胀带 → −0.04——**通胀带预测未来相关**。**与 v108 闭环**：2022 通胀体制把「股灾对冲」从债券手里转到金手里（金新体制利率脱敏 ρ−0.18 × 股ρ+0.06 vs 债股 +0.52）；股债双杀月 → 金 12 月后 +3.7%/62% vs 其余月 +6.5%/66%（双杀月买金无效——v108 的危机对冲是「标普熊市带」n=15 +28.1%/100%，不是双杀月）。**大诚实否定**：ρ 对股票前瞻 Spearman +0.15，三带全正（ρ>+0.3 股 12 月后 +15.0%/77%）——**相关体制不是股市信号，是组合构造信号**：失效期不预示低回报，只预示高波动 + 双杀风险；长史腿为 Z.1 市值季度平滑代理，断代符号可信、水平偏保守。**当前画像**：滚动 36 月 ρ ${sbCur !== null ? (sbCur >= 0 ? "+" : "") + sbCur.toFixed(2) : ""}（${sbPct !== null ? sbPct.toFixed(0) + " 分位" : ""}）× 10Y ${sbY10 !== null ? sbY10.toFixed(2) + "%" : ""} × CPI 3.7%（中通胀偏上，把相关推向正的体制带）× 近 36 月双杀月 22%——对冲失效体制持续中（AR1 +0.92）：60/40 的债券腿现在只是低波动配重不是对冲，股灾对冲的活儿归金（v108 新体制）——盯 CPI 回 <2% 作为分散化复活的第一信号。`}
-          color={sbCur !== null && sbCur > 0.2 ? "#f87171" : sbCur !== null && sbCur < -0.2 ? "#5eead4" : "#fbbf24"}
-        />
-        <GaugeCard
-          title="总记分卡计"
-          values={bfBf.vals}
-          current={tmDn}
-          fmt={(v) => `${v}/6`}
-          status={
-            tmDn + tmPn === 0
-              ? { label: "加载中", tone: "warn" }
-              : tmPn >= 2
-                ? { label: "买点共振区（恐慌旗 ≥2）", tone: "ok" }
-                : tmDn >= 4
-                  ? { label: "旗海危险区", tone: "danger" }
-                  : tmDn >= 2
-                    ? { label: "多旗警戒区", tone: "warn" }
-                    : { label: "风平浪静区", tone: "ok" }
-          }
-          note={`v111 总记分卡族（收官族：v4-v110 的 40 条记分卡规则收敛成一个复合风险分 R = 危险旗比例 − 恐慌旗比例；14 旗全版跑在电池（油毒/IP 过热/信贷热/储蓄透支/估值棘轮/资本份额/核心剪刀差/曲线倒挂/对冲失效 + VIX 恐慌/股深跌/利差危机/商品崩/深收缩，1990-2026 436 月），卡面 = 前端 8 旗快版实时面板 × 巴菲特指标曲线（最强危险腿）；零新数据）：**胜率杀伤不是收益杀伤（主发现）**：R 五分位对股 12 月后中位收益**不单调**（Spearman −0.10，第 4 档 +18.4% 反而高——2021 类过热后仍有大年），但**胜率单调递减 85% → 84% → 73% → 68%**——风险分高不杀中位数、杀确定性；危险旗 0 面 +14.5%/87% → 2 面 74% → **≥4 面 57%**（n=7）。**恐慌旗共振独立复证**：≥2 面 → 股 12 月后 **+23.9%/92%**（n=12，与 v100 的 8 旗版 +29.1%/100% 不同旗集同结论——买点共振是全库最稳的结构）。**历史三峰同高 0.44**：1996-10、2000-07、2021-04（前两峰 12-18 月内见大顶，第三峰后 2022 熊）——R 见 0.4+ 是「进入顶部时区」不是「立即崩」。**动态仓位回测（大诚实）**：weight = 1 − 0.5·max(0, R) 月度去风险——年化 9.4% = 全持 9.4%，波动 16.0 vs 16.7，回撤 −44 vs −46.7%，夏普式 0.59 vs 0.57：**月度去风险几乎无用（均仓位 0.95）——R 是仪表不是方向盘**，与 v92「估值 12 月窗零分辨」一致。**旗间独立性好**：14 旗两两相关均值 +0.06（四面旗测四个器官在扩展版仍成立），最大 P3↔P4 利差危机×商品崩 +0.71（同一次衰退的两张脸）；危险/恐慌同时点亮仅 9.4%。**拟合警告**：阈值取自各族原检验（样本内）未重优化——样本外衰减一半仍是可用仪表，当收益预测器是过度拟合。**当前读数（前端 8 旗快版实时）**：危险旗 ${tmDn}/6${tmOn.length ? "（" + tmOn.filter((x) => x !== "VIX 恐慌" && x !== "股深跌").join("、") + "）" : ""} × 恐慌旗 ${tmPn}/2${tmOn.some((x) => x === "VIX 恐慌" || x === "股深跌") ? "（" + tmOn.filter((x) => x === "VIX 恐慌" || x === "股深跌").join("、") + "）" : ""}；电池 14 旗全版（2026-04 数据月）R **+0.33 处 90 分位线上方**（三峰 0.44 同区）——高位徘徊：不杀收益、杀胜率，等恐慌旗第二盏亮（买点共振触发器）。`}
-          color={tmDn >= 4 ? "#f87171" : tmDn >= 2 ? "#fbbf24" : "#5eead4"}
-        />
-      </div>
-      <p className="mt-2 text-[11px] text-muted leading-relaxed">
-        中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
-        （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速、剪刀差按月对齐后 −2.7pp
-        负区过渡、M2 7.1% 历史最低区、70 城房价同比 +0.05% 贴零线（v27 最需盯的单一
-        信号：转负则上证历史中位 −5.2%），美国净资产 +11.9% 安全区。剪刀差深冻历史上
-        是上证反向买点（12 月 +12.1%，但 2025-09 后样本外首败 −1.0%）、正区是过热卖点
-        （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。v28 数据修复后
-        新增：PPI 3 月动量 +2.2pp 处成本冲击区（上证 6 月中位 −2.9% vs +1.7%，记分卡
-        第 29 条已触发）、出口 +35.2% 高热但对股市无领先性（诚实否定）、央行连续增持
-        黄金（三大购金潮后金价 12 月 +16.7%~+46.5%，3/3 命中）。v29 杠杆周期：居民
-        62.3→61.4% 处 2005 年以来第 4 段去杠杆（倒逼政策，前 3 段后上证 12 月中位
-        +16.4%）、政府 2024 +6.1pp 历史第 91 分位强扩张（4Q&gt;+2pp 后上证 12 月中位
-        +8.2% vs 其余 −2.5%）、总杠杆脉冲对 GDP 4 季前瞻 Spearman +0.48——信用脉冲
-        在中国有效，但 CNBS 上游滞后约一年，只做画像不进记分卡。v30 央行资产负债
-        表：货币乘数 8.88 处 2008 年以来 98% 分位（银行扩表近极限，央行总资产同比
-        +9.2% 重新扩表中）、主动投放（MLF/PSL/再贷款）12 月 +2.9 万亿为强投放确认
-        器（&gt;2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%）；诚实否定——「央行扩表
-        ≠宽松」：扩表 &gt;5% 期上证 12 月中位反而 −0.6%，缩表期 +7.3%；外汇占款占比
-        83%（2014 峰）→ 42%、再贷款 44%，被动投放体制已完成切换。v31 中美利差：
-        US10Y−CN10Y +3.46pp = 2002 年以来 99% 分位极值正利差（美债远高于中债）；
-        诚实否定——利差动量对人民币几乎无传导（Spearman +0.16，利率平价失效，
-        结汇与中间价管理主导）；但极值体制本身值得盯：&gt;2pp 体制下人民币 12 月
-        中位 −3.2% vs 中间区间 −0.0%（n=24 聚集于 2024-25，体制样本定性）。v33 银行
-        间流动性：Shibor 3M 水平对上证 12 月前瞻完美单调（&gt;4.5% → −5.9%、&lt;2% →
-        +7.2%，跨 13pp），记分卡第 30 条；当前 1.40% = 2% 分位极松体制——与 M1 低
-        位、乘数 98% 分位并读即「宽货币未传导宽信用」，宽货币不再是增量利好，
-        等的是宽信用（财政/主动投放已在接棒）。v34 股债性价比：ERP=E/P−10Y=
-        +6.27pp（滚动 60 月分位 46% 中性——低利率时代 ERP 结构性抬高，别被全
-        样本 75% 分位骗到），滚动分位 &lt;20%（股贵）后上证 12 月中位 −6.6%、
-        &gt;80%（股极便宜）后 +3.8%/24 月 +17.6%，记分卡第 31 条。v35 已实现
-        波动率：RV20 水平零方向（ρ=−0.03，与 Shibor 相反），但低波区平静被打
-        破（分位 &lt;40% 且上穿 6 月均线）后上证 12 月中位 −9.0%，记分卡第
-        32 条；波动率×估值交互才是真信号——高波×ERP 便宜 +10.7% vs 高波×
-        股贵 −8.3%，波动率是估值的放大器不是方向器。v36 美股镜像：VIX
-        滚动分位 &gt;90%「买恐慌」成立（SPX 12 月 +22.9% vs 其余 +12.0%，
-        与 A 股 +0.6% 镜像——两市场用相反的波动率规则）、当前 VIX 28.4
-        = 93% 分位正处买恐慌区；低波打破与 VRP 在美股均不复制。v37
-        季节性：A 股版 Sell in May 稳健成立（11-4 月 +1.46%/月 vs 5-10
-        月 −0.22%，SPX 差仅 0.27 已被套利）、春季躁动衰减中（3 月翻负）。
-        v38 铜金比：比值恐慌底（滚动分位 &lt;20%）→ SPX 12 月 +16.1%
-        vs 增长顶 +6.4%（ρ=−0.53，两半+趋势免疫三重稳健，与 v36 买恐
-        慌互证）；对上证翻转不稳定不落地；2026-03 曾创历史最低 2.58
-        后修复（当前 39% 分位中低区）。v42 量能体制：「天量见顶/地量
-        见底」单列分位双双被否（天量后 12 月 +6.7%、地量 −4.8% 且半
-        样本翻转——量是确认器非择时器）；成立的是四象限：价升量缩
-        背离 −4.8%（胜率 42%）= 记分卡第 33 条，镜像「价跌量缩」卖压
-        衰竭 +3.2%（胜率 64%）；当前量比 0.81 地量区 × 价 12 月 −9.1%
-        贴线未入象限（跌破 −10% 即入卖压衰竭象限）。v43 两融杠杆：融资
-        余额动量零前瞻（追价确认器 ρ=+0.04）；维持担保比例反向——安逸
-        区 &gt;80% 分位 −5.6% = 记分卡第 34 条，镜像「强平疼过」&lt;20%
-        分位 +10.0%（episode 聚集画像级）；当前 8% 分位疼过区间 + 融资
-        余额距 2026-06 峰 −27% = 去杠杆过半程。v44 中国 PMI：荣枯线
-        反向——制造业 ≥51 过热 −2.5%（阈值单调至 −11.2%，记分卡第
-        35 条）、非制造业 ≥55 同构；动量零信号（与 v28 PPI 相反）、
-        深收缩买点半样本翻转（4万亿 episode）降格画像；当前 49.3
-        收缩区安静、荣枯线以下占史上 31% 是常态。v45 能源成本冲击：
-        煤油气综合 12 月急涨 &gt;80% 分位 → 上证 12 月 −8.0%（半样本
-        同向、2021 煤荒极值 −18.4%、与 v28 PPI 动量互证 ρ=+0.89）
-        = 记分卡第 36 条；镜像能源急跌 → +13.6% 不进记分卡；当前
-        12 月 +37.7% = 93% 分位正处成本冲击区（已触发）。v46 螺纹钢
-        建筑温度计：与国房景气同期 ρ=+0.47、与上证仅 +0.09 的实体
-        温度计；急涨/急跌前瞻均衰减不够记分卡，但「螺纹跑输能源」
-        spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本同向）= 成本
-        挤压无需求共振；当前 2999 元/吨（距 2021 顶 −47.7%）、
-        spread 7% 分位——纯成本冲击无需求共振，与 v45 互证。v47 股指
-        期货基差：机构端情绪——升水 &gt;80% 分位 → 沪深300 12 月 −5.0%
-        （半样本同向）= 记分卡第 37 条；镜像深贴水 &lt;20% → +14.1%
-        （2025-04 谷后 +27.5%，正向确认器）；当前 250 日 6% 分位深贴水
-        ——对冲拥挤，反向买点形态。v48 信用利差：「信用泡沫顶」
-        假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66 半样本
-        同向）= 资产荒资金外溢的正向确认器；急扩信号 regime 依赖
-        （2013 钱荒疼、2014 宽松期最宽利差后是大牛市）降格画像；
-        当前 0.39pp = 24% 分位中带偏窄。v49 全球航运 BDI：实体确认器
-        （vs 出口 +0.49、BCI vs 螺纹 +0.44、vs 能源 +0.58）——分位对
-        上证前瞻全谱平坦（ρ=−0.07 半样本翻转）诚实归档不进记分卡；
-        当前 2901 = 54% 分位中带、2026 均值为 2021 后最高、BCI/BDI
-        1.56 铁矿煤主导（运力紧而非需求过热）。v50 中间价压力：
-        前瞻时代翻转（2015 宽裂口后 −18.8% vs 2024 后 +16.1%）不进
-        记分卡；当前月均 −0.62pp = 3% 分位深倒挂——2013 以来最强
-        升值压力，央行压中间价护出口，与 IF 深贴水的内资悲观构成
-        内外分歧画像。v51 沪金溢价：上海金对 COMEX×汇率折算的裂口
-        = 资本管制/避险需求的影子价格——高溢价分位后 COMEX 金
-        12 月 +37.9%（半样本一致但窗口全在金牛市内）降格画像；
-        溢价 vs 中间价裂口 ρ=+0.54 双影子互证、vs 金价动量 ρ=−0.35
-        （逆势抢金非追涨）；当前月均 +0.14pp = 36% 分位中带，从
-        2026 深折价区急升 +2.0pp——恰逢本周金价 −9% 暴跌，折价年
-        与金价崩塌互为反向印证。v52 金银比：最强工业反向同步器
-        （vs 铜 ρ=−0.66、vs 标普 −0.51）——2026-01 银逼空 GSR 崩至
-        52.5 后，银 −64%、金 −35%，GSR 急走阔 +17.5%/3 月至 85 =
-        投机通缩+工业走弱合成信号，与铜金比（v38）互证；高分位
-        前瞻被 2025-04 单一事件污染诚实归档。v53 猪周期：猪价 vs CPI
-        ρ=+0.51 食品之王，四轮峰逐级降低（规模场化）；当前 8.9 元/公斤
-        = 全史最低、距成本线 −31%，深亏即能繁去化燃料 = 2027 猪价
-        反转与 CPI 上行期权；猪急涨/深跌桶的股市前瞻被 2025-26 现场
-        反例否定（猪崩而上证 +26.7%）降格画像；与 PPI 高通胀构成
-        「工业通胀+食品通缩」CPI 结构分裂。v54 PPI−CPI 剪刀差：
-        v45/v46/v53 的汇合点（vs 能源 +0.86、vs 螺纹 +0.68、vs 猪
-        −0.68，几乎完全由 PPI 驱动）；前瞻两端皆弱且半样本翻转
-        诚实归档；当前 +5.0pp = 90% 分位 = 涨价停在中间环节的
-        上游挤压，下游利润率承压——成本推进型非均衡通胀的完整画像。
-        v55 全社会用电量：克强指数成分的实体硬温度计（vs 工业增加值
-        ρ=+0.56、vs 能源 +0.65）；过热 &gt;80% 分位前瞻 −6.9% 但 2018
-        与 2024 两段反例诚实降格；当前 +3.9%（24% 分位）= 精确回到
-        2015-19 中枢 5.1%，实体「新常态」而非失速（滞后约 2.5 月）。
-        v56 国债期货 T0：债市微观结构（vs 现券镜像 ρ=−0.88）；债牛前瞻
-        +12.6% 半样本一致但 2025-09/10 新鲜反例降格；持仓四象限：减仓
-        逼空 +17.5%（20/20 月全正）vs 增仓资产荒 +0.6%——债券涨的原因
-        比涨本身重要；当前 T 全史新高 × 持仓 0% 分位大撤离 = 减仓逼空边界。
-        v57 猪粮比：养殖利润链（猪价 ÷ 玉米价）；去化兑现时钟单调
-        （红 &lt;5 → 12 月 +34.2% / 丰厚 &gt;8 → −20.8% n=63）但 CPI 传导
-        为零降格画像；当前 3.97 全史最低、连续 13 月深亏 = 史上最长
-        亏损段，2027 反转期权的利润端定量确认。
-        v58 实际利率：中国是结构性正利率国（中位 +1.48、70% 月为正）
-        与美国叙事相反；美国教科书传导全断（vs 沪金仅 −0.27 vs 美
-        −0.81）；深负通胀税区 = 紧缩前夜（上证 −14.9%）；当前 +0.95
-        = 2023 年 +2.5 现金为王被再通胀稀释中。
-        v59 大小盘轮动：沪深300 ÷ 创业板指风格钟，四段体制完整（小盘疯牛
-        −51%/价值回归 +61%/核心资产 −30%/微盘 +28%）；极端区相对差单调
-        回归（小盘极致 &lt;20% 分位后 76% 月大盘跑赢）但绝对端半样本翻转
-        不进记分卡；风格由两融杠杆驱动（ρ=−0.56）非货币量；2026-06 全史
-        低 1.15 后暴力修复，当前 1.79（61% 分位）。
-        v60 铜博士：沪铜收盘+持仓双圈；铜博士在中国是反向指标（强动量
-        &gt;+20% 后上证 12 月 −10.8%、PPI 85% 概率下行，半样本一致但两个
-        新鲜反例降格）；四象限被时代 beta 淹没（前半全负/后半全正）诚实
-        否定；vs LME ρ=+0.94 无独立信息；当前 92400 = 全史 94% 分位、
-        动量 +5.7% 未过热（2026-09 峰后回落 −16%）。
-        v61 沪银：2026-01 泡沫峰 27941 崩至 10038（−64%）、持仓 −36%
-        = 减仓出清现场；四象限三代移植皆败（v56 的 20/20 是国债特有）；
-        温和涨带 → 上证 +10% 半样本同向（risk-on 确认器）；金银比 &lt;60
-        银贵 → 沪金 12 月 −20.5%（15/16 负但 2012-13 单一 era，2025-12
-        起活体复检中）。
-        v62 盈利分解（第 38 条上线）：盈利顶 = 隐含盈利 12 月动量 &gt;+20%
-        → 上证 −17.1%（正比例仅 19%、episode 3 大段全负）；双杀象限
-        （盈↓估↓）→ +6.7% 正比例 75% = 反向买点带；当前恰处双杀带
-        （盈利 −7.0% × 估值 −2.3%，PE 12.7 中位附近）。
-        v63 外汇占款：三段体制（双顺差印钞机 +1368% → 汇改外逃
-        −18% 连续 23 月深流出 → 后干预平台）；前瞻 era-dependent
-        诚实否定（极端各只存于一个半样本）；vs 基础货币 +0.81 双胞胎
-        通道、vs 上证 −0.04 热钱非同步器；2026 动量转正 = 资本回流
-        三重信号（中间价深倒挂/溢价/外占）之一。
-      </p>
+    <div className="space-y-4">
+      <GaugeGroup
+        id="gauge-us"
+        title="美股（美）"
+        truth="恐慌底有制度兜底（联储 + 财政），V 型是结构不是运气；估值贵不是卖点；R 是仪表不是方向盘"
+      >
+        <GaugeSub title="衰退与增长"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <GlobalClockCard />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="美国库存周期温度计（基钦钟）"
+                      subtitle="供给侧第二腿"
+                      values={ivVals.slice(-60)}
+                      current={ivLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        ivPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ivPct > 0.8
+                            ? { label: "极高·复苏燃料带", tone: "ok" }
+                            : ivPct > 0.6
+                              ? { label: "偏高·消化中", tone: "ok" }
+                              : ivPct > 0.4
+                                ? { label: "中带", tone: "ok" }
+                                : ivPct > 0.2
+                                  ? { label: "偏低·晚周期", tone: "warn" }
+                                  : { label: "极低·精益极限", tone: "warn" }
+                      }
+                      note={`v71 库存销售比（制造业库存/销售比，月频 1992+ 417 行，零新数据）+ 零售销售需求腿：基钦周期（3-4 年最短宏观周期）正典检验。**四相时钟对股市无分辨力（诚实否定）**：累库/去库 × 强/弱需求四象限的标普 12 月前瞻 +8.5%~+14.8%、正比例 79-84% 几乎无差——教科书库存时钟不择时股市，主动去库（周期底形态）两半 +8.2%/+15.5% 方向同但幅度翻倍只算弱分辨。**水平带反向（样本一边倒诚实注记）**：极高 >80% 分位 → 标普 12 月 +16.3%/85%（n=89）vs 偏低 20-40% 最弱 +3.2%/57%——高库存/销售比集中出现在衰退谷（销售崩得比库存快），本质是「危机后=复苏燃料」大反向家族；但前半样本仅 n=4（1990s-2000s 精益革命期水平单边下、expanding 高分位几乎不触发），n=85 全在后半 = 2015+ 时代现象，era 集中不入信号。**库存与产能正交（ρ=−0.06）**：v70 产能利用率与本族是两条独立供给侧时钟（一个管开工、一个管流转）；对 CPI 各滞后 ρ 仅 +0.10~+0.21 = **库存周期不是通胀周期**——供给侧对通胀的解释力整体坍塌（产能腿 v70 死 + 库存腿本族死），通胀只剩供给冲击腿（v45 能源）与关税腿。极高库存月标普 12 月最差 10% 分位 −6.7% vs 全样本 −8.5% = 高库存不恶化尾部。当前 ${ivLast !== null ? ivLast.toFixed(2) : ""}（expanding ${ivPct !== null ? Math.round(ivPct * 100) + "% 分位" : ""}，3 月动量 ${ivMom3 !== null ? (ivMom3 >= 0 ? "+" : "") + ivMom3.toFixed(2) : ""}）× 零售 12 月 ${retMom12 !== null ? (retMom12 >= 0 ? "+" : "") + retMom12.toFixed(1) + "%" : ""}（${retMom12 !== null && retMed !== null ? (retMom12 > retMed ? "强需求" : "弱需求") : ""}）= **${ivMom3 !== null && retMom12 !== null && retMed !== null ? (ivMom3 > 0 ? "累库" : "去库") + "×" + (retMom12 > retMed ? "强需求" : "弱需求") : ""}（被动去库形态）**；叠加 v70 产能 20% 分位闲置 = 供给双闲（产能闲+库存消化）× 需求强 = 复苏三重确认，唯标普 12 月 +4.8% 已price——盯库存分位跌破 60%（消化完成）与零售动量转弱（被动去库→主动累库的相变）。`}
+                      color={ivPct !== null && ivPct > 0.6 ? "#34d399" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="美国产能利用率温度计（美联储反应计）"
+                      subtitle="通胀之源已死版"
+                      values={cuVals.slice(-60)}
+                      current={cuLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        cuPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cuPct > 0.8
+                            ? { label: "热运转·加息计活", tone: "warn" }
+                            : cuPct > 0.6
+                              ? { label: "偏热·政策观望", tone: "warn" }
+                              : cuPct > 0.4
+                                ? { label: "中带·通胀中性", tone: "ok" }
+                                : { label: "闲置·反向甜区", tone: "ok" }
+                      }
+                      note={`v70 产能利用率（制造业，月频 1967+ 718 行，零新数据）：供给侧的硬温度计——年代中枢 83.6→76.7 结构性下移（制造业空心化），当前读数要跟 expanding 分位比不是绝对值。**旧框架「热运转→通胀」已死（诚实否定）**：CAP 领先 CPI 6 月 ρ=+0.46 领先结构仍真，但水平传导 1996 后翻转——前半（1967–96）热运转 >82 此后 12 月 CPI +0.9pp 经典兑现，后半 −0.1pp 归零；更反直觉的是**后半闲置 <75 此后 CPI +1.3pp（2020 供应链教训：闲置≠通缩）**——美联储教科书框架在全球化+供给冲击时代失效。股市前瞻（2004+ n=263）单调反向：闲置 <40% 分位 → 标普 12 月 **+15.4%/正比例 95%**（两半 92%/98% 全同向，全研究最强正比例带）vs 热运转 >80% → +5.8%/64%（但两半翻转 −0.9/+6.1 不入信号，只留闲置买侧）。**美联储反应函数（最硬的发现）**：产能高分位后 12 月利率 +1.49pp vs 其余 −0.05pp——美联储对产能加息、对通胀本身反而降息（CPI 高分位后 12 月 −0.56pp，通胀顶=政策顶）；机制：vs EPU ρ=−0.49、vs 工业动量 +0.59（真实体同步器）、vs 失业仅 −0.32。**EPU×产能象限（v69 之谜的钥匙）**：高 EPU×产能闲置 = 全象限最优前瞻 +20.9%/94%（n=47 两半 91%/100%、2018+ 段 +23.3%/100%）；低 EPU×产能高（平静繁荣）最差 +4.8%/67%——v69 当前段弱兑现（+4.8%）的补偿条件在产能腿不在估值腿。当前 ${cuLast !== null ? cuLast.toFixed(1) : ""}（expanding ${cuPct !== null ? Math.round(cuPct * 100) + "% 分位" : ""}，12 月 ${cu12 !== null ? (cu12 >= 0 ? "+" : "") + cu12.toFixed(1) + "pp" : ""}）× CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × FEDFUNDS ${ffLast !== null ? ffLast.toFixed(2) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} = **高不确定×闲置象限**（历史最优）但 CPI 3.7% 不低——后闲置时代的滞胀形态，盯产能分位回升穿过 40%（甜区结束信号）与加息计重启。`}
+                      color={cuPct !== null && cuPct > 0.6 ? "#f87171" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国实体活动指数（CFNAI）· 衰退计"
+                      subtitle="CFNAI-MA3 × ISM × 工业生产"
+                      values={raCf.vals.slice(-120)}
+                      current={raCfLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+                      status={
+                        raCf3 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : raCf3 < -0.7
+                            ? { label: "衰退级增长带", tone: "danger" }
+                            : raCf3 < -0.2
+                              ? { label: "趋势下带", tone: "warn" }
+                              : raCf3 > 0.2
+                                ? { label: "趋势上带", tone: "ok" }
+                                : { label: "趋势正中带", tone: "ok" }
+                      }
+                      note={`v87 实体活动综合族（CFNAI 1967+ 715 月 0 null = 85 指标加权 everything index + US_ISM_PMI 1970+ 669 月 + INDPRO 1919+ 1294 月世纪腿，零新数据）：衰退计工业标准的全面史检。**主发现一（NBER 捕捉 8/8 零误报）**：CFNAI-MA3 <−0.7 官方衰退线在 8 场 NBER 衰退 ±3 月窗内全部触发、且 1967+ 无一次无衰退支持的触发段——零误报确认器；但它与衰退同爆而非领先（确认器不是警报器），触发时平均已处衰退下半场。**主发现二（实体越差股市越好，完美单调）**：MA3 带 vs 标普 12 月前瞻单调递增——<−0.7 带 **+22.2%/68%**（n=19）→ 趋势下 +13.3%/80% → 趋势中 +13.1%/86% → **趋势上反而最弱 +7.6%/75%**；ISM 更极致：PMI<45 深衰带 **+26.7%/100%**（前半 +22.9%/100% 后半 +38.4%/100% 零例外）→ >55 强带 +6.8% 最差；IP 世纪腿同款（<−5% +23.5%/96% → >+4% +6.1%）——与 v81 消费过热/v84 MV 过热同构的反向家族第 5 员：实体深衰=股市买点（买恐慌轴第 8 员），实体过热=股市平庸。**主发现三（机制链闭合）**：CFNAI vs 失业 6 月Δ ρ−0.59（实体-劳动链 ✓）；PMI vs CFNAI ρ+0.72 快慢一致；ISM 制造 vs 非制造 ρ+0.70~0.78（制造业占 GDP 仅 11% 但信号未失效、结构转移下仍同步）；非制 <45 带 +30.0%/100%（n=9）。**诚实项**：<−0.7 带后半 n=4 基本是 2020 V 型（n=19 样本小且事件聚集）；可评窗 2004+ 仅含 3 场衰退；ISM 已停更 2025-09（交付滞后，卡片 ISM 读数为 14 月前）。**当前画像**：CFNAI ${raCfLast !== null ? (raCfLast >= 0 ? "+" : "") + raCfLast.toFixed(2) : ""} / MA3 ${raCf3 !== null ? (raCf3 >= 0 ? "+" : "") + raCf3.toFixed(2) : ""}（2026-09，官方线 −0.70/−0.20，**趋势正中——实体既不过热也无衰退迹象**）× ISM 制造 ${raPmiLast !== null ? raPmiLast.toFixed(1) : ""}（2025-09 停更前读数，收缩区）× IP YoY ${raIpY !== null ? (raIpY >= 0 ? "+" : "") + raIpY.toFixed(1) + "%" : ""} 正常——三腿与 v80 劳动极强、v86 住房回 2019 一致：**实体面平稳、衰退计安静**；盯 MA3 破 −0.2（趋势下=逼近线）与 −0.7（衰退级=8/8 确认器触发，历史此后 12 月 +22% 是反弹起点而非卖点）。`}
+                      color={raCf3 !== null && raCf3 < -0.7 ? "#f87171" : raCf3 !== null && raCf3 < -0.2 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国工业收缩计（百年工业生产）"
+                      subtitle="INDPRO 107 年 12 月动量"
+                      values={inIpySeries.slice(-120)}
+                      current={inIpy}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        inIpy === null
+                          ? { label: "加载中", tone: "warn" }
+                          : inIpy < -5
+                            ? { label: "深收缩买点窗", tone: "ok" }
+                            : inIpy < 0
+                              ? { label: "温和收缩带", tone: "ok" }
+                              : inIpy < 5
+                                ? { label: "扩张带", tone: "ok" }
+                                : { label: "过热带", tone: "warn" }
+                      }
+                      note={`v98 工业百年族（INDPRO 1919-01+ 107 年 × MFG_WEEKLY_HOURS 1939+ 87 年 NBER 鼻祖 × PAYEMS 1939+ 87 年 × PPI 1913+ 113 年全库最长，零新数据）：实体腿拉满一个世纪——v87 只做 CFNAI 1961+，PPI 美侧本体首检（v45/v54 只做中国侧）。**主发现一（实体深收缩=强买点，引擎级）**：IP YoY <−5% 深收缩带 → 股权市值 4 季 **+26.8%/92%**（n=25，半样本 26.8%/94% 与 28.3%/88% 完全一致）vs 过热带 >5% +6.6%/69%——20pp 中位差；标普腿收缩带 +15.5%/89% vs 过热带 +2.8%/50%——与 v36/v95/v96/v97 同构（反向恐慌族第五员），机制支撑：IP 动量自相关 ρ−0.06 零惯性（深收缩自带均值回归）；过热带半样本翻号（前半 +4.9%/63% 后半 +21.2%/90%）不进记分卡。**主发现二（百年减速线）**：IP YoY 年代中枢黄金时代 +4.3~+6.0 → 1980s +1.4 → **2020s +0.6 百年最慢代**；非农 2~3% → 2020s +1.1；周工时 40.2~41.8 窄带无趋势（「工时不撒谎」）。**主发现三（周工时领先计诚实检验，对照 v97 同步计死亡）**：仅扩张月条件化，工时缓降 −0.5~0h → 入衰退概率 **30% vs 基准 17%**（+13pp 唯一温和存活信号，NBER 鼻祖的现代遗产）；深降 >−0.5h 仅 22%（被复苏期污染）、非农裁员 <0 反而 11%（裁员月多在衰退尾）。**应力测试**：大萧条 IP −51.4% vs 二战动员 +106%（非农 +34.9%）vs 1946 复员 −33.9%（史上最陡供给侧塌方）vs COVID −16.6% 但 2 年 V 型 +20%（大萧条谷后 5 年仅 +1%）。**大诚实否定**：IP 过热带此后 CPI +3.4% vs 深收缩带 +2.3%（+1.1pp 弱前瞻）；同期 IP vs PPI ρ+0.44 vs CPI ρ**−0.04**——产能热传导 PPI 不传导 CPI（传导链断在消费端，呼应 v89）；菲利普斯就业版 ρ+0.22 弱存活（失业版 v89 已死）。**当前画像**：IP YoY ${inIpy !== null ? (inIpy >= 0 ? "+" : "") + inIpy.toFixed(1) + "%" : ""}（分位 42% 温和）× 周工时 ${inWh.length ? inWh[inWh.length - 1].toFixed(1) + "h" : ""}（12 月 ${inWh12 !== null ? (inWh12 >= 0 ? "+" : "") + inWh12.toFixed(1) + "h" : ""}，分位 88% 偏高）× 非农 YoY ${inPe12 !== null ? (inPe12 >= 0 ? "+" : "") + inPe12.toFixed(1) + "%" : ""}（慢）× **PPI YoY ${inPpi12 !== null ? (inPpi12 >= 0 ? "+" : "") + inPpi12.toFixed(1) + "%" : ""}（分位 90% 热）**——实体温、生产端通胀热（与 v95 油毒带联动）——盯 IP YoY 跌破 −5%（深收缩买点窗）与工时缓降持续（领先信号）。`}
+                      color={inIpy !== null && inIpy < -5 ? "#34d399" : inIpy !== null && inIpy >= 5 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="美国住房温度计（利率传导计）"
+                      subtitle="开工 × 许可 × 房贷利率"
+                      values={hsH.vals.slice(-120)}
+                      current={hsH.m.get(hsK ?? "") ?? null}
+                      fmt={(v) => Math.round(v).toString() + "k"}
+                      status={
+                        hsHy === null
+                          ? { label: "加载中", tone: "warn" }
+                          : hsHy < -20
+                            ? { label: "住房衰退带", tone: "danger" }
+                            : hsPy !== null && hsPy < -15 && hsHy < 0
+                              ? { label: "双降·预警带", tone: "warn" }
+                              : hsHy > 15
+                                ? { label: "景气带", tone: "ok" }
+                                : { label: "平稳带", tone: "ok" }
+                      }
+                      note={`v86 住房族（HOUST 1959+ 814 月 0 null + PERMITS 1960+ 802 月 + MORTGAGE30 1971+ 2904 周 0 null，零新数据）：利率传导最敏感部门 × 最大乘数部门。**主发现一（住房是衰退放大器非触发器）**：8 场衰退中 6 场衰退内开工最深跌 **−38%~−55%**（1969 −38.7 / 1973 −48.4 / 1980 −50.6 / 1981 −45.5 / 1990 −48.5 / 2007 −54.8）；例外两场：2001 仅 −0.9%（科技衰退住房旁观）、2020 −26.4%（封锁机械效应）；2007 是唯一住房先触发（前 12 月已 −17.3%）——住房崩通常与衰退同爆而非领先。**主发现二（升息压住房不压股市）**：房贷利率 12 月升 >+1pp → 开工 YoY 中位 **−8.2%**（n=24）但标普 12 月 **+18.0%/96%**——利率传导到实体住房而不传导到股市（2004-06/2013-14/2021 温和升息期股市皆强）；利率敏感度年代减半：开工 vs GS10 ρ 1980s **−0.40** → 2010s+ **−0.20**（供给约束年代住房钝化）；实际房贷利率 vs 开工 ρ+0.04 无信号（名义利率动量才是传导腿）。**主发现三（衰败带前坏后好翻转，不进引擎）**：开工 YoY<−20% 住房衰退带前半 −0.7%/50%（n=34，GFC 段）→ 后半 +24.2%/100%（n=3 仅疫情 V）；许可崩 <−15% 同款翻转（前半 −0.7%/50% n=42 → 后半 +22.7%/100% n=7）——半样本不一致，判读级；许可 vs 开工同期 ρ+0.88 领先性 0 月（现代供应链下纸面与开工同步，许可不是领先腿）；开工景气带 >+15% 两半都好（+14.5%/97% & +13.5%/75% 顺流确认器）。**当前画像**：开工 ${hsK && hsH.m.get(hsK) !== undefined ? Math.round(hsH.m.get(hsK) as number) + "k" : ""}（YoY ${hsHy !== null ? (hsHy >= 0 ? "+" : "") + hsHy.toFixed(1) + "%" : ""}，**vs 2019 均值 1292k 缺口 +1%——7.19% 高利率下开工竟回到疫情前水平，「住房冻结」叙事未兑现**）× 许可 ${hsK && hsP.m.get(hsK) !== undefined ? Math.round(hsP.m.get(hsK) as number) + "k" : ""}（YoY ${hsPy !== null ? (hsPy >= 0 ? "+" : "") + hsPy.toFixed(1) + "%" : ""} 转降 = 短周期暗线）× 房贷利率 ${hsMLast !== null ? hsMLast.toFixed(2) + "%" : ""}（12 月 Δ ${hsMD12 !== null ? (hsMD12 >= 0 ? "+" : "") + hsMD12.toFixed(2) + "pp" : ""}）× 实际房贷利率 +3.1%（vs 1983 峰 +11.4%）——与 v82 慢降温一致：住房不冷不热；盯开工 YoY 破 −20%（住房衰退带）与许可 YoY 破 −15% 且开工转负（双降预警）。`}
+                      color={hsHy !== null && hsHy < -20 ? "#f87171" : hsPy !== null && hsPy < -15 && hsHy !== null && hsHy < 0 ? "#fbbf24" : "#34d399"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="劳动"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <LaborMomentumCard />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="美国劳动市场温度计（萨姆衰退计）"
+                      subtitle="衰退触发器 11/12 · 初请最快信号"
+                      values={lbU.vals.slice(-60)}
+                      current={lbSahm}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+                      status={
+                        lbSahm === null
+                          ? { label: "加载中", tone: "warn" }
+                          : lbSahm >= 0.5
+                            ? { label: "萨姆触发·衰退确认", tone: "danger" }
+                            : lbSahm >= 0.25
+                              ? { label: "预警带 0.25–0.50", tone: "warn" }
+                              : lbIcsaPct !== null && lbIcsaPct > 0.9
+                                ? { label: "初请恐慌·买点带", tone: "ok" }
+                                : { label: "安静带", tone: "ok" }
+                      }
+                      note={`v80 劳动市场全景（LFPR 参与率 1948+ 946 月 + UNRATE + ICSA 初请周频 1967+ 3124 行，零新数据）：v19 失业率主族的两个盲区拆解。**萨姆法则（诚实定案：衰退时点器，不是股市方向器）**——Sahm = 失业率 3 月均值 − 12 月低点 ≥0.50 触发：全史 14 时点捕捉 NBER 衰退 **11/12**（4 月内，仅 1959/2003 两假信号）**但股市 episode 完全抵消**：2008-01 触发后 12 月 **−40.1%** vs 2020-04 触发后 **+43.6%**（恐慌中继 vs 恐慌底），两半正比例 67%→100% 翻转——按引擎规则门槛（episode 一致性）否决，降级判读级：触发 = 衰退确认（宏观意义），不等于股市方向。**参与率崩 = 买恐慌第 6 成员（两半稳，98%）**：LFPR 12 月降 >0.5pp → 标普 12 月 **+14.6%/98%**（n=42，前半 +11.7%/97%、后半 +28.6%/100%）——工人被推出劳动力 = 联储宽松启动；带间 V 形：崩 98% > 升 72% > 平稳 77%。**初请 = 最快买恐慌信号（两半 95%/93%）**：ICSA >90% 分位 → 标普 **+21.6%/94%**（n=33）vs <20% 仅 +13.0%；2020 年初请首触比萨姆**领先 1 月**（周频 vs 月频）。隐性失业：失业率降 >0.3pp 的月份 21% 时间参与率同降（假改善嫌疑 n=72/348）；广义失业（加灰心工人）当前 6.3% vs 官方 4.1%（隐性 2.2pp）但前瞻力不优于官方（>8% 时 +14.0%/84% vs +14.2%/94%）——诚实否定；LFPR vs UNRATE 同期 ρ+0.27（水平同向漂移：老龄化结构主导，周期性只在变动层 −0.18）。当前 LFPR ${lbLfpr !== null ? lbLfpr.toFixed(1) + "%" : ""}（12 月 ${lbLfpr12 !== null ? (lbLfpr12 >= 0 ? "+" : "") + lbLfpr12.toFixed(1) + "pp" : ""}，疫情缺口 1.4pp 结构性退休）× 失业 ${lbUnrate !== null ? lbUnrate.toFixed(1) + "%" : ""} × **Sahm ${lbSahm !== null ? (lbSahm >= 0 ? "+" : "") + lbSahm.toFixed(2) + "pp" : ""}（离触发线 0.47pp 深度安静）** × 初请 ${lbIcsaLast !== null ? lbIcsaLast.toFixed(0) + "k" : ""}（${lbIcsaPct !== null ? Math.round(lbIcsaPct * 100) + "% 分位" : ""}，54 年人均最低区 = 劳动市场极强）——实体强 × 情绪冷（v74 信心冰点）的 2026 分裂画像：衰退触发器弹药充足，盯 Sahm 爬上 0.25 预警带与初请分位回升穿 80%（历史上最快警报）。`}
+                      color={lbSahm !== null && lbSahm >= 0.5 ? "#f87171" : lbSahm !== null && lbSahm >= 0.25 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国贝弗里奇温度计（匹配效率计）"
+                      subtitle="空缺×失业曲线 · quits 微观信心"
+                      values={bvQ.vals.slice(-60)}
+                      current={bvQuits}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        bvQuits === null
+                          ? { label: "加载中", tone: "warn" }
+                          : bvQuits > 2.5
+                            ? { label: "敢辞过热·顶带", tone: "warn" }
+                            : bvQuits <= 2.0
+                              ? { label: "冰封带·降温", tone: "warn" }
+                              : bvVU !== null && bvVU > 1.5
+                                ? { label: "偏热带", tone: "warn" }
+                                : { label: "平衡带", tone: "ok" }
+                      }
+                      note={`v82 贝弗里奇族（JOLTS 空缺/离职/雇佣 2000-12+ 310 月 + MFG 每周工时 1138 月 + 失业率组 V/U，零新数据）：v80 检验了就业数量，本族检验匹配效率与边际调整——2022-23 软着陆大辩论的复盘。**主发现一（贝弗里奇软着陆实锤）**：空缺-失业曲线 ρ 2010-19 **−0.98**（教科书）→ 2020-22 −0.65（疫情外移混乱）→ 2023+ **−0.86 回归**；空缺从 12.3M 峰（2022-03）降 39% 至 ${bvJoLast !== null ? bvJoLast.toFixed(2) + "M" : ""} 而失业仅 3.4→4.1%——Figura-Powell「空缺先降失业不升」路径真实兑现（萨姆规则也未触发，两者相容）。**主发现二（quits 反向顶带，era 锁定）**：离职率 >2.5%（劳动者最敢辞 = 实体最热）→ 标普 12 月 **−1.4%/45%**（n=22，集中 2021-22 通胀顶）——与 v81 消费 >3% 过热带 +1.7%/55% 同构：实体过热 = 股市顶，⚠ 单事件集中判读级；正常带 2–2.5% 最好 +13.6%/87%（n=113）。**主发现三（当前 quits 逼冰封线 = 微观信心同步降温）**：quits ${bvQuits !== null ? bvQuits.toFixed(1) + "%" : ""}（2021 峰 3.0% → 冰封线 2.0% 边缘，vs 疫情前 ~2.3% 偏低）——微观信心实值版（敢辞）与 v74 宏观信心冰点终于同向（ρ+0.24 弱但方向同步）；quits vs 空缺 ρ+0.78 景气双簧、vs EPU −0.11。**诚实否定**：V/U 水平带无强信号（松带两半 +10.4%/80% 与 +15.4%/84% 平庸）；MFG 工时 3 月降 >0.3h 衰退捕捉 4/26 太弱（但增 >+0.2h 衰退 0/49 + 正比例 92% 平稳顺风）；失业持续 27.1 周偏高（错配）但失业率 4.1% 低——长失业占比与总量低并存 = 结构错配非周期弱。当前 V/U ${bvVU !== null ? bvVU.toFixed(2) : ""} 平衡 × 工时 ${bvHLast !== null ? bvHLast.toFixed(1) + "h" : ""}（3 月 ${bvH3 !== null ? (bvH3 >= 0 ? "+" : "") + bvH3.toFixed(1) + "h" : ""} 无裁员首信号）× 初请 3% 分位（v80）——慢降温不是衰退型；盯 quits 跌破 2.0% 冰封线（微观信心确认）与工时 3 月降 >0.3h（零裁员调整首信号，历史后 6 月衰退月 4/26 + 标普 +19.6% 买点前例）。`}
+                      color={bvQuits !== null && bvQuits > 2.5 ? "#f87171" : bvQuits !== null && bvQuits <= 2.0 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国平均时薪温度计（工资-通胀螺旋计）"
+                      subtitle="通胀之人腿 · 三部曲终章"
+                      values={whVals.slice(-60).map((v) => (v === null ? 0 : v))}
+                      current={whLast}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        whPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : whPct > 0.8
+                            ? { label: "极高·螺旋警报带", tone: "warn" }
+                            : whPct > 0.6
+                              ? { label: "偏高", tone: "warn" }
+                              : whPct > 0.4
+                                ? { label: "中带", tone: "ok" }
+                                : whPct > 0.2
+                                  ? { label: "偏低·降速带", tone: "ok" }
+                                  : { label: "极低", tone: "warn" }
+                      }
+                      note={`v76 平均时薪 AHE（私人部门，月频 1964+ 754 行无 NULL，YoY 同日历月配对法，零新数据）：工资 = 通胀的「人腿」——供给侧三部曲终章（机器腿产能 v70 已死、货腿库存 v71 已死、人腿本族）。**工资→通胀传导同样死亡（era 检验）**：工资 expanding >80% 分位后 12 月 CPI 前半 **+0.60pp**（螺旋活）→ 后半 **−1.61pp**（n=12 全是 2021-22 段，工资高 = 通胀已见顶）——工资跟通胀走、不领通胀走；同期 ρ 仍 +0.40~+0.75（共存不因果）。**工资菲利普斯曲线三段完整叙事**：1964–85 大通胀 ρ=+0.14 **正斜率**（滞胀期失业高工资也高，螺旋自我实现、曲线失灵）→ 1986–2007 大缓和 ρ=−0.74（最陡最标准）→ 2008+ 平化 −0.38→−0.21。**美联储反应函数三部落齐（最硬）**：工资高分位后 12 月 FEDFUNDS **+2.05pp** vs 产能 +1.49pp（v70）vs 通胀本身 −0.56pp（v70）——**盯工资 > 盯产能 >> 盯通胀**：工资是联储就业使命的真实代理变量，通胀顶=政策顶而工资顶=加息计。股市前瞻弱：无前视极高 >80% 仅 −4.2%/50%（n=12 单段污染不立规则）、极低 <20% +11.4%/89%（n=118 但零界 era 集中，判读级）。机制：vs T5YIE 盈亏平衡 ρ+0.38（与交易通胀预期弱耦合）、vs 产能 ρ+0.34（人腿机器腿松耦合）。当前工资 YoY ${whLast !== null ? whLast.toFixed(1) + "%" : ""}（expanding ${whPct !== null ? Math.round(whPct * 100) + "% 分位" : ""}）——2025-10 4.0% → 2026-10 ${whLast !== null ? whLast.toFixed(1) + "%" : ""} **降速中**，低于 CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} = **实际工资负增长**（${whLast !== null && cpiYoY !== null ? (whLast - cpiYoY).toFixed(1) + "pp" : ""}）：70s 螺旋的必要条件（工资追通胀）不存在 × 核心 CPI ${whCoreYoY !== null ? whCoreYoY.toFixed(1) + "%" : ""} vs 头条裂口（供给侧而非工资驱动）× 信心 0% 分位——工资降速 = 联储加息计（+2.05pp 前例）解除，与 v75 条件偏松互证；盯工资回升穿 4.5%（螺旋警报）与 CPI−工资裂口收敛（供给冲击消退）。`}
+                      color={whPct !== null && whPct > 0.8 ? "#f87171" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="通胀"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <CostShockCard />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="美国核心通胀温度计（供给冲击计）"
+                      subtitle="核心 PCE × 总−核心剪刀差 × 真实耐用品"
+                      values={pcCore.vals.slice(-120)}
+                      current={pcCoreY}
+                      fmt={(v) => v.toFixed(2) + "%"}
+                      status={
+                        pcSc === null || pcCoreY === null
+                          ? { label: "加载中", tone: "warn" }
+                          : pcSc > 1
+                            ? { label: "供给冲击带", tone: "danger" }
+                            : pcSc < -1
+                              ? { label: "供给侧通缩带", tone: "warn" }
+                              : pcCoreY >= 3.5
+                                ? { label: "热通胀·目标远带", tone: "warn" }
+                                : { label: "目标上方·中性带", tone: "ok" }
+                      }
+                      note={`v89 核心通胀族（PCEPILFE 1959+ 813 月 0 null = 美联储 2% 目标官方口径 + PCEPI + DURABLES_PCE，零新数据）：政策 anchor 指标本体首次直检。**主发现一（通胀水平不定价，大诚实否定）**：核心 PCE 带对标普 12 月前瞻几乎零分辨——通缩 <1.5% +13.2%/87% / 目标区 +10.8%/81% / 偏热 +14.8%/88% / 热通胀 ≥3.5% +12.0%/66%，无单调结构；与 v84「通胀由 V 主导不由水平主导」呼应：盯通胀动量别盯通胀水平。**主发现二（剪刀差供给冲击计，本族最强）**：总−核心 >+1pp 供给冲击带标普 12 月 **+0.9%/52%** vs 中性带 +13.8%/88%——13pp 裂口；且冲击次年总 PCE −2.7pp（供给侧冲击自然消退 = transitory 一侧定量证据）；但前半 −9.4%/43%（n=21，油价冲击叠 GFC era 锁定）vs 后半 +6.1%/75%（n=8）半样本翻转，判读级不进引擎；供给侧通缩 <−1pp（能源跌）+12.1%/74% 且次年 +2.0pp（能源跌多在衰退后段=需求弱）。**主发现三（菲利普斯三段死亡 + Fed 不盯通胀第三证）**：核心 PCE vs 失业 ρ 1960-89 **+0.45** → 1990-2019 −0.02 → 2020-26 **−0.62**（现代反转=滞胀形态，与 v76 工资→通胀 era 死亡互证）；核心 PCE ≥2.5% 时 FF 12 月Δ 中位 **−0.09pp** vs <2.5% 时 +0.05pp——美联储对通胀本体无反应，反应函数在工资（v76 +2.05pp）与产能（v70 +1.49pp）；两口径 ρ+0.92（CPI 中位高 0.32pp 庇护所权重）。**耐用品腿（利率敏感第二部门）**：景气带 >+5% +2.9%/59% 最差（前半 +5.0%/100% n=8 vs 后半 −0.4%/48% n=33 翻转判读级）；8/8 衰退内真实耐用品全跌（−4.2%~−21.1%，同步放大器与 v86 住房同构不领先）；vs 房贷利率 ρ−0.21 比住房更钝。**当前画像**：核心 PCE ${pcCoreY !== null ? pcCoreY.toFixed(2) + "%" : ""}（目标上方 1.1pp、2020s 中枢 3.3% 新常态）× 总 PCE ${pcTotY !== null ? pcTotY.toFixed(2) + "%" : ""} × 剪刀差 ${pcSc !== null ? (pcSc >= 0 ? "+" : "") + pcSc.toFixed(2) + "pp" : ""} 温和供给压力（未到 +1pp 冲击带）× 真实耐用品 YoY ${pcDurRY !== null ? (pcDurRY >= 0 ? "+" : "") + pcDurRY.toFixed(1) + "%" : ""} 正常——与 v76 工资降速、v77 市场赌回落一致：通胀粘在 3% 但驱动在退；盯剪刀差破 +1pp（供给冲击带=52% 逆风带）与核心破 3.5%（热通胀·目标远带）。`}
+                      color={pcSc !== null && pcSc > 1 ? "#f87171" : pcSc !== null && pcSc < -1 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国通胀预期温度计（盈亏平衡 / 远期锚）"
+                      subtitle="三轴：盈亏平衡/远期锚/实际"
+                      values={ieBe.vals.slice(-60)}
+                      current={ieLast}
+                      fmt={(v) => v.toFixed(2) + "%"}
+                      status={
+                        iePct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ieTerm !== null && ieTerm > 0.5
+                            ? { label: "近端恐慌·风险带", tone: "warn" }
+                            : ieLast !== null && ieLast <= 1.6
+                              ? { label: "通缩带·买点带", tone: "ok" }
+                              : ieLast !== null && ieLast > 2.6
+                                ? { label: "恐慌带", tone: "warn" }
+                                : iePct > 0.6
+                                  ? { label: "偏高带", tone: "warn" }
+                                  : { label: "中带·锚定区", tone: "ok" }
+                      }
+                      note={`v77 通胀预期三轴（T5YIE 盈亏平衡 / T5YIFR 5Y5Y 远期 / DFII5 实际利率，日频 2003+ 6232 行→287 月均，零新数据）：会计恒等 名义 = 实际 + 盈亏平衡，本族拆开看市场定价的通胀。**主发现一（通缩带买点，两半稳）**：盈亏平衡 <1.6% → 标普 12 月 **+14.5%/89%**（n=56，两半 +12.1/90% 与 +15.0/89% 同向）vs 恐慌带 >2.6% +6.4%/70%——通胀预期越崩未来越好（买恐慌的预期版，v36/v75 同族），全史通缩 7 段（2008-09 谷 **−1.40%** 唯一负值、2015-16、2020 谷 0.67）；恐慌带两半翻转（+9.7/100% → −5.5/42%，2004-06 石油时代 vs 2021-22）era 锁定不立。**主发现二（近端恐慌 term 风险带）**：term = 盈亏平衡−远期 >+0.5（通胀恐慌集中近端）→ 标普 **−9.3%/38%**（n=8，2021-22 单事件集中，薄样本判读级）；term<−0.5（远端崩 = 危机已定价）反而 +13.4%/90%。**主发现三（锚定三段叙事）**：5Y5Y 在 2.0–2.5% 锚定带占比 2003–09 68% → 2010–19 41%（Taper 时代最脱锚）→ **2020+ 86% 史上最锚定**（FAIT 框架+2022 加息后 credibility 反而最强）。**主发现四（TIPS 系统性低估）**：盈亏平衡 − 未来 12 月 CPI 均值 = **中位 −0.44pp、低估月份 71%**——TIPS 买方长期为通胀保护多付/市场长期不信通胀兑现（流动性+可信度双溢价）。机制：预期是同步器不是领先器（vs CPI 同期 ρ+0.79 → 领先 12 月衰减 +0.39）；名义 5Y 年变动中**实际利率贡献 71% vs 预期仅 29%**（r* 时代名义=实际）；金价 vs 实际 ρ+0.31 正号（v40「2022+ 脱钩」复认）、vs EPU ρ−0.03 正交。当前盈亏平衡 ${ieLast !== null ? ieLast.toFixed(2) + "%" : ""}（expanding ${iePct !== null ? Math.round(iePct * 100) + "% 分位" : ""}）× 远期 ${ieFwLast !== null ? ieFwLast.toFixed(2) + "%" : ""}（锚定带内）× 实际 ${ieReLast !== null ? (ieReLast >= 0 ? "+" : "") + ieReLast.toFixed(2) + "%" : ""} × term ${ieTerm !== null ? (ieTerm >= 0 ? "+" : "") + ieTerm.toFixed(2) + "pp" : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × 核心 PCE 3.1% 而市场只定价 2.2% 上下 = **市场赌通胀回落**，但 −0.44pp 低估惯性前例反而支持实现通胀继续高于定价；金价 12 月 +1.2% 熄火 × 实际利率 2.5% 高位（v40 双轴都顶）——盯 term 升破 +0.5（近端恐慌警报，−9.3%/38% 前例）与盈亏平衡跌回 2.0 目标带（通胀交易退潮确认）。`}
+                      color={ieLast !== null && ieLast <= 1.6 ? "#34d399" : ieTerm !== null && ieTerm > 0.5 ? "#f87171" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="原油价格毒带计（WTI 急涨带）"
+                      subtitle="WTI 40 年动量 × 能源交叉"
+                      values={olW12Series.slice(-120)}
+                      current={olW12}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        olW12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : olW12 >= 20
+                            ? { label: "急涨毒带", tone: "danger" }
+                            : olW12 < -20
+                              ? { label: "崩盘反弹窗", tone: "ok" }
+                              : olW12 < 0
+                                ? { label: "回落带", tone: "ok" }
+                                : { label: "温和带", tone: "ok" }
+                      }
+                      note={`v95 油价族（WTI 1986-01+ 40 年 491 月 × GASOLINE × NATGAS，零新数据）：油价本体美侧首次直检（v45 只做中国侧生意社指数、v16 只做 Hamilton 冲击腿）——成本冲击 vs 需求信号两假说对撞。**主发现一（油价急涨=股市毒，引擎级）**：12 月涨幅 >20% 急涨带 → 标普 12 月 **+6.4%/69%**（n=88）vs 崩盘带 <−20% **+19.1%/89%**（n=54）——13pp 中位差/20pp 正比例差，半样本前后一致（急涨前半 +6.5%/73% 后半 +4.0%/64%，崩盘 +18.5%/100% 与 +19.6%/85%）；>95 分位油恐慌极值带（n=17）标普 12 月 **−1.2%/47%**——成本冲击假说完胜需求信号假说（美侧复现 v45 中国侧 PPI 结论），温和涨 0~20% 反而 +13.2%/90% 无害——**>20% 是毒性阈值**。**主发现二（大诚实否定：油不前瞻通胀）**：油价 12 月 vs CPI 同期 ρ+0.48 强，但前瞻传导近零——>20% 带此后 12 月 CPI +3.0% vs 其他带 +2.5~2.6%（仅 +0.4pp），滚动分位 >90 带此后 CPI +2.3% = <10 带 +2.2% 完全零差；油 vs 10Y 盈亏平衡 ρ**+0.05 零**（市场 40 年把油价当噪声不传导通胀预期）——「油是通胀之父」是同期会计关系不是前瞻因果。**主发现三（世纪平台）**：年代中枢 1990s $19.7 → 2000s $51.5（中国超级周期 +162%）→ 2010s $72.7 → 2020s $72.4 双代平台；12 月变化均值 +10.1% 长期正漂移；事件——2008-07 油 $147 峰后 12 月油 −44%×标普 −22%（双杀）、2020-04 负油价后油 +230%×标普 +43.6%（V 型）、2022-06 能源危机后油 −34%×标普 +17.6%。**机制**：油 vs 美元/欧元 ρ+0.19 弱（「弱美元油牛」证伪）；WTI vs 汽油 ρ+0.71（汽油是 CPI 传导通道）；vs 天然气 ρ+0.10（天然气独立市场）。**当前画像**：WTI $${olWti.length ? olWti[olWti.length - 1].toFixed(1) : ""} × 12 月 ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}（滚动分位 ${olWPct !== null ? Math.round(olWPct) + "" : ""}%）——**正处急涨毒带内**（历史同带标普 12 月仅 +6.4%/69%，全场最差带）；汽油 12 月 ${olGas12 !== null ? (olGas12 >= 0 ? "+" : "") + olGas12.toFixed(1) + "%" : ""} 跟涨（ρ0.71 通道已点燃）× 天然气 ${olNg12 !== null ? (olNg12 >= 0 ? "+" : "") + olNg12.toFixed(1) + "%" : ""} 独立——盯 12 月涨幅跌破 +20%（脱离毒带）与分位上穿 95（恐慌极值 −1.2%/47% 区）。`}
+                      color={olW12 !== null && olW12 >= 20 ? "#f87171" : olW12 !== null && olW12 < -20 ? "#34d399" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="货币与信用"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <FundingPressureCard />
+              </div>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <CreditSurveyCard />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="美国政策利率温度计（驼峰计）"
+                      subtitle="Fed Funds 72 年 × 实际利率 × 规则残差"
+                      values={irFf.slice(-240)}
+                      current={irFfLast}
+                      fmt={(v) => v.toFixed(2) + "%"}
+                      status={
+                        irR === null
+                          ? { label: "加载中", tone: "warn" }
+                          : irR >= 2
+                            ? { label: "限制带（胜率降）", tone: "warn" }
+                            : irR >= 0
+                              ? { label: "中性带", tone: "ok" }
+                              : irR >= -2
+                                ? { label: "温和压抑带", tone: "ok" }
+                                : { label: "深负压抑带", tone: "warn" }
+                      }
+                      note={`v94 政策利率族（FEDFUNDS 有效联邦基金利率 1954-07+ 868 月 72 年 × CPIAUCSL × GS10，零新数据）：政策利率本体首次直检（v85 只做曲线形状、15.6 只做实际利率衰退腿一角）。**主发现一（世纪驼峰）**：年代中枢 2.4%（1950s）→ 4.2 → 7.1 → **10.0%（1980s 大通胀顶）**→ 5.1 → 3.0 → **0.6%（2010s ZIRP 谷）**→ 2.9（2020s）——一代驼峰；19.10%（1981-06 沃尔克峰）↔ 0.05%（2020-04 谷）**381 倍摆幅**；72 年 25 轮加息段/28 轮降息段。**主发现二（大诚实否定：利率水平不择时股市）**：零利率/中带/高带标普 12 月中位**全部 +13.6%**（正比例 81%/88%/74%）；「5%+ 压制股市」12 月尺度证伪；半样本完全翻转（前半 ≥3% +6.6%/61% vs 后半 ≥3% **+18.5%/100%**）判读级不稳定——与 v92 估值不择时同构：水平变量是背景不是择时器；世纪腿 vs 衰退同样内生（高利率带衰退月 16% 是政策反应函数不是预测器）。**主发现三（Friedman 世纪口径失败）**：实际利率 r<−2（深负压抑）→ 此后 12 月 CPI +3.3% vs r>2（限制性）→ **+3.3% 完全零差**——「高实际利率压通胀」12 月前瞻无信号（Volcker 通胀惯性 + 衰退后低通胀的内生滞后污染）；标普腿 r>2 正比例 67% vs r<0 83%——限制性利率胜率降 16pp 是本族唯一活弱信号。**周期腿（Fed put 真伪，n=5 事件级）**：首降后 12 月标普——衰退式两场 −13.0%/−20.4%（2007/2008）vs 保险式三场 +19.6%/+53.7%/+34.4%（2019/2020/2023）：**首降本身零信息，降息性质定方向**；加息起点后 12 月 3 涨 1 跌同样零方向。**机制**：期限溢价（GS10−FF）72 年 [−6.5pp（1981-01 沃尔克 FF>GS10）, +3.9pp（1992-12）]，年代 1970s +0.4 → 2010s +1.8 → 2020s +0.3 大起大落；FF vs CPI 同期 ρ+0.71 跟随；规则残差 FF−(CPI+2)：2022-03 **−10.4pp 史上最深落后曲线**（v89「Fed 不盯通胀」定量骨架）vs 1981-06 +7.4 沃尔克超额紧缩；残差 >2 后衰退月 15% vs 松带 12%（弱）。**当前画像**：FF ${irFfLast !== null ? irFfLast.toFixed(2) + "%" : ""}（中带）× 实际利率 ${irR !== null ? (irR >= 0 ? "+" : "") + irR.toFixed(1) + "%" : ""} 恰中性 × 规则残差 ${irTaylor !== null ? (irTaylor >= 0 ? "+" : "") + irTaylor.toFixed(1) + "pp" : ""}（对 CPI+2 规则仍松 2pp）× 期限溢价 ${irTp !== null ? (irTp >= 0 ? "+" : "") + irTp.toFixed(2) + "pp" : ""} 回归常态 × 近 12 月 Δ ${irD12 !== null ? (irD12 >= 0 ? "+" : "") + irD12.toFixed(2) + "pp" : ""} 平台——不松不紧的中间地带，无信号位。盯实际利率上穿 +2（限制带=胜率降）与规则残差转正（对规则由松转紧）。`}
+                      color={irR !== null && irR >= 2 ? "#f87171" : irR !== null && irR < -2 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国公司债世纪利差计（Baa−Aaa）"
+                      subtitle="BAA−AAA 107 年质量利差"
+                      values={cbSpreadSeries.slice(-120)}
+                      current={cbSpread}
+                      fmt={(v) => v.toFixed(2) + "pp"}
+                      status={
+                        cbSpread === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cbSpread >= 2.5
+                            ? { label: "危机带（恐慌买点）", tone: "ok" }
+                            : cbSpread >= 1.5
+                              ? { label: "宽带", tone: "ok" }
+                              : cbSpread >= 0.75
+                                ? { label: "中位带", tone: "ok" }
+                                : { label: "世纪压缩带", tone: "warn" }
+                      }
+                      note={`v97 公司债世纪族（AAA_YIELD×BAA_YIELD 1919-01+ 107 年 1294 月 + USREC 1900+ + INDPRO 1919+ 大萧条实体腿 + CORP_EQUITY_MV 1945+，零新数据）：质量利差（BAA−AAA）107 年本体首检——v88 只做 BAA−GS10 超额利差（1953+），大萧条段是 1953+ 窗永远补不上的唯一应力测试。**主发现一（利差是衰退同步计不是领先计，大诚实否定级）**：全样本 12 月跳升 >+1pp → 未来 12 月衰退概率 88% vs 基准 33% 看似预测器，但条件化到当时不在衰退的扩张月后信号塌缩——水平 >1.5pp 入衰退概率 19% vs 基准 20% 零信号、跳升 >+0.75pp 仅 29%（n=7）、压缩带 14% 弱——**88% 是「衰退已来」的会计事实不是前瞻**，世纪口径证伪「利差预测衰退」（Fama-French 式叙事在月度水平层面死亡）。**主发现二（宽利差=恐慌买点，反向恐慌族第四员）**：危机带 >2.5pp 市值 4 季 +42.8%/100%（n=3）、标普腿 >1.5pp 12 月 +22.2%/85% vs 压缩带 +10.6%/77%——与 v36 恐慌买点、v95 崩盘反弹窗、v96 套息风暴买点同构；压缩带弱拖累（+9.6%/73%）但不毒且半样本不稳。**主发现三（大萧条应力测试）**：1929-09 股市崩盘月利差仅 1.32pp（信用没先炸）→ 1932-05 峰 **5.64pp**（=2008 峰 3.38 的 1.7 倍）× 工业生产 −51.5%；1937-38 双底利差 1.31→3.17×IP −32.5%；2008 九个月 V 型回笼（窗内峰 3.38→1.89）vs 大萧条四年不回笼。**机制**：年代中枢 1930s 2.17 世纪最高代 → 1940s-60s 0.59~0.79（二战锚定/管制时代）→ 1980s 1.41 → 2020s 0.73；信息在结构（利差）不在水平——BAA>8% vs <5% 市值前瞻 +12.3% vs +9.4% 近零差（水平只是通胀年代镜像，与 v94 利率水平不择时同构）。**当前画像**：利差 ${cbSpread !== null ? cbSpread.toFixed(2) + "pp" : ""}（全史分位 ${cbPct !== null ? Math.round(cbPct) + "" : ""}%）× BAA ${cbBaaLast !== null ? cbBaaLast.toFixed(2) + "%" : ""} × 12 月 Δ ${cbD12 !== null ? (cbD12 >= 0 ? "+" : "") + cbD12.toFixed(2) + "pp" : ""}——**世纪自满区**（史低 0.32 于 1966；2022 加息冲击只推到 1.17 vs 2008 3.38 vs 1932 5.64）；但 C 节已证自满≠前瞻危险——水平不危险、压缩也无所谓，**唯跳升才是事件**：盯 12 月 Δ 上穿 +0.75pp（真前瞻唯一活信号）与水平上穿 1.5pp。`}
+                      color={cbSpread !== null && cbSpread >= 2.5 ? "#34d399" : cbSpread !== null && cbSpread < 0.75 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="美国信贷周期温度计（金融化计）"
+                      subtitle="消费信贷 × 银行信贷 × 信贷/GDP 缺口"
+                      values={bkCc.vals.slice(-120)}
+                      current={bkCcK ? (bkCc.m.get(bkCcK) ?? null) : null}
+                      fmt={(v) => (v / 1e3).toFixed(0) + "k"}
+                      status={
+                        bkCcY === null
+                          ? { label: "加载中", tone: "warn" }
+                          : bkCcY >= 8
+                            ? { label: "信贷热带", tone: "danger" }
+                            : bkCcY < 0
+                              ? { label: "去杠杆·买点带", tone: "ok" }
+                              : bkCcY < 3
+                                ? { label: "低增带", tone: "ok" }
+                                : { label: "正常带", tone: "ok" }
+                      }
+                      note={`v88 信贷周期族（CONSUMER_CREDIT 1943+ 1005 月 0 null 世纪腿 + BANK_CREDIT 1973+ 2811 周 0 null + CREDIT_TO_GDP 季频 BIS 式缺口，零新数据）：金融周期 literature 核心主张的美国单国检验。**主发现一（信贷热=股市顶，反向家族第 6 员）**：消费信贷 YoY >8% 信贷热带标普 12 月 **−9.3%/38%**（n=8，后半 −9.3%/29%）vs 去杠杆 <0% 带 **+16.3%/97%**（前半 +14.2%/95% 后半 +26.1%/100% 两半稳）——信贷过热与 v81 消费过热/v84 MV 过热/v87 实体过热同构：融资端透支=股市顶，信贷收缩=买点（买恐慌轴第 9 员）；银行信贷同款（收缩 +17.3%/95% vs 强扩张 >8% +6.8%/68%）且收缩月 0% 处衰退内（收缩发生在衰退后修复期=确认器反向）。**主发现二（credit gap 衰退领先器在美国降级）**：信贷/GDP 缺口（10 年滚动偏离）去杠杆 <−3pp +16.3%/100% vs 繁荣 >+3pp +9.9%/75%，但衰退前 24 月曾处繁荣带仅 **3/8**——BIS 缺口主张源于跨国危机样本，美国单国仅 2007 一场信贷危机，缺口是画像不是警报器。**主发现三（金融化世纪斜率）**：信贷/GDP 40.6%（1973-83）→ 74.0%（2020 峰）→ 59.8%（当前）；消费信贷 YoY 年代中枢单调下台阶 12.1%（1950s）→ 3.4%（2020s）——消费者加杠杆速度结构性降速；世纪 4 段去杠杆（1944 战时管制谷 −17.9%、1991、2009-11 21 月、2020）。**机制诚实项**：银行信贷 vs 失业 ρ−0.17 弱、vs GS10 ρ+0.07 无（信贷不受利率驱动、也非实体主驱动——与 v86 住房钝化同构）；消费信贷 vs 零售 ρ+0.36 融资腿存在但不主导（v81 储蓄耗尽同框）；热带 n=8 小且前半 n=1。**当前画像**：消费信贷 YoY ${bkCcY !== null ? (bkCcY >= 0 ? "+" : "") + bkCcY.toFixed(1) + "%" : ""}（正常带下沿贴线）× 银行信贷 YoY ${bkBcY !== null ? (bkBcY >= 0 ? "+" : "") + bkBcY.toFixed(1) + "%" : ""} 正常 × 信贷/GDP ${bkCgLast !== null ? bkCgLast.toFixed(1) + "%" : ""}（缺口 ${bkGap !== null ? (bkGap >= 0 ? "+" : "") + bkGap.toFixed(1) + "pp" : ""} 首次深去杠杆区）——**后金融化时代画像：信贷不热**，与 v84 V 囤积解除、v81 储蓄耗尽一致；盯消费信贷 YoY 破 +8%（信贷热带=反向家族警报）与缺口回升破 +3pp（繁荣带）。`}
+                      color={bkCcY !== null && bkCcY >= 8 ? "#f87171" : bkCcY !== null && bkCcY < 0 ? "#34d399" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="美国流动性温度计（美联储资产负债表数量面）"
+                      subtitle="放水叙事证伪 · RRP 弹药计"
+                      values={nlVals.slice(-60)}
+                      current={nlLast}
+                      fmt={(v) => v.toFixed(2) + "T"}
+                      status={
+                        nlPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : nl12 !== null && nl12 > 0.3
+                            ? { label: "放水段·无信号", tone: "ok" }
+                            : nl12 !== null && nl12 < -0.3
+                              ? { label: "收水段·无信号", tone: "warn" }
+                              : nlPct > 0.8
+                                ? { label: "缓注·平庸带", tone: "warn" }
+                                : { label: "中带", tone: "ok" }
+                      }
+                      note={`v78 美国流动性三件套（WALCL 联储总资产 / TGA 财政部账户 / RRP 逆回购，周频 2002-12+ 1249 行→288 月末，零新数据）：净流动性 = WALCL − TGA − RRP，是 2020 时代风险资产的核心数量叙事。**主结论（大诚实否定）：「美联储放水 = 买股票」流行叙事全史证伪**——放水段（Δ12>+0.3T）标普 12 月 +13.8%/80% vs 收水段（Δ12<−0.3T）**+13.4%/93% 无差异**（收水正比例反而更高）；放水两半正比例翻转（94%→57%）；缓注平静带最平庸（+7.8%/72%）；水平分位 era 单调上行失效（2008+ 几乎总在 80%+ 分位，n=210 无信号）。机制三件：净流动性 vs 银行准备金 ρ+0.97 = **会计恒等镜像**（净流动性就是准备金，无新信息）；vs 标普同期 ρ**−0.33** = 放水是危机响应（同期股市在跌的救命钱，因果倒置）；vs 金融条件仅 −0.16（数量面与价格面 v75 弱耦合）。**RRP 是三件套唯一活信号**：RRP 大降（Δ12<−0.5T，货基资金流向风险资产）→ 标普 12 月 **+16.4%/100%**（n=17）vs RRP 大升 >+0.5T 仅 +1.0%/55%（对称两向）；收水段尾后 12 月 +13.0%/+27.9%（2019/2023 两段 = 收水结束即底部，n=2 定性）。当前 WALCL ${nlWLast !== null ? nlWLast.toFixed(2) + "T" : ""}（2022 峰 8.94T，QT −2.2T）− TGA ${nlTLast !== null ? nlTLast.toFixed(2) + "T" : ""} − RRP ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 净流动性 ${nlLast !== null ? nlLast.toFixed(2) + "T" : ""}（expanding ${nlPct !== null ? Math.round(nlPct * 100) + "% 分位" : ""}，12 月 Δ ${nl12 !== null ? (nl12 >= 0 ? "+" : "") + nl12.toFixed(2) + "T" : ""}）——QT 后缓注平庸带 × **RRP 已从 2.64T 峰归零至 ${nlRLast !== null ? nlRLast.toFixed(2) + "T" : ""} = 信号弹药耗尽**（未来 RRP 大降买点失效）× 准备金 ${"2.98T"}：数量面无信号时代，盯价格面（v75 金融条件）与 RRP 若重启回升（货基回流的逆风信号）。`}
+                      color={nl12 !== null && nl12 > 0.3 ? "#94a3b8" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="美国金融条件指数（NFCI / ANFCI）· 联储之眼"
+                      subtitle="105 价综合与买恐慌总开关"
+                      values={fcVals.slice(-60)}
+                      current={fcLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+                      status={
+                        fcPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fcPct > 0.8
+                            ? { label: "极紧·危机带", tone: "warn" }
+                            : fcPct > 0.6
+                              ? { label: "偏紧", tone: "warn" }
+                              : fcPct > 0.4
+                                ? { label: "中性", tone: "ok" }
+                                : fcPct > 0.2
+                                  ? { label: "偏松", tone: "ok" }
+                                  : { label: "极松·平庸带", tone: "warn" }
+                      }
+                      note={`v75 金融条件指数 ANFCI（芝加哥联储增长调整版，周频 1971+ 2915 行→671 月，零新数据）：105 个金融价格（利差/曲线/波动率/量）的加权综合，正=紧、负=松——美联储视角的「一切金融价格」，是政策与市场之间的中介目标。**主信号（动量买恐慌总开关，正向买点带）**：条件 6 月急松（Δ<分位 20）→ 标普 12 月 **+14.2%/正比例 96%**（n=53，两半 95%/100% 全同向——全研究最干净的正比例族之一）vs 急紧 +6.8%/58%——金融条件急松 = 联储救市响应 = 跨资产买恐慌（v36 VIX/v39 汇率/v69 EPU）的综合版总开关；缓动量无差（缓松 +13.2% vs 缓紧 +11.6%），信号全在尾部。**水平前瞻 era 锁定（诚实否定）**：绝对带极松 <-0.6 两半翻转（前半 +10.3%/92% → 后半 −0.7%/48%）——QE 时代极松不再等于未来收益，归档；无前视极紧 >80% −9.4%/48% 但 n=21 全是 2008-09 单段（单一事件污染）不立规则。**综合指数的独立增量（定性发现）**：条件极紧月中 76% 质量利差同极紧、41% 曲线倒挂——但 ANFCI 独有极紧（利差曲线皆不显）n=8 月后 12 月标普 **−39.3%**——条件先于单指标喊狼来了 = 综合指数的存在意义（n 薄只做判读）。**实体传导（增长调整的代价）**：条件极紧（n=103）后 12 月失业 **+1.01pp** vs 极松（n=157）−0.45pp；vs 联邦基金 ρ+0.52（政策传导硬）、vs VIX +0.54、vs 质量利差 +0.52、vs 曲线 −0.35。**体制（时代级发现）**：紧缩峰（>1.0）全史 14 段全部在 1971–1987 大通胀/沃尔克时代与 2008-09——**2009 后 18 年零紧缩峰**（Fed put 时代条件被托底），峰谱 1974 5.15 / 1982 4.28 / 2008 3.83。当前 ANFCI ${fcLast !== null ? (fcLast >= 0 ? "+" : "") + fcLast.toFixed(2) : ""}（expanding ${fcPct !== null ? Math.round(fcPct * 100) + "% 分位" : ""}，6 月 Δ ${fcMom6 !== null ? (fcMom6 >= 0 ? "+" : "") + fcMom6.toFixed(2) : ""}）× NFCI ${nfciLast !== null ? (nfciLast >= 0 ? "+" : "") + nfciLast.toFixed(2) : ""}——CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""} × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} × 信心 ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""} 的三重恶化下金融条件仍偏松（38% 分位偏松带）= **政策叙事与实际条件的背离活体**：若 70s 规律（通胀 4%+ → 条件紧到 >1.0）在今天兑现，当前 -0.50 距离紧缩峰还有一个沃尔克级距离——盯 6 月 Δ 转急紧（>+0.14）与分位穿 60%（条件转紧确认），急松重现则是买恐慌开关（96% 前例）。`}
+                      color={fcMom6 !== null && fcMom6 < -0.15 ? "#34d399" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="美国货币流通速度温度计（名义过热计）"
+                      subtitle="流通速度 × M2 × 产出缺口"
+                      values={vvV.vals.slice(-100)}
+                      current={vvVLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        vvV4 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : vvMv !== null && vvMv > 8
+                            ? { label: "名义过热带", tone: "warn" }
+                            : vvV4 > 3
+                              ? { label: "转手加速·过热带", tone: "warn" }
+                              : vvV4 < -3
+                                ? { label: "囤积·买点带", tone: "ok" }
+                                : { label: "平稳带", tone: "ok" }
+                      }
+                      note={`v84 货币流通速度族（M2_VELOCITY 1959+ 271 季 0 null + M2 813 月 + CPIAUCSL + OUTPUT_GAP 311 季 + GDP/GS10，零新数据；月频序列按季末月对齐）：MV=PQ 恒等式的最后一项，v78 数量面/v83 财政面之后收口。**主发现一（通胀由 V 主导不由 M——2020-21 货币主义反例的定量定案）**：V 动量 vs CPI YoY ρ**+0.42** vs M2 动量仅 **+0.09**（n=267）；vs 名义增长 +0.54 vs +0.28——「印钱→通胀」在季度动量上基本死，转手意愿（需求热度）才是通胀腿；2020-21 案例复盘：M2 +25% 而 V 从 1.44 崩至 1.13（囤积/资产通胀非商品通胀），2022 V 回升才与通胀同爆。**主发现二（MV 名义过热带 = 股市顶，反向家族第 4 员）**：MV 合成动量 >+8%（名义 GDP 过热）→ 标普 4 季仅 **+2.4%/50%**（n=8 全在后半）vs 正常带 4–8% +11.4%/82%——与 v81 消费过热、v82 quits 过热同构：名义活动过热 = 股市顶；名义收缩 <0% 反而 +23.5%/100%（n=5，V 型买点）。**主发现三（V 两端带 U 形）**：V 动量 >+3%（转手加速）+21.1%/100%（n=10 后半）顺流；<−3%（囤积/陷阱）**+17.9%/91%**（n=23，前半 +15.7%/86% 后半 +19.4%/100% 两半稳——买恐慌同构）；最差是缓降带 −3~0 仅 +3.5%/59%（阴跌带）。**诚实否定**：产出缺口水平带区分度弱（偏热 +9.7% vs 偏冷 +11.6% 无序），缺口 >+2% 过热带可评窗口仅 1 季；V 水平分位无信号；V 动量 vs 标普前瞻 ρ−0.10。**机制**：Okun ρ−0.83 实锤（缺口-失业标准链）；V vs GS10 ρ+0.54（利率 = 持币机会成本方向正确）；V vs CPI 水平 ρ+0.17 弱（长期下行趋势污染）。**当前画像**：V ${vvVLast !== null ? vvVLast.toFixed(2) : ""}（2020 谷 1.13 回升 +26%，**vs 疫情前缺口 −1% 囤积已完全解除**——与 v81 储蓄耗尽同构）× 4 季动量 ${vvV4 !== null ? (vvV4 >= 0 ? "+" : "") + vvV4.toFixed(1) + "%" : ""} 平稳 × M2 动量 ${vvM4 !== null ? (vvM4 >= 0 ? "+" : "") + vvM4.toFixed(1) + "%" : ""} × MV 动量 ${vvMv !== null ? (vvMv >= 0 ? "+" : "") + vvMv.toFixed(1) + "%" : ""}（4–8% 正常带，离 8% 过热线远）× CPI YoY ${vvCpi !== null ? (vvCpi >= 0 ? "+" : "") + vvCpi.toFixed(1) + "%" : ""} × 缺口 ${vvOgLast !== null ? (vvOgLast >= 0 ? "+" : "") + vvOgLast.toFixed(1) + "%" : ""}（偏热未过热）——名义端健康不过热；盯 MV 动量破 +8%（名义过热带，历史上股市顶）与 V 动量破 −3%（囤积买点带）。`}
+                      color={vvMv !== null && vvMv > 8 ? "#f87171" : vvV4 !== null && vvV4 < -3 ? "#34d399" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="财政与分配"
+        >
+                    <GaugeCard
+                      title="美国财政温度计（利率−增长率滚雪球计）"
+                      subtitle="利息负担 × 债务 × 增长消化"
+                      values={fbIb.vals.slice(-100)}
+                      current={fbIbLast}
+                      fmt={(v) => v.toFixed(2) + "%"}
+                      status={
+                        fbRg === null || fbIbLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fbRg > 1
+                            ? { label: "滚雪球带", tone: "danger" }
+                            : fbIbLast > 4
+                              ? { label: "重负回升带", tone: "warn" }
+                              : fbRg < 0 && fbIbLast < 3
+                                ? { label: "消化带", tone: "ok" }
+                                : { label: "过渡带", tone: "ok" }
+                      }
+                      note={`v83 财政赤字族（INTEREST_BURDEN 利息/GDP 1947+ 319 季 + US_DEBT_GDP 债务/GDP 1966+ 242 季 + FED_DEFICIT/GDP 1947+ + GS10，零新数据；⚠ FED_DEFICIT 源序列按收−支存负值，已翻正为赤字口径）：MMT vs 财政主导之辩的数据面。**主发现一（Blanchard 滚雪球算术史检成立）**：r>g 季（n=102）债务/GDP 年变动 **+1.68pp**、78% 升 vs r<g 季（n=136）仅 **+0.18pp**、51% 升——r−g 差主导债务动态，赤字只是放大器（r>g 且赤字 +1.85pp vs r<g 且赤字 +0.52pp）；年代看仅 1980s 出现长正段（+2.0pp 滚雪球年代），2010s 最负（−2.9pp 大消化）。**主发现二（赤字顺风带单调，反向解读）**：赤字/GDP 4–8% 扩张带标普 4 季 **+16.3%/89%**（n=35）> 战争级 >8% +12.1%/73%（n=15，前半 +8.0%/78% 后半 +20.5%/67% 两半都正）> 常态 +9.6% > 收敛 <2% 仅 +6.6%/62%——大赤字 = 财政注入顺流，且赤字 vs 产出缺口 ρ**−0.55**（n=310）凯恩斯反周期实锤（大赤字集中衰退期 = 自动稳定器，顺风带含反弹混杂非因果利好）；「挤出警报」利息负担 >3% 带反而 +16.4%/100%（n=13 全在 2023+，era 锁定判读级）。**主发现三（机制三项）**：赤字 vs 2s10s ρ**+0.36**（供给挤压期限溢价 → 曲线陡，n=201）✓ 经典传导；赤字 vs 金价 4 季 ρ**+0.42**（n=134）财政主导计季度动量成立（v40 金价实际利率主导的补证）；利息负担 vs GS10 ρ+0.80（利率的财政后果传导实锤）。**当前画像**：债务/GDP ${fbDebtLast !== null ? fbDebtLast.toFixed(0) + "%" : ""}（超二战峰 119%，2020 峰 133% 回落）× 利息负担 ${fbIbLast !== null ? fbIbLast.toFixed(2) + "%" : ""}（2022 低谷 2.34% 后持续回升，距 90s 峰 4.99% 不到 1pp）× 赤字/GDP ${fbDefR !== null ? fbDefR.toFixed(1) + "%" : ""}（4–8% 扩张带）× r−g ${fbRg !== null ? (fbRg >= 0 ? "+" : "") + fbRg.toFixed(1) + "pp" : ""}（GS10 ${fbGs !== null ? fbGs.toFixed(2) + "%" : ""} < 名义增长 ${fbGY !== null ? fbGY.toFixed(1) + "%" : ""}，增长仍在消化）——Blanchard 条件未破但利息负担回升段最陡，盯 r−g 转正（滚雪球带触发）与利息负担破 4.5%（90s 峰区）。`}
+                      color={fbRg !== null && fbRg > 1 ? "#f87171" : fbIbLast !== null && fbIbLast > 4 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国财政世纪计（79 年赤字）"
+                      subtitle="80 年收支 × 债务/GDP × 产出缺口"
+                      values={fsDefSeries}
+                      current={fsDef}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        fsDef === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fsDef < -6
+                            ? { label: "深赤字刺激带", tone: "ok" }
+                            : fsDef < -3
+                              ? { label: "中赤字带", tone: "ok" }
+                              : fsDef < 0
+                                ? { label: "常赤字带", tone: "ok" }
+                                : { label: "盈余危险带", tone: "warn" }
+                      }
+                      note={`v101 财政世纪族（FED_OUTLAYS/RECEIPTS 1947+ 79 年季 SAAR × GDP × GDPC1×GDP_POTENTIAL 产出缺口 1949+ × US_DEBT 1966+ 60 年，零新数据）：财政是最后一个没整族直检的 GDP 大部门（v29 只做中国杠杆脉冲、v83 只做美财政脉冲）。**主发现一（赤字顺周期利好，盈余是前瞻毒药）**：市值 4 季深赤字 <-6% → **+14.7%/89%**（后半 +15.1%/91% 一致）单调降至盈余 ≥0% → **−0.6%/48%**（前后两半皆负）——盈余带胜率接近抛硬币；缩支 <0 带 +19.4%/83% 全场最高（财政版反向恐慌）。**主发现二（扩张月盈余=衰退前夜，完全反直觉单调）**：仅扩张月条件化入衰退概率——深赤字 **0%** / 中赤字 8% / 常赤字 26% / 盈余 **40%**——财政越健康衰退越近（盈余=顶部过热的镜子：1969、1998-2001、2007 赤字都小）；和平时代唯一长盈余段 1998-2001 紧接科网熊+2001 衰退。**主发现三（产出缺口是活着的衰退领先计）**：缺口 >1% 过热 → 入衰退概率 **32%** vs 正常 8% vs 负缺口 5%；市值腿极端过热 >3% +3.2%/62% vs 负缺口深 +17.3%/83% 单调。**大诚实否定**：赤字→此后 CPI 深赤字 +2.9% vs 盈余 +3.0%（财政通胀假说 79 年无痕死亡，MMT 担忧的通道不存在）；**Reinhart-Rogoff 审判**——债务/GDP >90% 此后 4 季实际 GDP +2.4% vs <60% +3.2%，90% 悬崖不存在（仅 0.8pp 温和梯度）；债务/GDP 分位带市值 +11.9%/81% vs +12.1%/75% **水平零信号第五例**（v92/v94/v97/v99 同款）；赤字 vs 家庭信贷同期 ρ+0.46（顺周期非挤出）。**实验场**：2009 ARRA（和平最深 −9.0%）→ 后 4 季 +42.8%；2020 CARES（全史最深 −26.8%）→ +46.2%（转移支付→v99 储蓄率 31.8%→消费 V 型闭环）；战时 42% 峰值在库外（数据 1947 起，诚实标注）。**体制**：支出/GDP 年代线 1950s 17% → 2020s 24% 逐代抬升；赤字年代 1950s −0.5% → 2020s −6.1% 无一代逆转；债务/GDP 1966 40% → 1981 低点 31% → 2020 峰 133% → 当前回落。**当前画像**：支出/GDP 24% × 收入/GDP 19% × 盈余率 ${fsDef !== null ? (fsDef >= 0 ? "+" : "") + fsDef.toFixed(1) + "%" : ""} × 债务/GDP ${fsDebtG !== null ? fsDebtG.toFixed(0) + "%" : ""}（vs 峰 133%）× 产出缺口 ${fsGap !== null ? (fsGap >= 0 ? "+" : "") + fsGap.toFixed(1) + "%" : ""}（>1% 过热带，衰退概率 32% 区）× 支出冲动 ${fsOutY !== null ? (fsOutY >= 0 ? "+" : "") + fsOutY.toFixed(1) + "%" : ""}——**过热期仍深赤字的矛盾组合**：赤字带利好市值但缺口过热带利空且逆周期弹药已在消耗；盯产出缺口回落与盈余率走向 0（越健康越危险的反读法则）。`}
+                      color={fsDef !== null && fsDef < -6 ? "#34d399" : fsDef !== null && fsDef >= 0 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="美国企业利润温度计（资本份额计）"
+                      subtitle="NIPA 利润 × 利润/GDP 份额 × 80 年分位"
+                      values={pfCp.vals.slice(-120)}
+                      current={pfShare}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        pfY === null || pfShare === null
+                          ? { label: "加载中", tone: "warn" }
+                          : pfY >= 15
+                            ? { label: "利润热·股市毒带", tone: "warn" }
+                            : pfY < -10
+                              ? { label: "利润衰退·买点带", tone: "ok" }
+                              : { label: "正常带", tone: "ok" }
+                      }
+                      note={`v90 企业利润族（CORP_PROFITS NIPA 真值口径 1946+ 314 季 + GDP，零新数据）：v62 市场隐含盈利的美国真值对照。**主发现一（利润份额 80 年史高活体）**：利润/GDP ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} = **1946 以来最高（${pfSharePct !== null ? Math.round(pfSharePct) + "" : ""}% 分位，1986 谷 3.7% → 2026 峰 13.1% 四十年翻倍）**——年代中枢 5.3%（1980s）→ 10.4%（2010s）→ 11.5%（2020s），与 v76 工资停滞完美镜像（劳动份额下降=资本份额上升）；机制腿：份额 vs GS10 ρ**−0.54**——高利率=资本份额谷（1980s 5.3% × GS10 两位数）、低利率=资本份额峰，「金融压制/低利率把分配从劳动转向资本」的定量骨架。**主发现二（利润热=股市毒，半样本翻转）**：利润 4 季 YoY >+15% 热带标普 12 月前半 +12.0%/98%（n=45）→ 后半 **−9.2%/27%**（n=15）——翻转不进引擎，但与 v62 市场口径「盈利顶 >+20% → 上证 −17.1%」同构：现代利润高增长不再推升股市（分配红利见顶 + 低基数效应）；当前利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""} 正处热带 × 标普 12 月已实现仅 +0.9% = 后半模式活体现场。**主发现三（利润衰退=买点，买恐慌轴第 10 员）**：利润衰退 <−10% 带 +20.4%/100%（前半 100% 后半 100% n=12 零例外，分子崩=底部区）；12 场衰退 10 场衰退内利润崩 −9%~−46%（GFC −46% 最深，例外 1990 +4.3%/2020 −2.0% 现代韧性）；前 6 月利润动量 8/12 为正 = 利润与衰退同爆不领先（与 v87 CFNAI 同款确认器）；利润 β 4.4x 放大（std 15.6pp vs GDP 3.5pp）。**诚实项**：份额带对股市无单调（高份额 +14.0%/76% vs 低份额 +8.4%/83%，前半 +17.9%/100% 后半翻转）——分配失衡不伤害股市（股市就是资本）；当前 +26.6% 含 2025-06 低基数效应；热带 n=15 小。**当前画像**：利润 YoY ${pfY !== null ? (pfY >= 0 ? "+" : "") + pfY.toFixed(1) + "%" : ""}（${pfK ?? ""}）热带 × 份额 ${pfShare !== null ? pfShare.toFixed(1) + "%GDP" : ""} 80 年史高 × GS10 5.13%——**资本份额极值年代**（税改+低利率+议价权三红利叠加）；盯份额回落（分配再平衡拐点=股市结构逆风）与利润 YoY 破 −10%（衰退买点带）。`}
+                      color={pfY !== null && pfY >= 15 ? "#fbbf24" : pfY !== null && pfY < -10 ? "#34d399" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国生产率引擎（引擎计）"
+                      subtitle="NFB 生产率 78 年 × 分配缺口"
+                      values={prP4Series.slice(-120)}
+                      current={prP4}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        prP4 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : prP4 >= 3
+                            ? { label: "引擎全开", tone: "ok" }
+                            : prP4 >= 2
+                              ? { label: "强跑带", tone: "ok" }
+                              : prP4 >= 1
+                                ? { label: "中间带（最弱）", tone: "warn" }
+                                : { label: "停滞反弹窗", tone: "warn" }
+                      }
+                      note={`v93 生产率族（PROD_NFB 非农企业产出/小时 × ULC_NFB 单位劳动成本 × REAL_COMP 实际报酬/小时，1947+ 319 季 78 年，零新数据）：工资（v76）+利润（v90）+生产率三角闭合——分配恒等式活体检验。**主发现一（世纪三线）**：黄金时代 1950s 生产率 +2.8×实际工资 +3.1（工资跑赢=劳动份额 1960 峰）→ 1970s 崩塌（生产率 1.9×ULC 6.1=滞胀根源，1974 生产率 −2.2 全史最差）→ 2000s IT 复兴尾焰 2.7 → 2010s 大停滞 1.3 → 2020s 回升 2.3；实际工资年代中枢 1950s 后 70 年从未重上 +1.3——**劳动的世纪失速**。**主发现二（引擎确认器，非单调 U 型）**：生产率 >3% 加速带 → 标普 12 月 **+14.2%/96% 正比例**（n=53 仅 2 次负，全场最高之一；半样本 100%/93% 稳健）；中间带 1~2% 反而最弱 +6.7%/74%，停滞带 <1% +14.2%/83%（多为衰退后反弹窗）——两端好中间弱，生产率是顺风确认器不是择时器（可评窗 2004+ 263 月，受标普序列起点限制）。**主发现三（分配恒等式闭合）**：缺口（生产率−实际工资增速）>1pp → 此后 12 月利润份额 **+4.6%**（n=403）vs 工资跑赢 >1pp **−7.6%**（n=150），ρ=+0.39（n=940）；劳动份额（实际报酬/生产率）当前 ${prLabLast !== null ? prLabLast.toFixed(1) : ""} = **1947 以来全史最低**（${prLabPct !== null ? Math.round(prLabPct) + "" : ""}% 分位，1960 峰 162.6 → −44%）——v90 利润份额 13.1% 史高的完美镜像。**ULC 腿**：ULC >3.5% → 此后 12 月 CPI +4.4% vs <0 带 +1.9%（v4「ULC 热是粘性 CPI 最强领先」世纪重确认）；股市正比例 94%→70% 成本挤压。**机制诚实项**：生产率 vs GS10 ρ=−0.15——「生产率抬自然利率」世纪口径不成立（加速多发生在衰退后宽松期，与利率周期混淆）；vs 利润 YoY ρ=+0.32；78 年 15 次加速 episode 含 2023-12。**当前画像**：AI 加速 2023-12 现形（峰 +3.5%）→ 已退潮至 ${prP4 !== null ? (prP4 >= 0 ? "+" : "") + prP4.toFixed(1) + "%" : ""}（强跑带非加速带）；ULC ${prU4 !== null ? (prU4 >= 0 ? "+" : "") + prU4.toFixed(1) + "%" : ""} 偏热下沿 × 实际工资 ${prC4 !== null ? (prC4 >= 0 ? "+" : "") + prC4.toFixed(1) + "%" : ""} → 缺口 ${prGap !== null ? (prGap >= 0 ? "+" : "") + prGap.toFixed(1) + "pp" : ""} 生产率跑赢=利润份额仍在扩张通道、劳动份额 ${prLabLast !== null ? prLabLast.toFixed(1) : ""} 史低续创新低。盯生产率重返 >3%（AI 第二波现形）与缺口转负（工资追上=利润份额拐点，v90 倍数坍塌引信）。`}
+                      color={prP4 !== null && prP4 >= 3 ? "#34d399" : prP4 !== null && prP4 >= 2 ? "#5eead4" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="美国家庭弹药计（储蓄 × 信贷）"
+                      subtitle="PSAVERT 68 年 × 消费信贷 84 年"
+                      values={psvSav.slice(-120)}
+                      current={psvSavLast}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        psvSavLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : psvSavLast < 3
+                            ? { label: "透支区", tone: "warn" }
+                            : psvSavLast < 4.5
+                              ? { label: "弹药耗尽带", tone: "warn" }
+                              : psvSavLast < 8
+                                ? { label: "正常储蓄带", tone: "ok" }
+                                : { label: "高储蓄弹药带", tone: "ok" }
+                      }
+                      note={`v99 家庭部门族（PSAVERT 1959-01+ 68 年 × REAL_DISP_INCOME 1959+ 68 年 × CONSUMER_CREDIT 1943-01+ 84 年 × GDP 1947+，零新数据）：家庭部门占 GDP 70% 首次整族直检（v64/v81 消费只做水平与信心、v88 信贷只做非金融总部门）。**主发现一（家庭去杠杆=股市买点，反向恐慌族第六员）**：消费信贷 12 月增长 <0 去杠杆带 → 股权市值 4 季 **+14.7%/100%**（n=18）vs 信贷热 >8% +9.1%/66%；仅扩张月条件化信贷热入衰退概率 **25% vs 基准 18%**（+7pp 弱升温，v88 总部门结论的家庭版确认）。**主发现二（跨期选择计死亡）**：储蓄率水平对此后 12 月实际收入零分辨力（<3% +3.1% vs 3~6% +3.0% vs >10% +3.9%，四带皆 ~3%）——低储蓄≠透支未来收入；但股权腿反直觉单调：高储蓄 6~10% 带 +13.9%/82% vs <3% +6.9%/67%（高储蓄=股市弹药）——诚实标注：<3% 带是**单事件带**（37 月中 33 月集中在 2005-08 GFC 前夜，另 2022×3 通胀挤压），统计上等于「GFC 前夜」一个样本。**主发现三（信贷/GDP 水平零信号，v92/v94/v97 同款第四例）**：80 分位线 17.6% 上下带市值 4 季 +11.2%/77% vs +11.4%/76% 完全无差。**体制三线**：储蓄率世纪下台阶 1970s 12.4% 峰 → 2000s 4.3% 谷 → 2010s-20s ~6% 新中枢；信贷增长百年减速线 +11.1%（1970s 峰）→ **+2.7%（2020s 最慢代，八个年代无一回升）**；信贷/GDP 4.3%（1947）→ 18.1%（2008 峰）→ 20.6%（2020 疫情峰）→ 15.8%（当前，家庭真实去杠杆 18 年首降）。**实验场**：2005-07 储蓄荒谷 1.4% → 此后 6 季市值 **−32.9%**（GFC，全史唯一极低储蓄段对应最大股灾）；2020-04 储蓄率 31.8% 峰 → 2021 实际消费 12 月 +25.5% V 型（超储→消费 100% 兑现）→ 2022-04 回落 +3.0%。**大诚实否定**：低储蓄此后 12 月 CPI +3.6% vs 高储蓄 +4.5%（需求拉动假说死亡，高储蓄带 CPI 更高是 1970s 年代混杂）；储蓄率动量自相关 ρ+0.73（高惯性体制变量）vs 收入动量 ρ+0.16（收入加速不可预测）。**当前画像**：储蓄率 ${psvSavLast !== null ? psvSavLast.toFixed(1) + "%" : ""}（全史分位 ${psvSavPct !== null ? psvSavPct.toFixed(0) + "%" : ""}，距 2005 式透支区一步）× 实际收入 12 月 ${psvInc12 !== null ? (psvInc12 >= 0 ? "+" : "") + psvInc12.toFixed(1) + "%" : ""}（停滞）× 消费信贷 12 月 ${psvCc12 !== null ? (psvCc12 >= 0 ? "+" : "") + psvCc12.toFixed(1) + "%" : ""}（历史最慢区=冷信贷利好带 +13.1%/81%）× 信贷/GDP 15.8%（vs 峰 20.6%）——**家庭弹药耗尽态**：消费重启只能靠收入加速（而收入动量 ρ+0.16 不可预测），不能再靠储蓄或信贷；盯储蓄率跌破 3%（透支区，2005 式 GFC 前信号）。`}
+                      color={psvSavLast !== null && psvSavLast < 3 ? "#fbbf24" : psvSavLast !== null && psvSavLast >= 8 ? "#34d399" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="美国消费温度计（储蓄垫计）"
+                      subtitle="防御急升=买点 · 耗尽=虚假韧性"
+                      values={ceS.vals.slice(-60)}
+                      current={ceSav}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        ceSav === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ceSav12 !== null && ceSav12 > 1.5
+                            ? { label: "防御急升·买点带", tone: "ok" }
+                            : ceSav12 !== null && ceSav12 < -1.5
+                              ? { label: "耗储蓄带", tone: "danger" }
+                              : ceSavPct !== null && ceSavPct > 0.8
+                                ? { label: "高储蓄·蓄水带", tone: "ok" }
+                                : ceSavPct !== null && ceSavPct <= 0.2
+                                  ? { label: "耗尽区", tone: "warn" }
+                                  : { label: "中带", tone: "ok" }
+                      }
+                      note={`v81 美国消费引擎（PSAVERT 储蓄率 1959+ 813 月全史 + REAL_DISP_INCOME 实际收入全史 + REAL_PCE 实际消费——⚠ 源数据仅 2007+ 非空，诚实披露；零新数据）：GDP 七成是消费，v74 检验了信心（说的），本族检验消费（做的）。**主发现（储蓄防御急升 = 买恐慌第 7 成员，两半稳）**：3 月均储蓄率 12 月升 >+1.5pp（防御模式启动）→ 标普 12 月 **+24.1%/91%**（n=46，前半 +20.4%/88%、后半 +25.7%/93%）vs 缓升带仅 +9.5%——居民集体囤垫子 = 恐慌顶点；储蓄率 >80% 分位 +28.6%/93%（n=14）同向。**耗储蓄带后半失效（翻转警报）**：12 月降 <−1.5pp（耗垫子）前半 +13.6%/100% → **后半 −0.4%/50%**——靠储蓄维持的消费在垫子变薄时失去股市顺风。**当前正处耗尽区（虚假消费韧性）**：储蓄率 ${ceSav !== null ? ceSav.toFixed(1) + "%" : ""}（vs 疫情前 2019 均值 7.3% = **−3.5pp**，12 月 Δ ${ceSav12 !== null ? (ceSav12 >= 0 ? "+" : "") + ceSav12.toFixed(1) + "pp" : ""} 仍在降）× 消费 YoY ${cePceY !== null ? (cePceY >= 0 ? "+" : "") + cePceY.toFixed(1) + "%" : ""} 稳 × 收入 YoY ${ceIncY !== null ? (ceIncY >= 0 ? "+" : "") + ceIncY.toFixed(1) + "%" : ""} 弱 × 缺口 ${ceGap !== null ? (ceGap >= 0 ? "+" : "") + ceGap.toFixed(1) + "pp" : ""}（消费远超收入）——**信心冰点（v74 说的）但没人多存钱（ρ−0.05 正交）**，消费稳靠垫子维持而垫子快没了：虚假韧性，收入回升或储蓄率触底是消费持续性的两个出口。**诚实否定**：消费是确认器不是领先器（vs GDP 同期 +0.68、GDP 领先 4 季 +0.69 > 消费领先 −0.14——投资先动消费后确认）；消费负增长衰退确认力弱（5/27，2020/2022 污染）vs 收入 YoY<0 稍强（14/93）；消费 >3% 过热带反而 +1.7%/55%（过热=顶部信号 n=49）；财富效应弱（vs 净资产 +0.35 同期、领先 −0.22 反号）。`}
+                      color={ceSav12 !== null && ceSav12 > 1.5 ? "#34d399" : ceSavPct !== null && ceSavPct <= 0.2 ? "#f87171" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="美国家庭净资产 4 季同比"
+                      values={nwYoy}
+                      current={nwLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        nwLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : nwLast < 0
+                            ? { label: "缩水冲击", tone: "danger" }
+                            : nwLast < 2
+                              ? { label: "失速", tone: "warn" }
+                              : { label: "安全区", tone: "ok" }
+                      }
+                      note="<0 → 8 季衰退 53% vs 25%、实际消费 +0.4% vs +2.5%（财富侧唯一有效规则）；膨胀/高估值无预测力——弹性 40 年 2.9×，缩水杀伤在放大。"
+                      color={nwLast !== null && nwLast < 0 ? "#f87171" : nwLast !== null && nwLast < 2 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="估值与情绪"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <CreditPanicCard />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="美股估值世纪钟（巴菲特指标 · 棘轮计）"
+                      subtitle="巴菲特指标 78 年 × 股债性价比"
+                      values={bfBf.vals.slice(-120)}
+                      current={bfPct}
+                      fmt={(v) => v.toFixed(0) + "%"}
+                      status={
+                        bfPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : bfPct >= 99
+                            ? { label: "史高棘轮带", tone: "warn" }
+                            : bfPct >= 80
+                              ? { label: "高位棘轮带", tone: "warn" }
+                              : bfPct >= 20
+                                ? { label: "中位带", tone: "ok" }
+                                : { label: "深度价值带", tone: "ok" }
+                      }
+                      note={`v92 估值世纪钟族（BUFFETT 非金融股权市值/GDP 1947+ 315 季 78 年 × EARNINGS_YIELD × GS10，零新数据）：巴菲特称「任何时刻可能是最佳单一估值指标」——美股估值侧首次直检。**主发现一（世纪棘轮，不是钟摆）**：年代中枢 51%（1950s）→ 73 → 51 → 44（1980s 谷）→ 83（1990s）→ 106 → 128 → **194%（2020s）**——90 年代起每代都比上代贵，2020s 中枢 = 1950s 的 3.8 倍；1982 谷 32% → 当前 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""} **全史最高就是现在**（8 倍摆幅）。**主发现二（大诚实否定：估值不择时）**：>90% expanding 分位带（n=200）标普 12 月 **+12.0%/81%**——与市场整体无异，且前半 +9.0%/77% vs 后半 **+13.8%/83% 更贵反而更好**；FED model（E/Y−GS10 >+2pp 股远便宜带 n=239）+11.6%/80% vs 中性带 +15.8% 同样无分辨力；「高估值×高利率双杀」象限 12 月 +12.0%/84% vs 高估值×低利率 +12.4%/79% **双杀不存在**——估值是背景变量不是择时变量（12 月尺度零分辨力，世纪棘轮下 76% 时间都在 >90% 分位=分位被结构性污染）。**主发现三（机制三骨架）**：巴菲特 vs GS10 ρ**−0.59**——低利率抬估值 78 年定量证据，与 v90 利润份额 vs GS10 ρ−0.54 孪生（低利率同时抬资本份额×估值倍数=40 年金融化一体两面）；大牛市分解：标普 4 季涨 >15% 时（n=32）估值贡献 **+15.6%** vs 盈利贡献 +7.5%——**大牛市 2/3 靠估值扩张**（牛=估值现象非盈利现象）；均值回归死亡：高于均值连续 **142 季=36 年**（1990 至今未破）——「估值会回归均值」在世时间内从未发生。**当前画像**：巴菲特 ${bfLast !== null ? bfLast.toFixed(0) + "%" : ""}（${bfPct !== null ? Math.round(bfPct) + "" : ""}% 分位史高）× E/Y ${bfEyLast !== null ? bfEyLast.toFixed(2) + "%" : ""} ≈ GS10 ${bfGsLast !== null ? bfGsLast.toFixed(2) + "%" : ""}（股债差 ${bfFed !== null ? (bfFed >= 0 ? "+" : "") + bfFed.toFixed(2) + "pp" : ""} 打平）× 标普 12 月 +0.9% 横盘——贵且不涨；股债差从长期 +2pp 以上收窄到打平 = 相对口径吸引力正常化中；盯 E/Y 跌破 GS10（股债差转负=债优于股的历史罕见区）与利润份额回落（v90：分配拐点=倍数坍塌引信）。`}
+                      color={bfPct !== null && bfPct >= 80 ? "#fbbf24" : "#34d399"}
+                    />
+                    <GaugeCard
+                      title="美国政策不确定性指数（EPU）· 买恐慌的政策版"
+                      values={epuVals.slice(-60)}
+                      current={epuLast}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        epuPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : epuPct > 0.8
+                            ? { label: "极高·补偿带", tone: "ok" }
+                            : epuPct > 0.6
+                              ? { label: "偏高", tone: "ok" }
+                              : epuPct > 0.4
+                                ? { label: "中带", tone: "warn" }
+                                : { label: "偏低·无补偿带", tone: "warn" }
+                      }
+                      note={`v69 EPU 政策不确定性（Baker-Bloom-Davis 日频 1985+ 15298 行，零新数据，从未做主族）：2025 年均 384 = **全史最高年**（超 2020 疫情 303），2025-04 峰 561 超 2020-04 的 555——关税时代把它从背景噪声变成主叙事。核心定律（买恐慌 v36 的政策版，全研究最干净的单调买侧信号）：EPU expanding 分位四档单调 → 标普 12 月——**极高 >80% → +18.9%（正比例 91%，无前视口径）** vs 极低 <20% → +5.3%/68%；两半样本同向（前半 +17.0/89%、后半 +19.3/93%）；episode 6 段 5 段兑现（2008-09 段尾后 +46.6%、2011 +27.3%、2020 +21.6%、2013 +19.0%）。与 v23/v33 第三次互证「水平有效动量无效」：急升/急降 12 月都是 +17% 无方向差。机制：EPU vs 产能利用率 ρ=−0.55（高不确定性=产能闲置）、高分位期金价 12 月 +24.8% vs 其余 +3.7%（**金价 2025-26 牛市的第二驱动**，与 v40 实际利率并行）、vs VIX ρ 仅 +0.31（政策不确定性与市场波动是两个轴）。诚实项：当前 2024-11→2025-11 段（史上最长 n=13）段尾后 12 月仅 **+4.8%** vs 历史 +19% = 唯一弱兑现段（1/6）；估值底座救不了解释（Buffett 分位 100% 下历史照样 +18.9%/94%，条件不改变定律）——高 EPU × 高估值 × 无崩盘底的组合是未走完的新形态。当前 EPU ${epuLast !== null ? epuLast.toFixed(0) : ""}（${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""}，2026 年均 ${epuY26 !== null ? epuY26.toFixed(0) : ""}）、VIX ${vixLast !== null ? vixLast.toFixed(1) : ""}（${vixPct !== null ? Math.round(vixPct) + "% 分位" : ""}）——EPU 与 VIX 双高而标普 12 月动量 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""} 未崩 = 分歧活体：按定律是顺风（+19%/91%），按 2025 段前例只兑现 +4.8%——盯段位与产能利用率（ρ −0.55）而非恐慌本身。`}
+                      color={epuPct !== null && epuPct <= 0.4 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="美国消费者信心指数（密歇根）· 家庭预期计"
+                      subtitle="信心反向定律"
+                      values={mcVals.slice(-60)}
+                      current={mcLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        mcPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : mcLast !== null && mcLast < 60
+                            ? { label: "冰点·反向买点带", tone: "ok" }
+                            : mcPct <= 0.2
+                              ? { label: "极低·买点带", tone: "ok" }
+                              : mcPct <= 0.4
+                                ? { label: "偏低", tone: "ok" }
+                                : mcPct > 0.8
+                                  ? { label: "极高位·平庸带", tone: "warn" }
+                                  : { label: "中高带", tone: "ok" }
+                      }
+                      note={`v74 密歇根消费者信心（1952-11 起 888 行，1977 前季频、1978+ 月频，dropna 678 读数，全库最长未用样本，零新数据）：信心 = 家庭部门的预期聚合器，行为金融经典「信心冰点 = 买点」的正面检验。**主定律（信心反向，正向买点带）**：冰点 <60 → 标普 12 月 **+15.4%/正比例 88%**（n=25），半样本 +18.8%/75% 与 +14.4%/94% 两半同向；绝对带全单调：冰点 +15.4% → 低位 +14.0% → 中带 +14.2% → 高位 +9.7% → 极高位 ≥95 仅 +7.5%（两端差 7.9pp，信心是美股少数单调的买侧轴）；无前视 expanding 版极低 <20% +14.0%/79% vs 极高 >80% +6.6%/79%，两半同向（极低前半 +8.0/后半 +17.0）。episode 4 段 3 大兑现：2008-09 段尾后 **+46.6%**、2011 +27.3%、2022 +26.3%，唯 2025-03 段仅 +4.8%（弱）。机制：**vs EPU ρ=−0.59 全场最强交叉 = v69 补偿定律的镜像面**（不确定性高 ⟺ 信心低，双温度计同源）、vs 失业率 −0.31、vs CPI 同比 −0.37（70s 滞胀：CPI>6%×信心<60 全史 15 月集中在 1974/1975/1980/2022）、vs 工业 +0.40。诚实三件：① 动量无分辨（6 月急降 +13.9%/64% vs 急升 +11.4%/85%，水平有效动量无效，v23/v33/v69 同构第四证）；② **信心的实体含金量低**：vs 零售同比 ρ仅 +0.18 且领先 3/6/12 月不增强（+0.13/+0.12/+0.11）——信心的信息含量在不确定性（EPU −0.59）不在消费计划，「问消费者买不买」不如「看不确定性高不高」；③ 极高位对照 episode 段尾选点脆弱（2016-12→2020-02 段尾恰停在疫情崩盘前夜 → +29%，非定律证据）。当前信心 ${mcLast !== null ? mcLast.toFixed(1) : ""}（expanding ${mcPct !== null ? Math.round(mcPct * 100) + "% 分位" : ""}，12 月 Δ ${mcMom12 !== null ? (mcMom12 >= 0 ? "+" : "") + mcMom12.toFixed(1) : ""}）——2026-05 谷 44.8 **全史最低**，2025-08 起连续 ${mcColdRun} 月 <60 = **全史最长冰点段** × EPU ${epuPct !== null ? Math.round(epuPct * 100) + "% 分位" : ""} 镜像同框 × CPI ${cpiYoY !== null ? cpiYoY.toFixed(1) + "%" : ""}（非滞胀型冰点：通胀不到 70s 双位数）× 标普 12 月 ${spx12 !== null ? (spx12 >= 0 ? "+" : "") + (spx12 * 100).toFixed(1) + "%" : ""}——与 v69 同款弱兑现分歧（双温度计同指未来 12 月上行，本轮至今只 +4.8%）：按定律是 +15%/88% 顺风带，历史唯二弱段（2025）都在关税时代——盯信心回升穿 60（买点带结束）与 EPU 分位回落（镜像确认），而非把信心当消费前瞻（ρ+0.18 传导弱）。`}
+                      color={mcLast !== null && mcLast < 60 ? "#34d399" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="铜金比（增长 ÷ 恐慌）"
+                      values={cgSeries.slice(-60)}
+                      current={cgLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        cgLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cgPct !== null && cgPct < 0.2
+                            ? { label: "恐慌主导区·SPX 反向买点", tone: "ok" }
+                            : cgPct !== null && cgPct > 0.8
+                              ? { label: "增长过热区", tone: "warn" }
+                              : { label: "中位区间", tone: "ok" }
+                      }
+                      note={`v38 铜博士/金恐慌（IMF 全史 1992+）：铜金比滚动 60 月分位 <20%（恐慌压倒增长）→ SPX 12 月中位 +16.1%（n=79）vs >80% +6.4%，ρ=−0.53——两半子样本 +17.0%/+15.5% 稳健、趋势免疫同比口径 ρ=−0.28 仍活，与 v36 VIX 买恐慌互证；诚实否定：对上证不稳定（前半极高桶 +33.4% vs 后半 −10.6% 翻转，不落地）；铜价单独 <20% 分位 → 上证 +8.1%（铜便宜=工业弱=刺激预期）。当前比值 ${cgLast !== null ? cgLast.toFixed(2) : ""}、滚动 ${cgPct !== null ? Math.round(cgPct * 100) + "%" : ""} 分位、12 月 ${cg12 !== null ? (cg12 >= 0 ? "+" : "") + cg12.toFixed(0) + "%" : ""}——2026-03 曾创历史最低 2.58（恐慌极值）后修复。`}
+                      color={cgPct !== null && cgPct < 0.2 ? "#5eead4" : cgPct !== null && cgPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="美股复合共振计（八旗）"
+                      subtitle="百族收官 · 八旗共振（WTI 12M 驱动线）"
+                      values={olW12Series}
+                      current={rsDn}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        rsPn >= 2
+                          ? { label: "买点共振窗", tone: "ok" }
+                          : rsDn >= 2
+                            ? { label: "危险共振区", tone: "danger" }
+                            : rsDn === 1
+                              ? { label: "单旗偏暖带", tone: "warn" }
+                              : { label: "无共振中性带", tone: "ok" }
+                      }
+                      note={`v100 复合共振族（百族里程碑收官）：把已各自检验过的家族阈值旗标组装成两台共振计，八旗全部复用页内既有数据线零新请求。危险共振 D——油毒 D1（v95 WTI 12M>+20%，命中率 31.7%）× IP 过热 D2（v98 ≥+5%，13.5%）× 家庭信贷热 D3（v99 >+8%，19.2%）× 储蓄透支 D4（v99 <3%，7.6%）；买点共振 P（反向恐慌族六员合唱）——VIX 恐慌 P1（v36 >40，2.3%）× 利差危机 P2（v97 >2.5pp，1.8%）× 油崩 P3（v95 <−20%，19.2%）× 深收缩 P4（v98 <−5%，5.4%）。**主发现一（危险共振 2 旗=真危险区）**：市值 4 季 0 旗 +14.7%/88% → 1 旗 +11.7%/82% → **2 旗 −7.7%/46%**（单调递减）；仅扩张月入衰退概率 9% → 9% → **23%**（+14pp）；11 段 ≥2 旗片段中 1987/2000/2007-08/2021-22 四段对应大熊市（−9.6%/−18.9%/−21.3%/−20.2%）但 1994/1996/1999/2005 七段假信号——过热不必然崩，共振抬概率不保底。**主发现二（买点共振 2+ 旗=强买点，标普腿最干净）**：标普 12 月 0 旗 +11.4%/80% → 1 旗 +14.2%/82% → **2+ 旗 +29.1%/100%**（n=20，后半 +32.6%/100% 一致）；37 年仅 2 段 ≥3 月共振（2008-10→2009-09、2020-02→09）——事件级稀有但全兑现。**主发现三（旗间相关不对称，机制级最优雅）**：危险旗近零相关（ρ−0.11~+0.19——四面旗测四个独立器官：油价/产能/杠杆/储蓄）vs 恐慌旗中高相关（VIX-利差 ρ+0.55、利差-深收缩 ρ+0.57——同一危机的多张脸）——**过热是分散的局部现象，恐慌是同步的全身现象**；这解释了危险共振要数数（独立信息可加）而买点共振数数是冗余（最强单旗 VIX +35.5%/100% ≥ 共振 +30.4%，恐慌冗余）。**大诚实否定**：危险 3+ 旗 n=4 全为 2020-21 反弹窗 +28.3%（V 型里危险旗也亮）；≥1 旗合计 +12.7%/82% 抹平强旗差距——弱旗强旗不能合并计数，只有 ≥2 阈值化有意义；市值腿 2008 段起点 −6.1%（恐慌旗亮时下坠半程未走完）。**当前画像**：危险共振 ${rsDn}/4 亮（油毒 ${rsD1 ? "亮" : "灭"} · IP 过热 ${rsD2 ? "亮" : "灭"} · 信贷热 ${rsD3 ? "亮" : "灭"} · 储蓄透支 ${rsD4 ? "亮" : "灭"}）× 买点共振 ${rsPn}/4 亮（VIX 恐慌 ${rsP1 ? "亮" : "灭"} · 利差危机 ${rsP2 ? "亮" : "灭"} · 油崩 ${rsP3 ? "亮" : "灭"} · 深收缩 ${rsP4 ? "亮" : "灭"}）——仅油毒单旗（WTI 12M ${olW12 !== null ? (olW12 >= 0 ? "+" : "") + olW12.toFixed(1) + "%" : ""}），无共振，温和偏暖态；盯危险第二旗点亮（尤其信贷热或 IP 过热跟进=共振区）与任一恐慌旗（VIX >40 或利差 >2.5pp 即近买点窗）。`}
+                      color={rsPn >= 2 ? "#34d399" : rsDn >= 2 ? "#f87171" : rsDn === 1 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-cn"
+        title="A 股（中）"
+        truth="政策市：实体越好政策退坡越快（大反向），深冻是买点；流动性与杠杆指标是确认器；美股规则一半不移植"
+      >
+        <GaugeSub title="货币与流动性"
+        >
+                    <GaugeCard
+                      title="中国 M1 同比（资金活化度）"
+                      values={m1}
+                      current={m1Last}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        m1Last === null
+                          ? { label: "加载中", tone: "warn" }
+                          : m1Last < 5
+                            ? { label: "失速触发", tone: "danger" }
+                            : m1Last < 8
+                              ? { label: "偏弱", tone: "warn" }
+                              : { label: "活化", tone: "ok" }
+                      }
+                      note="<5% → 此后 6 月工业增加值 5.3% vs 9.1%（−3.8pp）；但股市反而偏多：失速后 12 月上证 +5.6% vs +3.9%——失速是增长危险，不是股市危险。"
+                      color={m1Last !== null && m1Last < 5 ? "#f87171" : m1Last !== null && m1Last < 8 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国 M1−M2 剪刀差"
+                      values={scissors}
+                      current={scLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+                      status={
+                        scLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : scLast < -5
+                            ? { label: "深冻·反向买点", tone: "ok" }
+                            : scLast < -3
+                              ? { label: "贴近深冻", tone: "warn" }
+                              : scLast >= 0
+                                ? { label: "正区·过热", tone: "warn" }
+                                : { label: "负区过渡", tone: "ok" }
+                      }
+                      note="v22 反向定律：深冻 <−5 → 此后 12 月上证 +12.1% vs 正区 −7.4%（2008+，中位 +7.9%/−5.2%；剔 2014-16 牛市段仍 +8.4%/−9.6%）——资金冻结最深处=政策底（2024-07 深冻 −13.7 后 9·24 转向暴涨）。顺增长：正区 → 6 月 PMI 51.3 vs 50.3、IP 9.6% vs 7.3%。卖点 2016 后失效（中位 +0.5%），买点两期存活。⚠ v26 样本外首败：2025-09 深冻入场 12 月 −1.0%（历史均值 +12.4%），置信度降档。"
+                      color={scLast === null ? "#fbbf24" : scLast < -5 ? "#5eead4" : scLast >= 0 ? "#fbbf24" : scLast < -3 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国 M2 同比"
+                      values={m2}
+                      current={m2Last}
+                      fmt={(v) => `${v.toFixed(1)}%`}
+                      status={
+                        m2Last === null
+                          ? { label: "加载中", tone: "warn" }
+                          : m2Last < 8
+                            ? { label: "历史最低区·实体拖累", tone: "danger" }
+                            : m2Last < 10
+                              ? { label: "低位", tone: "warn" }
+                              : { label: "常规区", tone: "ok" }
+                      }
+                      note={`v27：M2 <8% → 此后 6 月工业增加值 +6.0% vs 其他 +10.3%（实体真拖累 −4.3pp），但股市中位反而 +7.1%（高增 >P80 期中位 −2.4%，均值 +18.6% 全靠 2014-15 牛市）——货币量双通道。当前 ${m2Pct !== null ? m2Pct.toFixed(0) + "% 分位" : ""}（20 年窗口）；超额货币（M2−CPI 高）的载体是房不是股（高超额期房价 +7.8% vs 低 +3.9%）。`}
+                      color={m2Last !== null && m2Last < 8 ? "#f87171" : m2Last !== null && m2Last < 10 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国货币宽松温度计（放水钝化仪）"
+                      values={meEase.slice(-60)}
+                      current={meLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
+                      status={
+                        meLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : meLast <= -1
+                            ? { label: "极紧·抗通胀区", tone: "warn" }
+                            : meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5
+                              ? { label: "极松·钱未到位", tone: "warn" }
+                              : meLast > 1
+                                ? { label: "极松·传导回补", tone: "ok" }
+                                : meLast > 0
+                                  ? { label: "偏松·政策先行", tone: "ok" }
+                                  : { label: "中性区", tone: "ok" }
+                      }
+                      note={`v67 货币宽松指数（政策腿×传导腿 5 成分滚动 60 月 z，2010+ 191 月，零新数据）：政策利率/RRR/M1/M2/SHIBOR 3M 各自 z 化（利率类取负号统一「越大越松」）后取均值——核心发现是「**中国货币宽松钝化**」：极松 >+1σ 的 12 月前瞻发生 era 翻转，2011–18 放水是买点（极松 +7.4% 正比例 78% vs 其余月份 −2.8%），2018+ 放水失灵（极松 −0.7% 正比例 50% vs 其余 +4.8%）；episode 层面 2015-16/2020 两轮放水兑现（段尾后 12 月 +9.9%/+20.3%）、2022/2023 两轮失败（−3.9%/−7.1%）。机制三分解：① 传导衰减（政策腿→传导腿同期 ρ +0.59→+0.28 减半）；② 估值底座抬升（极松月上证 PE 分位 24%→68%——过去放水总踩在便宜处，如今放水踩在贵处）；③ 条件不可救（极松×低估值 n=9 与极松×高估值 n=12 零重叠各锁一个 era，交叉检验无解）。风险侧两条：极紧 <-1σ → −13.5% 正比例 13%（n=15，但 2011-01→2012-05 单段 era 锁定，不进记分卡）；实体热·货币紧象限 −10.3% 正比例 7%（n=14）= 独立货币度量复验 v66 滞胀象限（M1z 版 −11.2%/0%）。元增益（诚实）：M1 单项 z<-1σ → +6.6% 正比例 65%（n=48）仍优于合成极松——放水买点看 M1（v27）别看合成。当前指数 ${meLast !== null ? (meLast >= 0 ? "+" : "") + meLast.toFixed(2) + "σ" : ""}（${mePct !== null ? Math.round(mePct) + "% 分位" : ""}）：政策腿 ${mePol !== null ? (mePol >= 0 ? "+" : "") + mePol.toFixed(2) : ""}（利率/RRR 宽松极端）vs 传导腿 ${meTra !== null ? (meTra >= 0 ? "+" : "") + meTra.toFixed(2) : ""}——分腿 ${Object.entries(meCompZ).map(([k, v]) => `${k}${(v >= 0 ? "+" : "") + v.toFixed(2)}`).join(" ")}，M2 z 塌方 = **央行已松·钱未到位**活体；2026 路径 ${mePath}。钝化时代读数：别把放水当买点，等传导腿（M1/M2 回暖）跟上、或 v27 M1 极低/v64 消费冰点段出现才是买点信号。`}
+                      color={meLast !== null && (meLast <= -1 || (meLast > 1 && meTra !== null && mePol !== null && meTra - mePol <= -0.5)) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国货币乘数（M2 ÷ 储备货币）"
+                      values={multSeries}
+                      current={multLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        multLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : multLast > 8.5
+                            ? { label: "历史极值区·扩表近极限", tone: "danger" }
+                            : multLast > 7
+                              ? { label: "偏高", tone: "warn" }
+                              : { label: "常态", tone: "ok" }
+                      }
+                      note={`v30：乘数 3.82（2008）→ ${multLast !== null ? multLast.toFixed(2) : ""}（98% 分位）——银行体系扩表空间近极限，与 v27「M2 历史最低区」互为表里：央行不扩表则 M2 增长受限。历史对照：乘数 <5 时代 M2 同比中位 15.8% 但上证 12 月 −2.9%；>7 时代上证 +2.6%。`}
+                      color={multLast !== null && multLast > 8.5 ? "#f87171" : multLast !== null && multLast > 7 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国央行主动投放 12 月增量"
+                      values={odcLv}
+                      current={odc12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}万亿`}
+                      status={
+                        odc12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : odc12 > 2
+                            ? { label: "强投放·确认器", tone: "ok" }
+                            : odc12 < 0.5
+                              ? { label: "投放退潮", tone: "warn" }
+                              : { label: "常规力度", tone: "ok" }
+                      }
+                      note={`v30：对其他存款性公司债权（MLF/PSL/再贷款）12 月增量 >2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%（2002+，n=36/239）。诚实否定——「央行扩表≠宽松」：总资产同比 >5% 期上证 12 月中位反而 −0.6%（被动外汇流入期常伴紧缩），缩表期 +7.3%（n=21）。投放结构：外汇占款占比 83%（2014 峰）→ 42%，再贷款 6% → 44%，被动→主动体制已完成切换。`}
+                      color={odc12 !== null && odc12 > 2 ? "#5eead4" : odc12 !== null && odc12 < 0.5 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国银行间拆借利率 3 个月（Shibor）"
+                      values={shibor}
+                      current={shiborLast}
+                      fmt={(v) => `${v.toFixed(2)}%`}
+                      status={
+                        shiborLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : shiborLast > 3
+                            ? { label: "偏紧体制·上证逆风", tone: "danger" }
+                            : shiborLast <= 2
+                              ? { label: "极松体制·上证顺风", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v33 体制规则（记分卡第 30 条）：Shibor 3M 水平对上证 12 月前瞻呈单调梯度——>4.5% → −5.9%、[3,4.5] → −5.4%、[2,3] → +4.8%、<2% → +7.2%（2006+，n=44/62/79/45）；但 3 月动量 ρ 仅 +0.05 无信号（与 v23 美债利差相反：此处水平有效动量无效）。当前 ${shiborLast !== null ? shiborLast.toFixed(2) + "%" : ""} = 2006 年以来 2% 分位极松（2009/2020/2024-25 政策对冲期同框），与 M1 低位、乘数 98% 分位并读 =「宽货币未传导宽信用」。`}
+                      color={shiborLast !== null && shiborLast > 3 ? "#f87171" : shiborLast !== null && shiborLast <= 2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国外汇占款温度计（资本流动）"
+                      values={fxaArr.slice(-60).map((v) => v / 10000)}
+                      current={fxaLast !== null ? fxaLast / 10000 : null}
+                      fmt={(v) => v.toFixed(1) + "万亿"}
+                      status={
+                        fxa12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fxa12 > 0.05
+                            ? { label: "流入·印钞机重启", tone: "ok" }
+                            : fxa12 > -0.05
+                              ? { label: "平台带·后干预时代", tone: "ok" }
+                              : { label: "深流出·外逃预警", tone: "warn" }
+                      }
+                      note={`v63 外汇占款（央行国外资产 1993+ 348 月，零新数据）：价格信号（汇率/溢价）之下的资金量暗河，三段体制完整——双顺差印钞机 2002-13（+1368%、峰 27.3 万亿、外占/基础货币 >100% 的被动投放时代）→ 汇改外逃 2014-16（−18%，2015-11→2017-09 连续 23 月深流出 = 保汇率消耗战）→ 后干预平台 2017+（21-22 万亿横盘，MLF/降准接棒，与 v30 投放体制切换互证）。前瞻（era-dependent 诚实否定）：大流入 >+20% → 上证 +5.2%（n=108）但全部在 1996-2011、后半零样本；深流出 <-5% → +4.3%（n=24，2015-17 外逃后是 2017-18 蓝筹牛）且前半零样本——极端各只存在于一个半样本，无法半样本验证，不进记分卡。机制：外占 12 月变化 vs 基础货币 ρ=+0.81（双胞胎通道——2014 前外占就是基础货币的主泵）；vs 上证同期仅 −0.04（热钱不是 A 股同步器，诚实否定热钱定价叙事）；vs M1 +0.16 弱。当前 ${fxaLast !== null ? (fxaLast / 10000).toFixed(1) + " 万亿" : ""}（12 月 ${fxa12 !== null ? (fxa12 >= 0 ? "+" : "") + (fxa12 * 100).toFixed(1) + "%" : ""}）= 2014 峰的 −20%、2017+ 平台 52% 位置；外占/基础货币 ${fxaShare !== null ? Math.round(fxaShare * 100) + "%" : ""}（旧常态 >100%）；年度动量 2025 −2.7% → 2026 转正 = 2014 年来罕见的回流迹象，与 v50 中间价 3% 深倒挂（升值压力）、v51 沪金溢价构成资本回流三重信号。`}
+                      color={fxa12 !== null && fxa12 <= -0.05 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国实际利率温度计（现金真实回报）"
+                      values={crrArr.slice(-60)}
+                      current={crrLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+                      status={
+                        crrLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : crrLast < -1
+                            ? { label: "通胀税·紧缩前夜", tone: "warn" }
+                            : crrLast < 0
+                              ? { label: "负利率带", tone: "warn" }
+                              : crrLast < 1
+                                ? { label: "现金回报温和", tone: "ok" }
+                                : { label: "现金为王·正利率常态", tone: "ok" }
+                      }
+                      note={`v58 中国实际利率（10Y 名义 − CPI 同比，2002+ 298 月，零新数据）：体制是中国故事——中位 +1.48、70% 月份为正（高正 >1 占 63%）= 结构性正利率国（储蓄国 + 管制存款利率 + CPI 长期温和），与美国叙事相反。极端段：2008-02 −4.6（CPI 8.7% 通胀税顶）vs 2009-07 +5.3（危机通缩）。前瞻（诚实否定）：深负 <−1 → 上证 12 月 −14.9%（n=16，2007-08/2011 聚集——CPI 过热=紧缩前夜，与 v44 PMI 反向、v54 成本冲击同逻辑）；分位两端半样本完全翻转（前半 <20% −22.4%/后半 +9.4%）不进记分卡。机制（美国教科书在中国的诚实否定）：vs 沪金 12 月 ρ=−0.27（美国版 2022+ 为 −0.81——沪金由汇率与 v51 溢价驱动，与实际利率半断开）、vs M1 −0.12（存款搬家对实际利率弹性低）、vs 70 城房价 −0.09、vs 上证 +0.03。当前 ${crrLast !== null ? (crrLast >= 0 ? "+" : "") + crrLast.toFixed(2) + "pp" : ""}（60 月 ${crrPct !== null ? Math.round(crrPct * 100) + "%" : ""} 分位，12 月 ${crr12 !== null ? (crr12 >= 0 ? "+" : "") + crr12.toFixed(2) + "pp" : ""}）——10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""}：2023 年曾达 +2.5（类通缩现金为王），2026 收敛至 +0.9 = 再通胀正在稀释现金回报（与 v54 剪刀差 +5.0pp 同源的再通胀画像），但尚未进入通胀税区。`}
+                      color={crrLast !== null && crrLast < 0 ? "#fbbf24" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="实体与通胀"
+        >
+                    <GaugeCard
+                      title="中国综合领先指标（CLI）"
+                      values={cli}
+                      current={cliLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        cliLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cliLast < 100 && cliMom3 !== null && cliMom3 < 0
+                            ? { label: "转空减速带", tone: "danger" }
+                            : cliLast < 100
+                              ? { label: "低于趋势", tone: "warn" }
+                              : { label: "扩张", tone: "ok" }
+                      }
+                      note="<100 且 3 个月下行 = 全球需求减速带；四国同空时美国 12 月衰退 66%——中国先转空往往是全球链条的第一块多米诺。"
+                      color={cliLast !== null && cliLast < 100 && cliMom3 !== null && cliMom3 < 0 ? "#f87171" : cliLast !== null && cliLast < 100 ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国制造业 PMI 荣枯线（反向温度计）"
+                      values={pmiArr.slice(-60)}
+                      current={pmiLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        pmiLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)
+                            ? { label: "荣枯线过热·政策退坡风险", tone: "warn" }
+                            : pmiLast < 49
+                              ? { label: "深收缩·刺激预期区", tone: "ok" }
+                              : { label: "收缩/中性区", tone: "ok" }
+                      }
+                      note={`v44 中国 PMI（2008+）：荣枯线在 A 股是反向温度计——制造业 ≥51（强扩张=刺激退坡+周期后段）→ 上证 12 月中位 −2.5%（n=82），阈值单调 ≥51.5 → −6.9%、≥52 → −11.2%，半样本 −2.7%/−2.3% 同向 = 记分卡第 35 条；非制造业 ≥55 同构（−6.2%）；水平 ρ=−0.33。诚实否定：PMI 动量零信号（3 月动量 ρ=−0.03，与 v28 PPI 动量相反）；深收缩 <49 → +21.8% 看似买点但半样本翻转（2008-4万亿 +60.5% vs 后半 −3.7%）episode 驱动降格画像；史上 <50 占比 31%——荣枯线以下在中国是常态。当前制造业 ${pmiLast !== null ? pmiLast.toFixed(1) : ""}（3 月动量 ${pmiMom3 !== null ? (pmiMom3 >= 0 ? "+" : "") + pmiMom3.toFixed(1) : ""}）、非制造业 ${npmiLast !== null ? npmiLast.toFixed(1) : ""}——收缩区安静。`}
+                      color={pmiLast !== null && (pmiLast >= 51 || (npmiLast !== null && npmiLast >= 55)) ? "#fbbf24" : pmiLast !== null && pmiLast < 49 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="全社会用电量温度计（克强指数成分）"
+                      values={eleArr.slice(-60)}
+                      current={eleLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        eleLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : elePct !== null && elePct > 0.8
+                            ? { label: "过热·实体逆风", tone: "warn" }
+                            : elePct !== null && elePct < 0.2
+                              ? { label: "失速·政策倒计时", tone: "warn" }
+                              : { label: "温和区", tone: "ok" }
+                      }
+                      note={`v55 全社会用电量同比（2003+ 月度）：克强指数三要素之首——用电不说谎：无库存、无价格、无调查偏差。硬数据互证：vs 工业增加值 ρ=+0.56、二产用电 vs 螺纹 12 月涨幅 ρ=+0.48、vs 能源涨幅 ρ=+0.65（v45/v46 同源）。体制三级台阶：2004-14 中枢 10.3% → 2015-19 5.1% → 2022-26 3.8~8.3%，2015 断崖与疫情 V 型（2020-02 −7.8% → 2021 均值 +15.7%）皆为外生冲击。前瞻（诚实降格）：过热 >80% 分位后上证 12 月 −6.9%（n=42，半样本 −10.0%/−5.9% 似稳健），但段级解剖 5 段中 2018 段 7/11 月为正（+3.0%）、2024-02 反例 +10.6%——两段反例挡在规则门外，降格画像。当前 ${eleLast !== null ? (eleLast >= 0 ? "+" : "") + eleLast.toFixed(1) + "%" : ""}（${elePct !== null ? Math.round(elePct * 100) + "%" : ""} 分位，二产 ${ele2Last !== null ? (ele2Last >= 0 ? "+" : "") + ele2Last.toFixed(1) + "%" : ""}）= 2026 均值 5.1% 精确回到 2015-19 中枢，较 2004-14 腰斩——实体「新常态」而非失速；数据滞后约 2.5 个月（最新 2026-09）。`}
+                      color={elePct !== null && (elePct > 0.8 || elePct < 0.2) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国增速悖论温度计（GDP × 上证）"
+                      values={gdpArr.slice(-40)}
+                      current={gdpLast}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        gdpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : gdp4 !== null && gdp4 > 1
+                            ? { label: "加速带·前瞻转弱", tone: "warn" }
+                            : gdpLast > 10
+                              ? { label: "过热带·双位数", tone: "warn" }
+                              : gdpLast > 7
+                                ? { label: "高速带", tone: "ok" }
+                                : gdpLast > 5
+                                  ? { label: "中速带·历史甜区", tone: "ok" }
+                                  : { label: "低速带·5 时代", tone: "ok" }
+                      }
+                      note={`v65 增速悖论（GDP 同比 2006+ 83 季，零新数据）：终极问题——增长为什么不等于回报？同期共动仅 ρ=+0.21（GDP 几乎解释不了上证），而 GDP 自身是社零 +0.87 / 工业增加值 +0.78 / 用电 +0.69 / M2 +0.67 的和——**地产与股市都不在 GDP 的同步轨道上**（vs 一线房价仅 +0.06、vs 股市 +0.21，与 v64 财富效应双向皆无互证）。前瞻是反向的（中国大反向第三证，与 v44 PMI、v62 盈利顶同族）：过热 >10% → 上证 4 季 −5.5%（n=19）、中速 5~7% → +5.6%、低速 <5% → +4.8%（正比例 69%）——但水平带跨体制锁定（>10% 前半 +1.2 后半 −5.5 翻转，与 v64 同病），不进记分卡；动能口径更干净：GDP 4 季动能改善 >+1pp → 上证 4 季 −7.3%（正比例 27%，半样本 −16.4%/−5.5% 同向但 n=8/7 太薄）——加速带全在刺激后峰（2010 四万亿、2020-21 疫情修复），不是通胀-紧缩通道（加速后 CPI 仅 +0.4pp、利率仍降息）。换挡 episode：破 10%/7%/6% 后 4 季上证 +80%/+31%/+25%（n=3 危机 V 反弹，画像级）。体制速写：双位数 11.1% → 破 10 保 7.5 → 保 6 → 5 时代 5.1%。当前 GDP ${gdpLast !== null ? gdpLast.toFixed(1) + "%" : ""}（全史 ${gdpPct !== null ? Math.round(gdpPct * 100) + "% 分位" : ""}，2026 路径 5.0→4.7→4.6 温和放缓），动能 ${gdp4 !== null ? (gdp4 >= 0 ? "+" : "") + gdp4.toFixed(1) + "pp" : ""} 未到加速带；同期上证 4 季回报 −11% = 悖论活体现场（5% 增长 + 负回报）。`}
+                      color={gdp4 !== null && gdp4 > 1 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国进口温度计（内需外购腿）"
+                      subtitle="记分卡第 40 条"
+                      values={impVals.slice(-60)}
+                      current={impLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1)}
+                      status={
+                        impPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : impPct > 0.8
+                            ? { label: "极高·风险带（触发）", tone: "warn" }
+                            : impPct > 0.6
+                              ? { label: "偏高", tone: "warn" }
+                              : impPct > 0.4
+                                ? { label: "中带", tone: "ok" }
+                                : impPct > 0.2
+                                  ? { label: "偏低·修复带", tone: "ok" }
+                                  : { label: "极低·深负带", tone: "warn" }
+                      }
+                      note={`v73 进口同比（美元计价，月频 1996+ 369 行，零新数据）：进口 = 内需的「外购」腿（大宗原料+资本品+高端消费），比社零少价格补贴扭曲、比 GDP 高频。**主信号（记分卡第 40 条，风险侧）**：expanding 分位 >80% → 上证 12 月 **−6.1%/正比例仅 20%**（n=41），半样本 −6.8%/25% 与 −7.8%/11% 两半同向，4 段 episode 3 段兑现（2003 段尾后 −6.5%、2004 段 **−29.9%**、2021 段 −7.8%，唯 2010 复苏段 +6.2% 反例）——进口极高分位 = 内需外购量价双热顶。机制：进口 vs 能源 12 月动量 ρ=+0.72（大宗通道，名义值含价格成分，分位口径自动扣除）、**vs PPI 领先 3 月 ρ=+0.69 = 量先于价**（进口是 PPI 的领先腿）、vs 工业 +0.57、vs 人民币动量 −0.30（升值伴随进口强）。诚实项：绝对水平深负 <-10% 两半翻转（+7.4% → −2.7%，2008-09 单段）不立买点；进口−出口剪刀差（内外需求差）内需深弱两半翻转（+10.7%/83% → −1.3%/47%）era 锁定归档；出口自身动量中性（v28 复认，出口深负水平带的 +13.2% 全是 2009 反弹单段）。年代中枢 19.1%→5.3% 结构性下移 = 分位口径必需。当前进口 ${impLast !== null ? (impLast >= 0 ? "+" : "") + impLast.toFixed(1) + "%" : ""}（expanding ${impPct !== null ? Math.round(impPct * 100) + "% 分位" : ""}）**触发第 40 条**——2025-10 +0.9% → 2026-01 +26.9% → 2026-10 +41.6% 急加速（关税抢购/补库或真内需），出口 ${expLast !== null ? (expLast >= 0 ? "+" : "") + expLast.toFixed(1) + "%" : ""}、剪刀差 ${impScis !== null ? (impScis >= 0 ? "+" : "") + impScis.toFixed(1) + "pp" : ""}（进口跑赢出口）× PPI ${ppiLast !== null ? (ppiLast >= 0 ? "+" : "") + ppiLast.toFixed(1) + "%" : ""} 上行 × 上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——量价双热而股市已跌 = 第 40 条的活体现场，唯 2010 反例提示复苏段可豁免：盯分位跌破 80%（警报解除）与 PPI 见顶顺序（量先于价，价顶后 3 月 = 进口顶）。`}
+                      color={impPct !== null && impPct > 0.8 ? "#f87171" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国实体过热温度计（大反向指数）"
+                      values={ohHeat.slice(-60)}
+                      current={ohLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "σ"}
+                      status={
+                        ohLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ohLast > 1
+                            ? { label: "深热带·前瞻预警", tone: "warn" }
+                            : ohLast > 0
+                              ? { label: "温热带·前瞻预警", tone: "warn" }
+                              : ohLast > -1
+                                ? { label: "温冷带·历史甜区", tone: "ok" }
+                                : { label: "深冷带·方向不定", tone: "warn" }
+                      }
+                      note={`v66 实体过热指数（大反向元验证，6 成分滚动 60 月 z 合成，2008+ 197 月，零新数据）：PMI−50/工业/社零/用电/PPI/出口 六项各自 z 化后取均值——滚动 z 消除了单指标体制下移（v63 外占/v64 社零/v65 GDP 水平带锁定的共同病因），是首个跨体制半样本稳健的实体温度计。核心结果（记分卡第 39 条）：合成 >0 温热带 → 上证 12 月 −8.0%（n=56，正比例 25%，半样本 −12.7%/−5.4% 同向 n=20/36）；温冷 −1~0σ 甜区 → +7.4%（n=109，正比例 68%，两半样本 +7.3%/+8.5% 同向）；深冷 <-1σ 半样本翻转（前半 −1.6%/后半 +20.5%）不立买点——反向不对称：温冷是甜区、深冷是危机延长带。元增益（诚实）：极端档单项 PPI z>+1σ −9.6%（n=67）强于合成深热档，但合成在温热带的跨体制一致性是单项没有的；且合成与盈利动量 ρ=−0.03、M1 +0.07 正交 = 独立信息轨。滞胀象限：实体热·货币冻 → −11.2%（n=12，正比例 0% 全灭）。当前指数 ${ohLast !== null ? (ohLast >= 0 ? "+" : "") + ohLast.toFixed(2) + "σ" : ""} = 温热带（第 39 条已触发）：出口 ${ohCompZ["出口"] !== undefined ? "+" + ohCompZ["出口"].toFixed(1) + "σ" : ""} + PPI ${ohCompZ["PPI"] !== undefined ? (ohCompZ["PPI"] >= 0 ? "+" : "") + ohCompZ["PPI"].toFixed(1) + "σ" : ""} 拉动、PMI/工业/社零偏冷 = 外需定价的温热；M1 z ${ohM1Z !== null ? (ohM1Z >= 0 ? "+" : "") + ohM1Z.toFixed(2) : ""} 中性偏活——未到实体热·货币冻的最凶象限。`}
+                      color={ohLast !== null && ohLast > 0 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国能源成本冲击（煤油气综合指数）"
+                      values={enArr.slice(-60)}
+                      current={enArr.length ? enArr[enArr.length - 1] : null}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        enChgLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : enPct !== null && enPct > 0.8
+                            ? { label: "成本冲击区", tone: "warn" }
+                            : enPct !== null && enPct < 0.2
+                              ? { label: "能源通缩·宽松预期", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v45 能源成本冲击（生意社煤油气综合 2011-12+）：急涨 >80% 滚动分位 → 上证 12 月中位 −8.0%（n=14，半样本 −2.3%/−7.0% 同向；2021 煤荒 +105% 后 −18.4% 为极值、2022 俄乌唯一正例外）= 记分卡第 36 条；镜像急跌 <20% 分位 → +13.6%（半样本 +12.7%/+8.2%，正向确认器不进记分卡）；机制：能源 12 月变化 vs PPI 同比同期 ρ=+0.89——煤油气是 PPI 上游源头，与 v28 PPI 动量（+2.2pp → 6 月 −2.9%）独立互证。当前指数 ${enArr.length ? enArr[enArr.length - 1].toFixed(0) : ""}、12 月 ${enChgLast !== null ? (enChgLast >= 0 ? "+" : "") + (enChgLast * 100).toFixed(1) + "%" : ""}、滚动 ${enPct !== null ? Math.round(enPct * 100) + "%" : ""} 分位——正处成本冲击区（距 2021 煤荒峰 −17%）。`}
+                      color={enPct !== null && enPct > 0.8 ? "#fbbf24" : enPct !== null && enPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国 PPI 3 月动量"
+                      values={ppi}
+                      current={ppiChg3}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+                      status={
+                        ppiChg3 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ppiChg3 > 1.5
+                            ? { label: "成本冲击·上证承压", tone: "danger" }
+                            : ppiChg3 < -1.5
+                              ? { label: "回落·宽松受益", tone: "ok" }
+                              : { label: "平稳", tone: "ok" }
+                      }
+                      note={`v28 反向规则（记分卡第 29 条）：PPI 3 月上行 >1.5pp 后上证 6 月中位 −2.9% vs 下行期 +1.7%（2008+，n=74/79）——成本上行挤压利润并引致紧缩，不是"盈利复苏"买点。当前 PPI ${ppiLast !== null ? ppiLast.toFixed(1) + "%" : ""}，3 月变化 ${ppiChg3 !== null ? ppiChg3.toFixed(1) + "pp" : ""}。`}
+                      color={ppiChg3 !== null && ppiChg3 > 1.5 ? "#f87171" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中国 PPI−CPI 剪刀差（上下游利润分配）"
+                      values={pscArr.slice(-60)}
+                      current={pscLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "pp"}
+                      status={
+                        pscLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : pscLast > 4
+                            ? { label: "上游挤压·涨价停在中间", tone: "warn" }
+                            : pscLast < -2
+                              ? { label: "需求通缩·两端皆弱", tone: "warn" }
+                              : { label: "中带", tone: "ok" }
+                      }
+                      note={`v54 PPI−CPI 剪刀差（1995+ 月度，零新数据）：涨价是否传导到终端 = 上下游利润再分配。体制：中位 −1.6pp（CPI 常年略高），极值 2015-08 通缩底 −7.9 vs 2021-10 煤电危机 +12.0；年代剧变 2012-15 产能过剩 −4~−6.7 → 2017 供改 +4.8 → 2021 +7.2 → 2023-25 需求弱负区 → 2026 急转正。机制（v45/v46/v53 汇合点）：vs 能源 ρ=+0.86、vs 螺纹 +0.68、vs 猪价 −0.68（猪涨压 CPI 缩剪刀差——猪是剪刀差的对手盘）、vs PPI +0.81 而 vs CPI 仅 −0.01 = 剪刀差几乎完全由 PPI 驱动。前瞻（诚实否定）：分位两端皆弱（>80% −2.7% / <20% −3.8% / 中间 +2.7%，ρ=+0.01 无单调），水平 >+4pp 后上证 12 月 −5.3%（n=30）但半样本前半 +1.4%/后半 −5.3% 翻转、事件结局混杂（2005-06 +54.7% vs 2021-04 −11.6%）——降格画像不进记分卡。当前 PPI ${ppiL !== null ? (ppiL >= 0 ? "+" : "") + ppiL.toFixed(1) + "%" : ""} − CPI ${cpiL !== null ? (cpiL >= 0 ? "+" : "") + cpiL.toFixed(1) + "%" : ""} = ${pscLast !== null ? (pscLast >= 0 ? "+" : "") + pscLast.toFixed(1) + "pp" : ""}（${pscPct !== null ? Math.round(pscPct * 100) + "%" : ""} 分位）——90% 分位上游挤压：涨价停在中间环节，下游利润率承压，与能源 92% 分位（v45）、猪 0% 分位（v53）构成完整的「成本推进型非均衡通胀」画像。`}
+                      color={pscLast !== null && (pscLast > 4 || pscLast < -2) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="猪周期温度计（生猪现货均价）"
+                      values={hogArr.slice(-60)}
+                      current={hogLast}
+                      fmt={(v) => v.toFixed(1) + " 元/kg"}
+                      status={
+                        hogLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : hogLast < 13
+                            ? { label: "深亏磨底·周期燃料", tone: "ok" }
+                            : hogPct !== null && hogPct > 0.8
+                              ? { label: "高价·CPI 冲击", tone: "warn" }
+                              : { label: "中带", tone: "ok" }
+                      }
+                      note={`v53 猪周期（现货成交均价 2015+ 周频月均）：猪价=CPI 食品之王（vs CPI 同期 ρ=+0.51），能繁母猪 10 个月生物学时滞自成周期。四轮峰逐级降低：2016-05 20.8 → 2020-02 38.7（非瘟超级周期）→ 2022-10 26.6 → 2024-08 20.5（规模场化+产能韧性）。诚实否定：猪价急涨桶上证 12 月 +10.4%/深跌桶 −4.8%（ρ=+0.51）看似信号，但 2025-26 现场反例——猪价深跌至今而上证 12 月 +26.7%，且后半样本猪价→CPI 传导减弱（急涨桶 CPI 前半 +2.7% → 后半 +0.5%，权重调整+核心通胀弱化）——降格画像不进记分卡。机制：猪急涨+PPI 负的结构性两难月（n=21）CPI +2.5% 而上证 12 月后 +12.9%（宽松对冲压过通胀约束）。当前 ${hogLast !== null ? hogLast.toFixed(1) : ""} 元/公斤 = ${hogPct !== null ? Math.round(hogPct * 100) + "%" : "全史"} 分位${hogMin !== null && hogLast !== null && hogLast <= hogMin + 0.05 ? "、全史最低" : ""}——距成本线 13 约 −31%，2024 以来 40% 月份深亏 = 能繁去化燃料（10 个月时滞的 2027 反转与 CPI 上行期权）；与 PPI ${ppiLast !== null ? ppiLast.toFixed(1) : ""}%（v45 能源 92% 分位）构成「工业通胀+食品通缩」的 CPI 结构分裂：政策空间被 PPI 约束而 CPI 无虞。`}
+                      color={hogLast !== null && hogLast < 13 ? "#5eead4" : hogPct !== null && hogPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="猪粮比温度计（养殖利润）"
+                      values={pgArr.slice(-60)}
+                      current={pgLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        pgLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : pgLast < 5
+                            ? { label: "红色亏损·去化时钟上弦", tone: "ok" }
+                            : pgLast < 6
+                              ? { label: "黄色预警", tone: "warn" }
+                              : pgLast > 8
+                                ? { label: "盈利丰厚·均值回归引力", tone: "warn" }
+                                : { label: "正常带", tone: "ok" }
+                      }
+                      note={`v57 猪粮比（猪价 ÷ 玉米价，发改委官方口径，2015+ 143 月）：v53 立了猪周期但缺成本分母——亏损深度才决定能繁去化速度。体制：中位 7.20，年代逐级下移 2016:12.1 → 2020:15.4（非瘟超级利润）→ 2023:5.7 → 2026:4.5（史上最差年）；分布红色 <5 占 10%、丰厚 >8 占 44%（利润市是常态、亏损是脉冲）。去化兑现时钟（单调梯度）：红色 <5 → 猪价 12 月后 +34.2%（5/6，半样本 +53.0%/+24.8%）、黄色 5-6 +11.6%（16/24）、正常 6-8 +0.4%、丰厚 >8 → −20.8%（n=63 亏损大头）——每轮深亏（2015/2021/2022/2023 四段）之后都兑现大反弹，生物学时滞约 10-12 月。但 CPI 传导为零（红色段 12 月后 CPI +1.6% vs 其余 +1.5%）——与 v53 后半传导减弱互证，降格画像不进记分卡。机制：猪粮比 vs 猪价 ρ=+0.83（分子主导）vs 玉米 −0.50（分母次之）；豆粕 vs 猪价 ρ=−0.18（供给推远强于成本推）。当前 ${pgLast !== null ? pgLast.toFixed(2) : ""}${pgMin !== null && pgLast !== null && pgLast <= pgMin + 0.05 ? "（全史最低）" : ""}（60 月 ${pgPct !== null ? Math.round(pgPct * 100) + "%" : ""} 分位）——2025-10 起连续 13 月深亏 = 2015+ 史上最长最深亏损段（均值 4.62 vs 前四段 4.8~5.3），= v53 能繁去化燃料判断的利润端定量确认：2027 反转期权的上弦状态；豆粕/玉米 ${mcrLast !== null ? mcrLast.toFixed(2) : ""}（${mcrPct !== null ? Math.round(mcrPct * 100) + "%" : ""} 分位）蛋白偏贵进一步压利润。`}
+                      color={pgLast !== null && (pgLast < 6 || pgLast > 8) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国出口同比（美元计）"
+                      values={ex}
+                      current={exLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        exLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : exLast > 20
+                            ? { label: "高位热·中性", tone: "warn" }
+                            : exLast < 0
+                              ? { label: "收缩区", tone: "warn" }
+                              : { label: "常规区", tone: "ok" }
+                      }
+                      note={`v28 诚实否定：出口 >20% 月上证 3 月中位 −0.3%，反而 <0 月 +1.4%（n=158/91）——出口热不传导股市（已定价/汇率对冲），冷月份常有政策对冲买点。当前 ${exLast !== null ? exLast.toFixed(1) + "%" : ""}${exPct !== null ? "（" + exPct.toFixed(0) + "% 分位，2008+）" : ""}。`}
+                      color={exLast !== null && (exLast > 20 || exLast < 0) ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="全球航运温度计（波罗的海干散货指数）"
+                      values={bdiArr.slice(-60)}
+                      current={bdiArr.length ? bdiArr[bdiArr.length - 1] : null}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        bdiChgLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : bdiPct !== null && bdiPct > 0.8
+                            ? { label: "运价急涨·贸易过热", tone: "warn" }
+                            : bdiPct !== null && bdiPct < 0.2
+                              ? { label: "航运崩塌·贸易收缩", tone: "warn" }
+                              : { label: "中带·贸易正常", tone: "ok" }
+                      }
+                      note={`v49 全球航运（BDI 2006-10+，金十）：实体贸易温度计——BDI 水平 vs 出口同比同期 ρ=+0.49、BCI vs 螺纹 ρ=+0.44（铁矿海运=建筑倒影）、BDI vs 能源 ρ=+0.58（煤海运）。诚实否定：分位对上证前瞻全谱平坦（崩塌 +1.2%/中间 +5.1%/急涨 +2.1%，ρ=−0.07，半样本翻转），对标普更是全桶 ~+14% 无信息——航运动量不是股市信号，是实体确认器。体制：2008 峰 11440 → 2016 谷 317（36 倍区间）；当前 BDI ${bdiArr.length ? bdiArr[bdiArr.length - 1].toFixed(0) : ""}、12 月 ${bdiChgLast !== null ? (bdiChgLast >= 0 ? "+" : "") + (bdiChgLast * 100).toFixed(1) + "%" : ""}、${bdiPct !== null ? Math.round(bdiPct * 100) + "%" : ""} 分位中带；2026 均值 2667 为 2021 后最高年；BCI/BDI ${bdiRatio !== null ? bdiRatio.toFixed(2) : ""}（>1.5 = 铁矿/煤主导的 Capesize 强势——运力供给偏紧而非需求过热的信号）。`}
+                      color={bdiPct !== null && (bdiPct > 0.8 || bdiPct < 0.2) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="螺纹钢建筑周期温度计"
+                      values={rbArr.slice(-60)}
+                      current={rbArr.length ? rbArr[rbArr.length - 1] : null}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        rbChgLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : spPct !== null && spPct < 0.2
+                            ? { label: "成本挤压·需求缺席", tone: "warn" }
+                            : rbPct !== null && rbPct > 0.8
+                              ? { label: "建筑过热区", tone: "warn" }
+                              : { label: "中带·寒暑正常", tone: "ok" }
+                      }
+                      note={`v46 螺纹钢主连（2010+，元/吨）：地产/基建需求的商品寒暑表——与国房景气 12 月变化同期 ρ=+0.47、与上证同期仅 +0.09（罕见不跟股市走的实体温度计）。诚实否定：急涨 >80% 分位前瞻 6 月 +3.6% → 12 月 −1.3% 衰减、急跌 <20% → +1.2%（跌不动=已定价），均不够记分卡；但「螺纹跑输能源」spread <20% 分位 → 上证 12 月 −2.9%（半样本 −1.7%/−2.9% 同向，n=20）= 成本挤压无需求共振。当前 ${rbArr.length ? rbArr[rbArr.length - 1].toFixed(0) : ""} 元/吨、12 月 ${rbChgLast !== null ? (rbChgLast >= 0 ? "+" : "") + (rbChgLast * 100).toFixed(1) + "%" : ""}、${rbPct !== null ? Math.round(rbPct * 100) + "%" : ""} 分位中带；距 2021 顶 ${rbPeak !== null ? rbPeak.toFixed(0) : ""} 为 ${rbPeak && rbArr.length ? ((rbArr[rbArr.length - 1] / rbPeak - 1) * 100).toFixed(1) + "%" : ""}；spread vs 能源 ${spLast !== null ? (spLast >= 0 ? "+" : "") + (spLast * 100).toFixed(0) + "pp" : ""} = ${spPct !== null ? Math.round(spPct * 100) + "%" : ""} 分位——纯成本冲击无需求共振，与 v45 互证。`}
+                      color={spPct !== null && spPct < 0.2 ? "#fbbf24" : rbPct !== null && rbPct > 0.8 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国居民杠杆 4 季变化"
+                      values={hhLev}
+                      current={hhChg4}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+                      status={
+                        hhChg4 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : hhChg4 < 0
+                            ? { label: "去杠杆·倒逼政策区", tone: "ok" }
+                            : hhChg4 > 2
+                              ? { label: "快加杠杆", tone: "warn" }
+                              : { label: "平稳", tone: "ok" }
+                      }
+                      note={`v29 Mian-Sufi 中国版：快加杠杆（>2pp）期房价当季同比中位 +3.9%（同涨共线）但对此后 4 季房价无领先性（Spearman −0.14）；反直觉的是居民去杠杆（2005+ 仅 4 段：2006/2008/2021/2024）后 12 月上证中位 +16.4% vs 快加杠杆期 +3.2%——去杠杆倒逼政策转向（2008 四万亿、2024-09 一揽子）。n=11 季且前瞻窗重叠，当定性而非定律。数据滞后至 2024-Q4（CNBS）。`}
+                      color={hhChg4 !== null && hhChg4 < 0 ? "#5eead4" : hhChg4 !== null && hhChg4 > 2 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国政府杠杆 4 季变化（财政脉冲）"
+                      values={govLev}
+                      current={govChg4}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}pp`}
+                      status={
+                        govChg4 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : govChg4 > 2
+                            ? { label: "强扩张·确认器", tone: "ok" }
+                            : { label: "常规力度", tone: "warn" }
+                      }
+                      note={`v29 财政确认器：政府杠杆 4Q >+2pp 后上证 12 月中位 +8.2% vs 其余 −2.5%（2005+，n=37/39）；2024 全年 +6.1pp 为历史第 91 分位脉冲。配套发现：实体总杠杆 4Q 增幅对 4 季后 GDP 同比 Spearman +0.48（信用脉冲在中国有效）。数据滞后至 2024-Q4，故不设记分卡规则（同 us_ism 新鲜度纪律）。`}
+                      color={govChg4 !== null && govChg4 > 2 ? "#5eead4" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="中国消费温度计（社会消费品零售）"
+                      values={csrArr.slice(-60)}
+                      current={csrLast}
+                      fmt={(v) => v.toFixed(1) + "%"}
+                      status={
+                        csrLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : csrLast < 0
+                            ? { label: "冰点带·名义负增长", tone: "warn" }
+                            : csrLast < 4
+                              ? { label: "冰点带·政策倒逼区", tone: "warn" }
+                              : csrLast < 8
+                                ? { label: "温带", tone: "ok" }
+                                : csrLast < 12
+                                  ? { label: "热带", tone: "ok" }
+                                  : { label: "过热带·前瞻转弱", tone: "warn" }
+                      }
+                      note={`v64 消费（社零同比 2008+ 196 月，零新数据）：体制单调下台阶——四万亿消费潮 2008-11 均值 18.2% → 电商降温 13.1% → L 型 9.7% → 消费降级 2022-26 均值 2.9%；2026 均值 0.6% = 全史最低正常年份。水平前瞻是反向的（实体热股市冷，与 v44 PMI 同构）：过热 >12% → 上证 12 月 −4.6%（n=76，半样本 −2.9%/−6.0% 同向）但 >12% 全部集中在 2008-15、后半仅 6 月——体制锁定，不进记分卡；4~8% 温带 +10.0%（n=20）却全在后半，同样锁定——水平带无法跨体制检验（诚实否定，与 v63 同结论）。真正的发现是机制：社零 vs M1 ρ=+0.61（消费是货币/收入现象）、vs 工业增加值 +0.85、vs 服务业 PMI +0.75（实体一致指标核心）；而中国版财富效应双向皆无——vs 房价仅 +0.12 且领先 12 月内衰减到零、vs 股市同期 −0.14（对照美国 v5：房价↔PCE r=+0.49 同步共动；中国的房价涨跌不驱动消费，收入与活钱才驱动）。冰点段（连续 <4%）= 政策倒逼买点：全史 5 段，段后 12 月上证 4/5 为正（2020-03 段 +25.1%、2024-03 段 +9.7%）。当前社零 ${csrLast !== null ? csrLast.toFixed(1) + "%" : ""}（实际 ≈${csrReal !== null ? csrReal.toFixed(1) + "%" : ""}，全史 ${csrPct !== null ? Math.round(csrPct * 100) + "% 分位" : ""}），已连续 ${csrIce} 个月 <4% = 全史最长冰点段（超过 2020 疫情段的 7 个月），12 月动能 ${csr12 !== null ? (csr12 >= 0 ? "+" : "") + csr12.toFixed(1) + "pp" : ""} 仍在恶化——消费冰点倒逼与 v62 盈利双杀带、v63 资本回流三重信号同处 2026 底部叙事带。`}
+                      color={csrLast !== null && csrLast < 4 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国 70 城房价同比"
+                      values={hp}
+                      current={hpLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
+                      status={
+                        hpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : hpLast < 0
+                            ? { label: "房价通缩·股市空头", tone: "danger" }
+                            : hpLast < 1
+                              ? { label: "零线边缘", tone: "warn" }
+                              : { label: "正增长", tone: "ok" }
+                      }
+                      note="v27 本族最强中国信号：房价同比 <0 → 此后 12 月上证中位 −5.2%（均值 −1.9%）vs ≥0 中位 +3.6%（n=31，2011+）——抵押品收缩+财富效应（居民七成财富在房产）。当前贴零线，2025-10 峰 +1.85% 后连续 12 月回落。"
+                      color={hpLast !== null && hpLast < 0 ? "#f87171" : hpLast !== null && hpLast < 1 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="股市微观"
+        >
+                    <GaugeCard
+                      title="中国股债性价比（ERP）"
+                      values={erpSeries}
+                      current={erpLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+                      status={
+                        erpPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : erpPct < 0.2
+                            ? { label: "股贵·上证逆风", tone: "danger" }
+                            : erpPct > 0.8
+                              ? { label: "股极便宜·顺风", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v34 格雷厄姆法则中国版（记分卡第 31 条）：ERP=E/P−10Y 滚动 60 月分位 <20% 后上证 12 月中位 −6.6%（n=26）vs >80% 分位 +3.8%、24 月 +17.6%（n=68，ρ=+0.28，2005+ 无前视）。当前 ERP ${erpLast !== null ? erpLast.toFixed(2) + "pp" : ""}、滚动分位 ${erpPct !== null ? Math.round(erpPct * 100) + "%" : ""}——注意低利率时代 ERP 结构性抬高（全样本 75% 分位会高估便宜度，滚动口径才可比）；历史峰值 +8.4pp（2014-05，大牛市前夕）。股债跷跷板无信号（股便宜期 10Y 变化 ≈0bp）。`}
+                      color={erpPct !== null && erpPct < 0.2 ? "#f87171" : erpPct !== null && erpPct > 0.8 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="上证 20 日已实现波动率"
+                      values={rvArr.slice(-36)}
+                      current={rvLast}
+                      fmt={(v) => `${v.toFixed(1)}%`}
+                      status={
+                        rvLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : rvPct !== null && rvPct < 0.4 && rvRising
+                            ? { label: "低波平静被打破·逆风", tone: "danger" }
+                            : rvRising
+                              ? { label: "波动上行·谨慎", tone: "warn" }
+                              : { label: "波动收敛·中性", tone: "ok" }
+                      }
+                      note={`v35 波动率体制规则（记分卡第 32 条）：波动率水平本身零方向（滚动分位 vs 上证 12 月前瞻 ρ=−0.03），但动量有效——低波区（滚动 60 月分位 <40%）RV 上穿 6 月均线 = 平静被打破，上证 12 月中位 −9.0%（n=28）vs 低波+收敛 +2.1%（阈值 30%/50% 口径 −11.6%/−3.9% 同向稳健，前后半样本 −13.2%/−6.3%；2018-01 事件后 12 月 −25.7%）。高波极值本身非买点（12 月 +0.6%）；但高波×ERP 便宜 12 月 +10.7% vs 高波×股贵 −8.3%——波动率是估值的放大器。当前 RV20 ${rvLast !== null ? rvLast.toFixed(1) + "%" : ""}、滚动分位 ${rvPct !== null ? Math.round(rvPct * 100) + "%" : ""}、${rvRising ? "上行" : "收敛"}（6 月均线 ${rvMa6 !== null ? rvMa6.toFixed(1) + "%" : ""}）。`}
+                      color={rvPct !== null && rvPct < 0.4 && rvRising ? "#f87171" : rvRising ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="A 股季节性时钟（月度均值涨跌）"
+                      values={[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8]}
+                      current={[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()]}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%/月`}
+                      status={
+                        [10, 11, 0, 1, 2, 3].includes(new Date().getMonth())
+                          ? { label: `强势段（${new Date().getMonth() + 1} 月）`, tone: "ok" }
+                          : { label: `弱势段（${new Date().getMonth() + 1} 月）`, tone: "warn" }
+                      }
+                      note={`v37 A 股版 Sell in May 稳健成立（1997+）：11-4 月 +1.46%/月（胜率 58%）vs 5-10 月 −0.22%/月（胜率 49%），差 1.68pp/月；前后半子样本同号（+1.90/+1.02 vs −0.32/−0.17），SPX 同口径差仅 0.27pp——A 股结构性现象（年初信贷投放+两会政策预期+分红节奏），美股已被套利掉。春季躁动（2-4 月）衰减中：前半 +3.10%/月 → 后半 +1.00%/月（3 月已翻负），2 月仍是全年最强月（+2.5%、胜率 73%）。可操作性：仅持 11-4 月年化几何 +7.45% vs 全年持有 +4.42%（扣 0.6%/年换手仍显著）。当前 ${new Date().getMonth() + 1} 月历史均值 ${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()] >= 0 ? "+" : ""}${[-0.2, 2.5, 1.4, 2.3, 0.5, -0.4, 0.1, -1.1, -0.1, -0.4, 1.0, 1.8][new Date().getMonth()].toFixed(1)}%、胜率 ${[52, 73, 53, 57, 50, 53, 47, 50, 47, 47, 60, 52][new Date().getMonth()]}%。`}
+                      color={[10, 11, 0, 1, 2, 3].includes(new Date().getMonth()) ? "#5eead4" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="A 股量价体制（量价四象限）"
+                      values={vrArr.slice(-60)}
+                      current={vrLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        vrLast === null || prc12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : prc12 > 10 && vrLast < 0.9
+                            ? { label: "价升量缩背离", tone: "warn" }
+                            : prc12 < -10 && vrLast < 0.9
+                              ? { label: "条件地量·卖压衰竭", tone: "ok" }
+                              : prc12 > 10 && vrLast > 1.1
+                                ? { label: "价升量增·健康", tone: "ok" }
+                                : { label: "中性", tone: "ok" }
+                      }
+                      note={`v42 量能体制（1990-12+）：成交量是确认器不是择时器——「天量见顶/地量见底」单列分位双双被否（天量 >80% 分位后 12 月 +6.7%、地量 <20% −4.8%，ρ=+0.14 动量向；半样本翻转）。成立的是量价四象限：价升量缩（背离）→ 上证 12 月 −4.8%（n=45，胜率 42%）vs 价升量增 +3.8%，半样本 −7.2%/−1.1% 同向 = 记分卡第 33 条（风险侧）；镜像「价跌量缩」= 条件版地量见底 +3.2%（胜率 64%）。当前量比 ${vrLast !== null ? vrLast.toFixed(2) : ""}（滚动 ${vrPct !== null ? Math.round(vrPct * 100) + "%" : ""} 分位）、价 12 月 ${prc12 !== null ? (prc12 >= 0 ? "+" : "") + prc12.toFixed(1) + "%" : ""}——量能地量区、价贴 −10% 跌幅线未入象限（若跌破即进卖压衰竭象限，弱确认与 v36 买恐慌/VIX 93% 分位同向）。`}
+                      color={prc12 !== null && prc12 > 10 && vrLast !== null && vrLast < 0.9 ? "#fbbf24" : vrLast !== null && vrLast < 0.9 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="A 股两融杠杆（安逸区 / 强平疼过）"
+                      values={mtArr.slice(-60)}
+                      current={mtLast}
+                      fmt={(v) => `${v.toFixed(0)}%`}
+                      status={
+                        mtLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : mtPct !== null && mtPct > 0.8
+                            ? { label: "杠杆安逸区", tone: "warn" }
+                            : mtPct !== null && mtPct < 0.2
+                              ? { label: "强平疼过·反向支撑", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v43 两融杠杆（2012-09+）：融资余额动量零前瞻（12 月变化 vs 随后 12 月 ρ=+0.04、同期追价 +0.74——杠杆只确认不领先，诚实否定）；有效的是维持担保比例反向：>80% 滚动分位（安全垫厚=安逸满仓）→ 上证 12 月 −5.6%（n=22 散布 2017-2025，半样本 −4.8%/−7.4% 同向）= 记分卡第 34 条；镜像 <20% 分位（强平疼过）→ +10.0%（4 个 episode 聚集、2018 后 16/16 期 12 月为正，正向确认器不进记分卡）。当前担保比例 ${mtLast !== null ? mtLast.toFixed(0) + "%" : ""}（滚动 ${mtPct !== null ? Math.round(mtPct * 100) + "%" : ""} 分位 = 疼过区间）；融资余额 ${mgLast !== null ? (mgLast / 10000).toFixed(2) + " 万亿" : ""}、12 月 ${mg12 !== null ? (mg12 >= 0 ? "+" : "") + mg12.toFixed(1) + "%" : ""}（距 2026-06 峰 ${mgPeak !== null && mgLast !== null ? ((mgLast / mgPeak - 1) * 100).toFixed(0) + "%" : ""}）——去杠杆已过半程。`}
+                      color={mtPct !== null && mtPct > 0.8 ? "#fbbf24" : mtPct !== null && mtPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="股指期货基差（沪深300 股指期货）"
+                      values={bMonthMeans.slice(-60)}
+                      current={bLast}
+                      fmt={(v) => (v * 100).toFixed(2) + "%"}
+                      status={
+                        bLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : bPct !== null && bPct > 0.8
+                            ? { label: "升水·多头拥挤", tone: "warn" }
+                            : bPct !== null && bPct < 0.2
+                              ? { label: "深贴水·对冲拥挤", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v47 股指期货基差（IF 主连 vs 沪深300，2017-01+）：机构端情绪温度计（与 v42 量能/v43 两融的散户端互补）——升水 >80% 滚动分位 = 多头拥挤 → 沪深300 12 月 −5.0%（n=26，半样本 −3.7%/−8.5% 同向；2018-01 −25.1%、2021-12 −21.6% 极值，2024-09 政策脉冲 +15.5% 唯一大例外）= 记分卡第 37 条；镜像深贴水 <20% = 对冲拥挤/恐慌 → +14.1%（半样本 +7.7%/+16.1%，2025-04 谷 4% 分位后 +27.5%，正向确认器不进记分卡）。分红 5-7 月结构贴水与主连换月跳价（月均基差抹平）已由滚动分位消化。当前基差 ${bLast !== null ? (bLast * 100).toFixed(2) + "%" : ""}、250 日 ${bPct !== null ? Math.round(bPct * 100) + "%" : ""} 分位、当月日均基差 ${bMonthMeans.length ? (bMonthMeans[bMonthMeans.length - 1] * 100).toFixed(2) + "%" : ""}（2025-26 中性策略套保让贴水中枢系统性加深）——深贴水区，反向买点形态。`}
+                      color={bPct !== null && bPct > 0.8 ? "#fbbf24" : bPct !== null && bPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国信用利差（AAA 中票 3 年 − 国债 3 年）"
+                      values={csArr.slice(-60)}
+                      current={csLast}
+                      fmt={(v) => v.toFixed(2) + "pp"}
+                      status={
+                        csLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : csPct !== null && csPct < 0.2
+                            ? { label: "极窄·资产荒", tone: "ok" }
+                            : csPct !== null && csPct > 0.8
+                              ? { label: "急扩·信用恐慌", tone: "warn" }
+                              : { label: "中带偏窄", tone: "ok" }
+                      }
+                      note={`v48 信用利差（中债 AAA 中票 3Y − 国债 3Y，2008+）：风险偏好的信用端温度计。「信用泡沫顶」假说被否定——极窄 <20% 分位 → 上证 12 月 +7.3%（n=66，半样本 +8.9%/+7.2% 同向）：中国式资产荒 = 宽货币+信用债被疯抢 = 资金外溢股市，是正向确认器（2019-21、2024 均如此）。急扩 >80% 分位 → 6 月 −11.0% 但 n=9 仅前半样本、且 2014 年初最宽利差（1.96pp、95% 分位）后是 12 月 +58%~+84% 大牛市——急扩信号 regime 依赖（紧缩期扩=疼 2013 钱荒、宽松期扩=政策底 2014），诚实降格画像。机制：利差水平 vs 中债 10Y 同期 ρ=+0.86——利差大半是利率水平的影子，分位才有独立信息。当前 ${csLast !== null ? csLast.toFixed(2) + "pp" : ""}、60 月 ${csPct !== null ? Math.round(csPct * 100) + "%" : ""} 分位中带偏窄（距史上最窄 0.29pp 仅 +0.10pp）——流动性充裕的资产荒语境内。`}
+                      color={csPct !== null && csPct > 0.8 ? "#fbbf24" : csPct !== null && csPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="沪铜温度计（铜博士）"
+                      values={cdtArr.slice(-60)}
+                      current={cdtLast}
+                      fmt={(v) => Math.round(v).toLocaleString()}
+                      status={
+                        cdt12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cdt12 > 0.2
+                            ? { label: "过热·反向预警", tone: "warn" }
+                            : cdt12 > 0
+                              ? { label: "偏热带", tone: "ok" }
+                              : cdt12 > -0.2
+                                ? { label: "降温带", tone: "ok" }
+                                : { label: "需求崩·宽松预期", tone: "warn" }
+                      }
+                      note={`v60 铜博士双圈（沪铜主连 CU0 收盘+持仓，2010-01+ 203 月）：铜 = 全球需求 + 中国信贷 + 金融属性三合一风向标。体制：中位 55580 元/吨，年代台阶清晰 2011:65872 → 2015-16 熊底 38400 → 2021:68798 → 2026:103359 史上最高年（2026-09 峰 109680），当前 92400 = 全史 94% 分位。前瞻（铜博士在中国是反向指标）：强动量 >+20% 后上证 12 月 −10.8%（n=33，正比例仅 21%、PPI 下行 85% 概率 −3.3pp），半样本一致（前半 −12.8%/后半 −5.5%）；episode 4/7 段负但 2020-11、2024-04 两个新鲜正反例——与 v56 同款瑕疵降格画像不进记分卡；分位口径翻转（前半 >80% −20.4%/后半 +3.8%）再次验证 v23 定律：动量有效水平无效。持仓四象限移植失败（诚实否定）：前半全负/后半全正——铜的绝对收益被 2011-17 熊市 vs 2018+ 牛市时代 beta 淹没，与 v56 债券 20/20 全正的微观结构不可比。机制：vs LME ρ=+0.94（内外盘定价一体，沪铜无独立信息）、vs 能源 +0.63、vs 螺纹 +0.70 = 商品 beta 的表达器。当前 12 月动量 +5.7% 未过热（2026-09 峰后已回落 −16%），60 月 81% 分位偏热；持仓 12 月 ${cdtOi12 !== null ? (cdtOi12 >= 0 ? "+" : "") + (cdtOi12 * 100).toFixed(1) + "%" : ""}，象限 ${(cdt12 !== null && cdtOi12 !== null) ? (cdt12 > -0.017 ? (cdtOi12 > 0.036 ? "增仓牛市" : "减仓逼空") : cdtOi12 > 0.036 ? "增仓投机" : "减仓出清") : ""}（四象限仅画像）。`}
+                      color={cdt12 !== null && (cdt12 > 0.2 || cdt12 <= -0.2) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="沪银温度计（贵金属高弹性腿）"
+                      values={agtArr.slice(-60)}
+                      current={agtLast}
+                      fmt={(v) => Math.round(v).toLocaleString()}
+                      status={
+                        agt12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : agt12 > 0.3
+                            ? { label: "暴涨·投机顶预警", tone: "warn" }
+                            : agt12 > 0.1
+                              ? { label: "温和上行·风险偏好开", tone: "ok" }
+                              : agt12 > -0.3
+                                ? { label: "回落带", tone: "ok" }
+                                : { label: "崩塌·出清", tone: "warn" }
+                      }
+                      note={`v61 沪银双圈（AG0 收盘+持仓，2012-05+ 175 月）：贵金属高 beta 腿 + 逼空崩塌现场显微镜。体制：中位 4527 元/千克，2015-11 熊底 3202 → 2026-01 泡沫峰 27941（史上最高年 2026 均值 17060）→ 当前 10038（−64%）。当前微观：价 12 月动量 −21%、持仓 12 月动量 −36% = 减仓出清象限（多头认赔离场中）。四象限第三代移植失败（诚实否定）：铜败于时代 beta、银败于 episode 碎片化（减仓出清段 15 段 12 个单月，正负混杂）——v56 的 20/20 全正是国债特有（存量博弈市）。正向确认器（画像）：银温和涨带 +10~30% → 上证 12 月 +10.0%（n=46，半样本 +8.9/+10.5 同向）= risk-on 的贵金属表达；暴涨 >+30% 反而仅 +2.6%（过热衰减）。金银比预警（单一 era 活体复检）：沪版金银比 <60（银贵）后沪金 12 月 −20.5%（15/16 月全负）——但样本全在 2012-13 后泡沫 era；2025-12 起第二次进入 <60 区，正在活体复检中。机制：vs 沪金 ρ=+0.81（货币属性主导）、vs 铜 +0.58（半工业）。当前 ${agtLast !== null ? Math.round(agtLast).toLocaleString() : ""} 元/千克（60 月 ${agtPct !== null ? Math.round(agtPct * 100) + "%" : ""} 分位、全史 ${agtFullPct !== null ? Math.round(agtFullPct * 100) + "%" : ""}），沪金银银比 ${agtGsrLast !== null ? agtGsrLast.toFixed(1) : ""}（中位 72.2，走阔中）——与 v52 国际金银比急走阔互证：银崩后金的下一站是金银比给的。`}
+                      color={agt12 !== null && (agt12 > 0.3 || agt12 <= -0.3) ? "#fbbf24" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="盈利与风格"
+        >
+                    <GaugeCard
+                      title="A 股盈利分解温度计（盈利 × 估值）"
+                      values={edcEArr.slice(-60)}
+                      current={edcELast}
+                      fmt={(v) => Math.round(v).toString()}
+                      status={
+                        edcE12 === null || edcV12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : edcE12 > 0.2
+                            ? { label: "盈利顶·前瞻预警", tone: "warn" }
+                            : edcE12 > 0.041 && edcV12 > -0.012
+                              ? { label: "双击·峰值定价风险", tone: "warn" }
+                              : edcE12 <= 0.041 && edcV12 <= -0.012
+                                ? { label: "双杀带·历史买点", tone: "ok" }
+                                : { label: "单因子驱动带", tone: "ok" }
+                      }
+                      note={`v62 盈利分解（E = 上价 ÷ PE，2005-04+ 260 月，零新数据）：价格动量 = 盈利动量 + 估值动量的恒等式解剖。盈利顶信号（记分卡第 38 条）：盈利 12 月动量 >+20% = 峰值盈利已定价 → 上证 12 月 −17.1%（n=37 正比例仅 19%，半样本 −17.8/−11.6 同向；episode 3 大段全负：2007-08 双击顶 −53.1%、2010-11 盈利牛顶 −16.8%、2021-08 盈利顶 −11.6%，35/37 月在负段，唯一大正例外 2008-12 危机底 +80%）。双击/双杀矩阵（年度尺度均值回归极强）：双击 −9.1% < 盈利牛 −2.3% < 估值牛 +3.5% < 双杀 +6.7%（正比例 75%，10/13 episode 为正）——涨上去的会跌、跌下来的会涨，A 股没有趋势延续只有均值回归。年代速写：2006/09/14/20 估值牛（盈利负贡献）、2007 双击、2008/18 估值杀、2021 盈利牛顶、2025 双击修复、2026 双杀。机制：盈利 vs PPI +0.32 / 工业增加值 +0.33 / 用电 +0.29（v55）= 量价各半函数，vs M1 +0.01（存款搬家不进盈利）。当前盈利 12 月动量 ${edcE12 !== null ? (edcE12 >= 0 ? "+" : "") + (edcE12 * 100).toFixed(1) + "%" : ""} × 估值动量 ${edcV12 !== null ? (edcV12 >= 0 ? "+" : "") + (edcV12 * 100).toFixed(1) + "%" : ""} = 双杀象限（PE ${edcPeLast !== null ? edcPeLast.toFixed(1) : ""}）——历史上双杀后 12 月 +6.7%（正比例 75%），与 v42 条件地量、v47 深贴水同族的反向买点带；盈利未到 +20% 预警线（第 38 条安静）。`}
+                      color={edcE12 !== null && edcE12 > 0.2 ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="A 股大小盘轮动钟（风格切换）"
+                      values={mxrArr.slice(-60)}
+                      current={mxrLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        mxrPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : mxrPct < 0.2
+                            ? { label: "小盘极致·风格反转预警", tone: "warn" }
+                            : mxrPct < 0.5
+                              ? { label: "小盘/成长占优", tone: "ok" }
+                              : mxrPct < 0.8
+                                ? { label: "大盘/价值占优", tone: "ok" }
+                                : { label: "大盘极致·成长修复预警", tone: "warn" }
+                      }
+                      note={`v59 大小盘轮动（沪深300 ÷ 创业板指，2010-06+ 198 月）：A股风格钟——比值↑=大盘/价值占优。体制四段完整叙事：2012 峰 3.50 → 2013-15 小盘疯牛 −51%（并购潮+杠杆牛）→ 2016-17 价值回归 +61%（供改+外资）→ 2019-21 核心资产 −30% → 2023-24 +28%（微盘量化）→ 2026 均值 1.40 = 全史最低年度、2026-06 触全史低 1.15。前瞻（相对有效、绝对降格）：极端区相对差单调回归——小盘极致 <20% 分位时未来 12 月大盘跑赢中位 +5.4pp、76% 月份跑赢（半样本 +22.7/+6.9 同向）；大盘极致 >80% 时创业板跑赢 −7.7pp（后半仅 n=6 脆弱）；但绝对收益端半样本翻转（前半 +9.6%/后半 −13.7%）= 极端后是普跌中大盘跌得少、非方向信号，不进记分卡。机制：Δ比值 vs 两融 12 月增速 ρ=−0.56（杠杆追小弹性——风格由保证金杠杆驱动）；vs M1 −0.09 / 量能 −0.12 / 信用利差 +0.15 皆弱（货币量不选边）。当前 ${mxrLast !== null ? mxrLast.toFixed(2) : ""}（60 月 ${mxrPct !== null ? Math.round(mxrPct * 100) + "%" : ""} 分位，12 月 ${mxr12 !== null ? (mxr12 >= 0 ? "+" : "") + mxr12.toFixed(2) : ""}）——近 12 月 CSI300 −12.6% vs 创业板 −27.5%（相对 +14.9pp）= 2026-06 全史低 1.15 后的暴力价值修复段，风格钟从成长极致摆回中上带。`}
+                      color={mxrPct !== null && (mxrPct < 0.2 || mxrPct >= 0.8) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中证500 温度计（三档风格谱系）"
+                      values={csi5Vals.slice(-60)}
+                      current={csiLast}
+                      fmt={(v) => v.toFixed(0)}
+                      status={
+                        csiZ === null
+                          ? { label: "加载中", tone: "warn" }
+                          : csiZ > 1
+                            ? { label: "深热带·前瞻预警", tone: "warn" }
+                            : csiZ > 0
+                              ? { label: "温热带·前瞻转弱", tone: "warn" }
+                              : csiZ > -1
+                                ? { label: "温冷带·历史甜区", tone: "ok" }
+                                : { label: "深冷带·危机V带", tone: "warn" }
+                      }
+                      note={`v68 中证500（新源族：新浪 sh000905 日线 2005-01 起 5314 日，263 月）：把 v59 大/小两档补成大/中/小三档谱系。**周期含量假说证伪（诚实否定）**——中盘剔除大盘蓝筹后市值前 500 理论上周期股含量最高，但中/大钟（500/300）vs PPI 同期 ρ=−0.18、vs 螺纹 12 月动量 ρ=−0.11、中证500 自身动量 vs PPI +0.00：中盘跑赢的大波段（2013-15 +27%/+24%、2021 +26%）全是通缩或流动性宽松期——**中盘是题材/流动性动物，不是周期放大器**。真正半样本一致的是中盘自身温度（大反向第四证，与 v44/v62/v66 同族）：价格对自身 5 年均值 z——深热 >+1σ → 中证500 12 月 −13.9%（前半 −16.2/后半 −11.8 同向）、温热 −3.8%（两半同向）、**温冷 −1~0σ → +11.7%（两半 +14.3/+10.9 同向）**、深冷 +26.9%（n=12 危机 V 带）——四档×两半全同向单调，且深热时三档普跌（300 −14.2/创业板 −19.5）= 捕捉的是普涨顶部。相对钟极端弱反转（高分位 → −1.8%/45%、低分位 → +4.2%/70%）各锁一个 era 归档（v59 同病）。当前中证500 ${csiLast !== null ? csiLast.toFixed(0) : ""}（全史 ${csiPct !== null ? Math.round(csiPct) + "% 分位" : ""}），12 月动量 ${csi12 !== null ? (csi12 >= 0 ? "+" : "") + (csi12 * 100).toFixed(1) + "%" : ""}、3 月动量 ${csi3m !== null ? (csi3m >= 0 ? "+" : "") + (csi3m * 100).toFixed(1) + "%" : ""}，z ${csiZ !== null ? (csiZ >= 0 ? "+" : "") + csiZ.toFixed(2) + "σ" : ""} = **温冷带（历史甜区）**；中/大钟 ${csiRelLast !== null ? csiRelLast.toFixed(3) : ""}（10 年分位 ${csiRelPct !== null ? Math.round(csiRelPct) + "%" : ""}，6 月 1.814 → 连续 5 月回落）——2026 三档普跌：中证500 ${csiYtd(csi5Map) !== null ? ((csiYtd(csi5Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi5Map) as number) * 100).toFixed(1) + "%" : ""} / 沪深300 ${csiYtd(csi3Map) !== null ? ((csiYtd(csi3Map) as number) >= 0 ? "+" : "") + ((csiYtd(csi3Map) as number) * 100).toFixed(1) + "%" : ""} / 创业板 ${csiYtd(csiCxMap) !== null ? ((csiYtd(csiCxMap) as number) >= 0 ? "+" : "") + ((csiYtd(csiCxMap) as number) * 100).toFixed(1) + "%" : ""}，小盘最惨（v59 6 月全史低后未修复反而 −31%）。`}
+                      color={csiZ !== null && csiZ > 0 ? "#fbbf24" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <div className="mt-3">
+          <p className="mt-2 text-[11px] text-muted leading-relaxed">
+            中美资产负债表对照仪：中国看「活化」（M1/剪刀差=资金是否愿意花），美国看「缩水」
+            （净资产是否转负）。两侧当前一弱一稳——中国 M1 失速、剪刀差按月对齐后 −2.7pp
+            负区过渡、M2 7.1% 历史最低区、70 城房价同比 +0.05% 贴零线（v27 最需盯的单一
+            信号：转负则上证历史中位 −5.2%），美国净资产 +11.9% 安全区。剪刀差深冻历史上
+            是上证反向买点（12 月 +12.1%，但 2025-09 后样本外首败 −1.0%）、正区是过热卖点
+            （2016 后半衰）。社融脉冲 v27 检验为诚实否定（2021 后无信号）。v28 数据修复后
+            新增：PPI 3 月动量 +2.2pp 处成本冲击区（上证 6 月中位 −2.9% vs +1.7%，记分卡
+            第 29 条已触发）、出口 +35.2% 高热但对股市无领先性（诚实否定）、央行连续增持
+            黄金（三大购金潮后金价 12 月 +16.7%~+46.5%，3/3 命中）。v29 杠杆周期：居民
+            62.3→61.4% 处 2005 年以来第 4 段去杠杆（倒逼政策，前 3 段后上证 12 月中位
+            +16.4%）、政府 2024 +6.1pp 历史第 91 分位强扩张（4Q&gt;+2pp 后上证 12 月中位
+            +8.2% vs 其余 −2.5%）、总杠杆脉冲对 GDP 4 季前瞻 Spearman +0.48——信用脉冲
+            在中国有效，但 CNBS 上游滞后约一年，只做画像不进记分卡。v30 央行资产负债
+            表：货币乘数 8.88 处 2008 年以来 98% 分位（银行扩表近极限，央行总资产同比
+            +9.2% 重新扩表中）、主动投放（MLF/PSL/再贷款）12 月 +2.9 万亿为强投放确认
+            器（&gt;2 万亿后上证 12 月中位 +5.8% vs 其余 −0.1%）；诚实否定——「央行扩表
+            ≠宽松」：扩表 &gt;5% 期上证 12 月中位反而 −0.6%，缩表期 +7.3%；外汇占款占比
+            83%（2014 峰）→ 42%、再贷款 44%，被动投放体制已完成切换。v31 中美利差：
+            US10Y−CN10Y +3.46pp = 2002 年以来 99% 分位极值正利差（美债远高于中债）；
+            诚实否定——利差动量对人民币几乎无传导（Spearman +0.16，利率平价失效，
+            结汇与中间价管理主导）；但极值体制本身值得盯：&gt;2pp 体制下人民币 12 月
+            中位 −3.2% vs 中间区间 −0.0%（n=24 聚集于 2024-25，体制样本定性）。v33 银行
+            间流动性：Shibor 3M 水平对上证 12 月前瞻完美单调（&gt;4.5% → −5.9%、&lt;2% →
+            +7.2%，跨 13pp），记分卡第 30 条；当前 1.40% = 2% 分位极松体制——与 M1 低
+            位、乘数 98% 分位并读即「宽货币未传导宽信用」，宽货币不再是增量利好，
+            等的是宽信用（财政/主动投放已在接棒）。v34 股债性价比：ERP=E/P−10Y=
+            +6.27pp（滚动 60 月分位 46% 中性——低利率时代 ERP 结构性抬高，别被全
+            样本 75% 分位骗到），滚动分位 &lt;20%（股贵）后上证 12 月中位 −6.6%、
+            &gt;80%（股极便宜）后 +3.8%/24 月 +17.6%，记分卡第 31 条。v35 已实现
+            波动率：RV20 水平零方向（ρ=−0.03，与 Shibor 相反），但低波区平静被打
+            破（分位 &lt;40% 且上穿 6 月均线）后上证 12 月中位 −9.0%，记分卡第
+            32 条；波动率×估值交互才是真信号——高波×ERP 便宜 +10.7% vs 高波×
+            股贵 −8.3%，波动率是估值的放大器不是方向器。v36 美股镜像：VIX
+            滚动分位 &gt;90%「买恐慌」成立（SPX 12 月 +22.9% vs 其余 +12.0%，
+            与 A 股 +0.6% 镜像——两市场用相反的波动率规则）、当前 VIX 28.4
+            = 93% 分位正处买恐慌区；低波打破与 VRP 在美股均不复制。v37
+            季节性：A 股版 Sell in May 稳健成立（11-4 月 +1.46%/月 vs 5-10
+            月 −0.22%，SPX 差仅 0.27 已被套利）、春季躁动衰减中（3 月翻负）。
+            v38 铜金比：比值恐慌底（滚动分位 &lt;20%）→ SPX 12 月 +16.1%
+            vs 增长顶 +6.4%（ρ=−0.53，两半+趋势免疫三重稳健，与 v36 买恐
+            慌互证）；对上证翻转不稳定不落地；2026-03 曾创历史最低 2.58
+            后修复（当前 39% 分位中低区）。v42 量能体制：「天量见顶/地量
+            见底」单列分位双双被否（天量后 12 月 +6.7%、地量 −4.8% 且半
+            样本翻转——量是确认器非择时器）；成立的是四象限：价升量缩
+            背离 −4.8%（胜率 42%）= 记分卡第 33 条，镜像「价跌量缩」卖压
+            衰竭 +3.2%（胜率 64%）；当前量比 0.81 地量区 × 价 12 月 −9.1%
+            贴线未入象限（跌破 −10% 即入卖压衰竭象限）。v43 两融杠杆：融资
+            余额动量零前瞻（追价确认器 ρ=+0.04）；维持担保比例反向——安逸
+            区 &gt;80% 分位 −5.6% = 记分卡第 34 条，镜像「强平疼过」&lt;20%
+            分位 +10.0%（episode 聚集画像级）；当前 8% 分位疼过区间 + 融资
+            余额距 2026-06 峰 −27% = 去杠杆过半程。v44 中国 PMI：荣枯线
+            反向——制造业 ≥51 过热 −2.5%（阈值单调至 −11.2%，记分卡第
+            35 条）、非制造业 ≥55 同构；动量零信号（与 v28 PPI 相反）、
+            深收缩买点半样本翻转（4万亿 episode）降格画像；当前 49.3
+            收缩区安静、荣枯线以下占史上 31% 是常态。v45 能源成本冲击：
+            煤油气综合 12 月急涨 &gt;80% 分位 → 上证 12 月 −8.0%（半样本
+            同向、2021 煤荒极值 −18.4%、与 v28 PPI 动量互证 ρ=+0.89）
+            = 记分卡第 36 条；镜像能源急跌 → +13.6% 不进记分卡；当前
+            12 月 +37.7% = 93% 分位正处成本冲击区（已触发）。v46 螺纹钢
+            建筑温度计：与国房景气同期 ρ=+0.47、与上证仅 +0.09 的实体
+            温度计；急涨/急跌前瞻均衰减不够记分卡，但「螺纹跑输能源」
+            spread &lt;20% 分位 → 上证 12 月 −2.9%（半样本同向）= 成本
+            挤压无需求共振；当前 2999 元/吨（距 2021 顶 −47.7%）、
+            spread 7% 分位——纯成本冲击无需求共振，与 v45 互证。v47 股指
+            期货基差：机构端情绪——升水 &gt;80% 分位 → 沪深300 12 月 −5.0%
+            （半样本同向）= 记分卡第 37 条；镜像深贴水 &lt;20% → +14.1%
+            （2025-04 谷后 +27.5%，正向确认器）；当前 250 日 6% 分位深贴水
+            ——对冲拥挤，反向买点形态。v48 信用利差：「信用泡沫顶」
+            假说被否定——极窄 &lt;20% 分位 → 上证 12 月 +7.3%（n=66 半样本
+            同向）= 资产荒资金外溢的正向确认器；急扩信号 regime 依赖
+            （2013 钱荒疼、2014 宽松期最宽利差后是大牛市）降格画像；
+            当前 0.39pp = 24% 分位中带偏窄。v49 全球航运 BDI：实体确认器
+            （vs 出口 +0.49、BCI vs 螺纹 +0.44、vs 能源 +0.58）——分位对
+            上证前瞻全谱平坦（ρ=−0.07 半样本翻转）诚实归档不进记分卡；
+            当前 2901 = 54% 分位中带、2026 均值为 2021 后最高、BCI/BDI
+            1.56 铁矿煤主导（运力紧而非需求过热）。v50 中间价压力：
+            前瞻时代翻转（2015 宽裂口后 −18.8% vs 2024 后 +16.1%）不进
+            记分卡；当前月均 −0.62pp = 3% 分位深倒挂——2013 以来最强
+            升值压力，央行压中间价护出口，与 IF 深贴水的内资悲观构成
+            内外分歧画像。v51 沪金溢价：上海金对 COMEX×汇率折算的裂口
+            = 资本管制/避险需求的影子价格——高溢价分位后 COMEX 金
+            12 月 +37.9%（半样本一致但窗口全在金牛市内）降格画像；
+            溢价 vs 中间价裂口 ρ=+0.54 双影子互证、vs 金价动量 ρ=−0.35
+            （逆势抢金非追涨）；当前月均 +0.14pp = 36% 分位中带，从
+            2026 深折价区急升 +2.0pp——恰逢本周金价 −9% 暴跌，折价年
+            与金价崩塌互为反向印证。v52 金银比：最强工业反向同步器
+            （vs 铜 ρ=−0.66、vs 标普 −0.51）——2026-01 银逼空 GSR 崩至
+            52.5 后，银 −64%、金 −35%，GSR 急走阔 +17.5%/3 月至 85 =
+            投机通缩+工业走弱合成信号，与铜金比（v38）互证；高分位
+            前瞻被 2025-04 单一事件污染诚实归档。v53 猪周期：猪价 vs CPI
+            ρ=+0.51 食品之王，四轮峰逐级降低（规模场化）；当前 8.9 元/公斤
+            = 全史最低、距成本线 −31%，深亏即能繁去化燃料 = 2027 猪价
+            反转与 CPI 上行期权；猪急涨/深跌桶的股市前瞻被 2025-26 现场
+            反例否定（猪崩而上证 +26.7%）降格画像；与 PPI 高通胀构成
+            「工业通胀+食品通缩」CPI 结构分裂。v54 PPI−CPI 剪刀差：
+            v45/v46/v53 的汇合点（vs 能源 +0.86、vs 螺纹 +0.68、vs 猪
+            −0.68，几乎完全由 PPI 驱动）；前瞻两端皆弱且半样本翻转
+            诚实归档；当前 +5.0pp = 90% 分位 = 涨价停在中间环节的
+            上游挤压，下游利润率承压——成本推进型非均衡通胀的完整画像。
+            v55 全社会用电量：克强指数成分的实体硬温度计（vs 工业增加值
+            ρ=+0.56、vs 能源 +0.65）；过热 &gt;80% 分位前瞻 −6.9% 但 2018
+            与 2024 两段反例诚实降格；当前 +3.9%（24% 分位）= 精确回到
+            2015-19 中枢 5.1%，实体「新常态」而非失速（滞后约 2.5 月）。
+            v56 国债期货 T0：债市微观结构（vs 现券镜像 ρ=−0.88）；债牛前瞻
+            +12.6% 半样本一致但 2025-09/10 新鲜反例降格；持仓四象限：减仓
+            逼空 +17.5%（20/20 月全正）vs 增仓资产荒 +0.6%——债券涨的原因
+            比涨本身重要；当前 T 全史新高 × 持仓 0% 分位大撤离 = 减仓逼空边界。
+            v57 猪粮比：养殖利润链（猪价 ÷ 玉米价）；去化兑现时钟单调
+            （红 &lt;5 → 12 月 +34.2% / 丰厚 &gt;8 → −20.8% n=63）但 CPI 传导
+            为零降格画像；当前 3.97 全史最低、连续 13 月深亏 = 史上最长
+            亏损段，2027 反转期权的利润端定量确认。
+            v58 实际利率：中国是结构性正利率国（中位 +1.48、70% 月为正）
+            与美国叙事相反；美国教科书传导全断（vs 沪金仅 −0.27 vs 美
+            −0.81）；深负通胀税区 = 紧缩前夜（上证 −14.9%）；当前 +0.95
+            = 2023 年 +2.5 现金为王被再通胀稀释中。
+            v59 大小盘轮动：沪深300 ÷ 创业板指风格钟，四段体制完整（小盘疯牛
+            −51%/价值回归 +61%/核心资产 −30%/微盘 +28%）；极端区相对差单调
+            回归（小盘极致 &lt;20% 分位后 76% 月大盘跑赢）但绝对端半样本翻转
+            不进记分卡；风格由两融杠杆驱动（ρ=−0.56）非货币量；2026-06 全史
+            低 1.15 后暴力修复，当前 1.79（61% 分位）。
+            v60 铜博士：沪铜收盘+持仓双圈；铜博士在中国是反向指标（强动量
+            &gt;+20% 后上证 12 月 −10.8%、PPI 85% 概率下行，半样本一致但两个
+            新鲜反例降格）；四象限被时代 beta 淹没（前半全负/后半全正）诚实
+            否定；vs LME ρ=+0.94 无独立信息；当前 92400 = 全史 94% 分位、
+            动量 +5.7% 未过热（2026-09 峰后回落 −16%）。
+            v61 沪银：2026-01 泡沫峰 27941 崩至 10038（−64%）、持仓 −36%
+            = 减仓出清现场；四象限三代移植皆败（v56 的 20/20 是国债特有）；
+            温和涨带 → 上证 +10% 半样本同向（risk-on 确认器）；金银比 &lt;60
+            银贵 → 沪金 12 月 −20.5%（15/16 负但 2012-13 单一 era，2025-12
+            起活体复检中）。
+            v62 盈利分解（第 38 条上线）：盈利顶 = 隐含盈利 12 月动量 &gt;+20%
+            → 上证 −17.1%（正比例仅 19%、episode 3 大段全负）；双杀象限
+            （盈↓估↓）→ +6.7% 正比例 75% = 反向买点带；当前恰处双杀带
+            （盈利 −7.0% × 估值 −2.3%，PE 12.7 中位附近）。
+            v63 外汇占款：三段体制（双顺差印钞机 +1368% → 汇改外逃
+            −18% 连续 23 月深流出 → 后干预平台）；前瞻 era-dependent
+            诚实否定（极端各只存于一个半样本）；vs 基础货币 +0.81 双胞胎
+            通道、vs 上证 −0.04 热钱非同步器；2026 动量转正 = 资本回流
+            三重信号（中间价深倒挂/溢价/外占）之一。
+          </p>
+        </div>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-bond"
+        title="债与曲线"
+        truth="通胀体制是股债对冲的开关：CPI<2% 债接飞刀，>4% 双杀；曲线形状不择时、修复方式才择时；中国曲线只是实体同步器"
+      >
+        <GaugeSub title="美国曲线"
+        >
+                    <GaugeCard
+                      title="美债收益率曲线温度计（倒挂回正计时器）"
+                      subtitle="2s10s 倒挂计时 · 陡峭化警报"
+                      values={cvSp.vals.slice(-240)}
+                      current={cvSpLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+                      status={
+                        cvSpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cvD12 !== null && cvD12 > 1
+                            ? { label: "急陡·警报带", tone: "danger" }
+                            : cvSpLast < 0
+                              ? { label: "倒挂带·计时中", tone: "warn" }
+                              : cvWasInv && cvSpLast < 1
+                                ? { label: "回正观察带", tone: "warn" }
+                                : { label: "正常带", tone: "ok" }
+                      }
+                      note={`v85 曲线倒挂族（US_2Y10S_SPREAD 1976+ 12614 日 0 null 月均化 + DGS2/10/30 + FEDFUNDS，零新数据）：史上最著名衰退领先器的 2022-26 悬案解剖。**主发现一（倒挂悖论大诚实否定）**：倒挂月标普后 6 月 **+7.9%/95%** vs 正挂月 +5.1%/72%——倒挂期股市反而更强；浅倒挂带 12 月 +14.3%/90% 全带最好——「倒挂=卖股」证伪（与 v78 放水叙事否定同款），倒挂是债市事件不是股市卖信号。**主发现二（un-inversion 计时器 + 首个失败案例）**：真倒挂（≥10 月）回正后衰退 lag 中位 6–9 月（1989-90 组 12/9/3、2000 组 1、2006-07 组 20/8/6；双谷型 1980/81 衰退先到）；**2022-07→2024-08 倒挂 26 月史上最长**（超 1978 的 20 月）最深 −0.93pp，回正后至今 26 月无衰退 = 真倒挂组**首个失败案例**，且同期标普 12 月 +16.1% 市场也未定价——解释腿与 v82/v84 对话：贝弗里奇软着陆（空缺 −39% 失业不升）+ V 回补囤积解除 + 缺口仅 +1.7% 未过热 = 「无衰退倒挂」，倒挂指标从必然领先器降级为概率抬升器。**主发现三（bear steepener = 2008 一役记忆，判读级）**：12 月陡峭化 >+1pp 全样本 −5.4%/38%（n=21）但 **19/21 集中 2007-12 段**（GFC），2013/2021 复现时 +6~+20% 反转——急陡警报是 2008 的记忆不是稳态规律；FF>GS10 政策倒挂 +20.3%/100%（n=13 买恐慌同构：激进救市=底部区）；两条倒挂计 ρ−0.89 共线留一条即可。**诚实否定**：slope 水平 vs 标普前瞻 ρ−0.07；butterfly 曲率带区分度弱（高曲率 +10.3%/100% n=18 era 锁定）。**当前画像**：2s10s ${cvSpLast !== null ? (cvSpLast >= 0 ? "+" : "") + cvSpLast.toFixed(2) + "pp" : ""}（2024-08 回正后缓陡，12 月 Δ ${cvD12 !== null ? (cvD12 >= 0 ? "+" : "") + cvD12.toFixed(2) + "pp" : ""} 无急陡警报）× 2s ${cvG2 !== null ? cvG2.toFixed(2) + "%" : ""}/10s ${cvG10 !== null ? cvG10.toFixed(2) + "%" : ""}/30s ${cvG30 !== null ? cvG30.toFixed(2) + "%" : ""} × butterfly ${cvBf !== null ? (cvBf >= 0 ? "+" : "") + cvBf.toFixed(2) : ""} 中性 × FF ${cvFfLast !== null ? cvFfLast.toFixed(2) + "%" : ""} 政策正常化——回正已 26 月、无急陡，曲线侧衰退警报解除（与 v80 萨姆安静、v82 慢降温一致）；盯 12 月急陡 >+1pp（2008 型 bear steepener 复现）与再倒挂。`}
+                      color={cvD12 !== null && cvD12 > 1 ? "#f87171" : cvSpLast !== null && cvSpLast < 0 ? "#fbbf24" : "#34d399"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="股债对冲体制"
+        >
+                    <GaugeCard
+                      title="股债对冲健康计（滚动相关性）"
+                      values={sbRho}
+                      current={sbCur}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
+                      status={
+                        sbCur === null
+                          ? { label: "加载中", tone: "warn" }
+                          : sbCur > 0.2
+                            ? { label: "对冲失效带（通胀体制）", tone: "danger" }
+                            : sbCur < -0.2
+                              ? { label: "对冲黄金带", tone: "ok" }
+                              : { label: "中性相关带", tone: "warn" }
+                      }
+                      note={`v110 股债相关体制族（资产配置轴最后一块拼图：股债相关性本身；零新数据，DGS10 1962+ × CORP_EQUITY_MV 1945+ 长史代理 × ^GSPC/US_SPX 现代腿；债券月收益 = 常数久期近似 y/12 − 8·Δy；卡面 = 滚动 36 月 ρ(股, 10Y 债)）：**体制史（MV 代理长史）**：1975-84 沃尔克 ρ **+0.27**（仅 2% 月负——通胀时代股债齐跌）→ 1985-96 +0.03 → 1997-2007 **−0.14**（负月 67%）→ 2008-21 对冲黄金时代；现代腿（GSPC）2007+ 全窗 −0.24 → **2022 后 +0.52——相关大翻转已是既成事实**。**主发现（通胀是股债对冲的开关）**：CPI<2% 条件 ρ −0.06 × 双杀月 2.6% × 股灾月债券 **+0.30%**；高通胀 >4% 条件 ρ **+0.19** × 双杀月 **8.3%**（低通胀的 3 倍）× 股灾月债券 **−0.85%**——通胀体制里债券接不住飞刀。**股灾月债券断代**：1965-81 −0.38%/38% → 1982-2007 −0.03%/48% → 2008-21 QE 时代 **+1.46%/70%**（对冲最甜）→ 2022-26 **−0.63%/33%**；现代腿 GSPC<-4% 月 2004+ 债券 +0.16%/55%，但 **2022 后 −2.31%**——2022 股灾月债券月均亏 2.3%，对冲死了。**60/40 解剖**：对冲黄金期 60/40 月波动 9.3% × 双杀月 4.8% vs 失效期 **12.2% × 8.5%**（波动 +30%）；但失效期年化 +13.5% vs 黄金期 +6.4%——失效常伴高增长高通胀，股票腿自己涨。**体制极持续**：滚动 ρ 季度 AR1 **+0.92**；高通胀带当前 ρ +0.08 → 36 月后 +0.18（通胀把相关推向正），低通胀带 → −0.04——**通胀带预测未来相关**。**与 v108 闭环**：2022 通胀体制把「股灾对冲」从债券手里转到金手里（金新体制利率脱敏 ρ−0.18 × 股ρ+0.06 vs 债股 +0.52）；股债双杀月 → 金 12 月后 +3.7%/62% vs 其余月 +6.5%/66%（双杀月买金无效——v108 的危机对冲是「标普熊市带」n=15 +28.1%/100%，不是双杀月）。**大诚实否定**：ρ 对股票前瞻 Spearman +0.15，三带全正（ρ>+0.3 股 12 月后 +15.0%/77%）——**相关体制不是股市信号，是组合构造信号**：失效期不预示低回报，只预示高波动 + 双杀风险；长史腿为 Z.1 市值季度平滑代理，断代符号可信、水平偏保守。**当前画像**：滚动 36 月 ρ ${sbCur !== null ? (sbCur >= 0 ? "+" : "") + sbCur.toFixed(2) : ""}（${sbPct !== null ? sbPct.toFixed(0) + " 分位" : ""}）× 10Y ${sbY10 !== null ? sbY10.toFixed(2) + "%" : ""} × CPI 3.7%（中通胀偏上，把相关推向正的体制带）× 近 36 月双杀月 22%——对冲失效体制持续中（AR1 +0.92）：60/40 的债券腿现在只是低波动配重不是对冲，股灾对冲的活儿归金（v108 新体制）——盯 CPI 回 <2% 作为分散化复活的第一信号。`}
+                      color={sbCur !== null && sbCur > 0.2 ? "#f87171" : sbCur !== null && sbCur < -0.2 ? "#5eead4" : "#fbbf24"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="中国债市"
+        >
+                    <GaugeCard
+                      title="中国 10Y−2Y 曲线温度计（实体同步器）"
+                      subtitle="美债定律的中国版"
+                      values={ncVals.slice(-60)}
+                      current={ncLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        ncPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ncPct <= 0.2
+                            ? { label: "极平·紧缩段", tone: "warn" }
+                            : ncPct <= 0.4
+                              ? { label: "偏平", tone: "warn" }
+                              : ncPct <= 0.6
+                                ? { label: "中带", tone: "ok" }
+                                : ncPct <= 0.8
+                                  ? { label: "偏陡·宽松段", tone: "ok" }
+                                  : { label: "极陡·刺激段", tone: "ok" }
+                      }
+                      note={`v72 中国 10Y−2Y 曲线（日频 2002+ 6215 行→299 月，零新数据）：美债曲线定律（v2/v20 倒挂=衰退 9/10）的中国版检验，三连否定一肯定。**① 从未倒挂（结构性发现）**：299 个月零倒挂，全史最平仅 2017-05 的 0.05pp——央行直接管理短端，美式倒挂信号在中国体制上不存在；年代中枢 1.07→0.43 结构性走平（2012 后利率市场化+增长下台阶）。极平段（<0.3pp）年表：2013 钱荒 0.18、2017-18 去杠杆 0.05、2025 0.17——极平=流动性紧缩段而非衰退前瞻。**② 股市不定价曲线（诚实否定）**：水平分档非单调（极平 +5.4%/59% vs 偏平 −4.2%/44% vs 极陡 −4.2%/40%），且极平两半翻转（前半 −7.0%/34% → 后半 +5.1%/59%）、极陡两半翻转（−1.5% → +13.9%）——两端皆 era 锁定，美债曲线→美股的映射移植失败；四象限动量（牛陡/熊平/熊陡/走平）前瞻全在 ±2% 内无分辨。**③ 实体同步器（肯定项）**：曲线 vs 工业增加值同期 ρ=+0.51、领先 6 月 +0.64、领先 12 月 +0.65——中国曲线携带的真实信息在实体不在股市（注意水平趋势主导：曲线与工业增速同下台阶，是同步器不是择时器）；vs PPI 领先 12 月仅 +0.32 弱。**④ 独立国产轴**：vs 美国曲线 ρ+0.20、vs 中美利差（v31）−0.23、vs 信用利差（v48）+0.21 皆近正交。当前 ${ncLast !== null ? ncLast.toFixed(2) + "pp" : ""}（expanding ${ncPct !== null ? Math.round(ncPct * 100) + "% 分位" : ""}，3 月动量 ${ncMom3 !== null ? (ncMom3 >= 0 ? "+" : "") + ncMom3.toFixed(2) + "pp" : ""}）——2025-02 谷 0.17 修复至 2026-04 0.49 后再度走平；对照美曲线 ${ncUsY10 !== null && ncUsY2 !== null ? (ncUsY10 - ncUsY2 >= 0 ? "+" : "") + (ncUsY10 - ncUsY2).toFixed(2) + "pp" : ""}（刚出倒挂）、中美 10Y ${ncCnY10 !== null && ncUsY10 !== null ? (ncCnY10 - ncUsY10 >= 0 ? "+" : "") + (ncCnY10 - ncUsY10).toFixed(2) + "pp" : ""} 深倒挂（v31/v50 轴）、上证 12 月 ${ncSh12 !== null ? (ncSh12 >= 0 ? "+" : "") + (ncSh12 * 100).toFixed(1) + "%" : ""}——曲线极平而股市已跌 9% = 紧缩段后期的中国图景，盯 0.30pp 极平线（跌破=2025 式流动性挤压重演）与陡峭化启动（实体回暖确认，配合 v71 被动去库）。`}
+                      color={ncPct !== null && ncPct <= 0.4 ? "#f87171" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国国债期货温度计（债市微观结构）"
+                      values={tfArr.slice(-60)}
+                      current={tfLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        tfLast === null || tf12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : tf12 < -0.02
+                            ? { label: "债熊·流动性逆风", tone: "warn" }
+                            : tf12 > 0.02 && oi12 !== null && oi12 < 0
+                              ? { label: "减仓逼空·宽松先行", tone: "ok" }
+                              : tf12 > 0.02
+                                ? { label: "增仓债牛·资产荒", tone: "warn" }
+                                : { label: "中带", tone: "ok" }
+                      }
+                      note={`v56 国债期货 T0（2017-01 起日频，新浪主连）：55 族债市维度只有现券收益率，期货补上价格动量（久期需求）× 持仓量（配置盘仓位）的微观结构。镜像验证：T 月涨幅 vs 10Y 月变化 ρ=−0.88。前瞻（诚实降格）：债牛（12 月 >+2%）后上证 12 月 +12.6%（n=48，半样本 +12.7%/+11.4% 一致）、债熊 −9.8%（n=7 太薄）——同期跷跷板 ρ=−0.34 而前瞻正号 = 债先涨的宽松 6-12 个月后才传导到股；但 2025-09/10 新鲜反例（债牛而上证 12 月 −5.0%）且可评窗口 2018+ 全在结构性债牛内，降格画像不进记分卡。持仓四象限才是真信号：减仓上行（逼空式新高）n=20 上证 12 月 +17.5% 且 20/20 月全正（但 19/20 集中在 2023-11→2025-07 同一宽松段）vs 增仓上行（资产荒配置盘追债）仅 +0.6%——债券涨的原因比涨本身重要。当前 T ${tfLast !== null ? tfLast.toFixed(2) : ""}（${tfPct !== null ? Math.round(tfPct * 100) + "%" : ""} 分位，全史新高）× 12 月 ${tf12 !== null ? (tf12 >= 0 ? "+" : "") + (tf12 * 100).toFixed(1) + "%" : ""} × 持仓 12 月 ${oi12 !== null ? (oi12 >= 0 ? "+" : "") + (oi12 * 100).toFixed(1) + "%" : ""}（0% 分位大撤离）= 贴着减仓逼空边界（12 月动量恰在 +2% 门槛上，未满门槛故状态判中带）：空头回补驱动的新高而非新增配置，历史上该象限上证 12 月 +17.5%；现券 10Y ${cn10L !== null ? cn10L.toFixed(2) + "%" : ""}，与 v31 中美利差、v33 银行间流动性、v41 股债相关同源互证。`}
+                      color={tf12 !== null && (tf12 < -0.02 || (tf12 > 0.02 && oi12 !== null && oi12 >= 0)) ? "#fbbf24" : tf12 !== null && tf12 > 0.02 ? "#5eead4" : "#94a3b8"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-fx"
+        title="汇率与美元"
+        truth="利率平价只在没有资本管制处成立；美元无动量、利差锚近零；弱美元是商品牛的伴生不是原因；人民币急升才是逆风"
+      >
+        <GaugeSub title="日元与套息"
+        >
+                    <GaugeCard
+                      title="日元温度计（套息交易平仓计）"
+                      subtitle="套息甜点带 · 急升日元 = 平仓买点"
+                      values={jpFx.vals.slice(-60)}
+                      current={jpLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        jpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : jp3 !== null && jp3 < -7
+                            ? { label: "急升·平仓买点带", tone: "ok" }
+                            : jp3 !== null && jp3 > 7
+                              ? { label: "大贬·顺风带", tone: "warn" }
+                              : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3
+                                ? { label: "套息甜点带", tone: "ok" }
+                                : { label: "漂移·平庸带", tone: "ok" }
+                      }
+                      note={`v79 日元（DEXJPUS 日频 1971+ 14575 行→671 月末 + JP_10Y 组美日 10Y 利差，零新数据）：全球最大套息货币 × 传统避险标签的双核检验。**主发现一（急升日元 = 平仓买点，两半同向）**：3 月急升 <−7%（套息平仓恐慌）→ 标普 12 月 **+16.1%/89%**（n=18，前半 +12.1%/80%、后半 +17.5%/100%）——买恐慌家族第 5 个成员（v36 VIX/v39 FX/v69 EPU/v77 通缩带），V 形两端强中间弱（漂移 ±3 仅 +11.2%）；⚠ 2008-01/03 两段是恐慌中继（后 12 月 −40%），10/12 段为底，2024-08 套息大平仓后 12 月 +16.1% 是最近正例。**主发现二（carry 甜点带非线性）**：美日利差 1.5–3pp 时 carry 实得中位 **+5.01%**（日元反而升值 −2.9%/63% 双赚）vs 利差 >3pp 仅 +0.80%（+2.5% 贬但幅度远小于利差）vs <1.5pp −3.23%——利差越宽 carry 越瘦（贬值已定价），UIP 非线性；两半 >3pp 方向一致（+3.9/57% → +1.1/64%）。**主发现三（era 断点）**：日元极强 <20% 分位 2013 前 −2.2%/45% 延续强 vs **2013+ +10.9%/100% 贬**（安倍体制把极强锁成回归贬，体制内均值回归 n=30 但一次性浪潮，叙事级）。**诚实否定（避险标签月频证伪）**：日元 3 月动量 vs VIX 同期 ρ−0.12/领先 −0.03（不是恐慌计）、vs 金价 **ρ−0.38 反号**（避险双簧否定，金涨日元贬）、vs 标普同期 +0.09 同号（避险镜像否定）——「避险货币」只在事件采样成立，月频上日元与风险资产同向漂移；利差 vs FEDFUNDS ρ+0.60（carry 全由联储侧驱动，BOJ 1998 后钉零）。当前 ${jpLast !== null ? jpLast.toFixed(1) : ""}（expanding ${jpPct !== null ? Math.round(jpPct * 100) + "% 分位" : ""}，3 月 ${jp3 !== null ? (jp3 >= 0 ? "+" : "") + jp3.toFixed(1) + "%" : ""}）× 利差 ${jpSpread !== null ? (jpSpread >= 0 ? "+" : "") + jpSpread.toFixed(2) + "pp" : ""} **甜点带内**（历史 carry 实得 +5.01%）——套息仍在营业、无平仓警报（|3 月|<7%）：盯 3 月急升破 −7%（平仓买点触发器，2024-08 前例）与利差走阔破 3pp（carry 转瘦、贬值定价加深）。`}
+                      color={jp3 !== null && jp3 < -7 ? "#34d399" : jpSpread !== null && jpSpread > 1.5 && jpSpread <= 3 ? "#60a5fa" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="日元套息风暴计"
+                      subtitle="日元 56 年 3 月动量 × 美元篮子"
+                      values={fxJ3Series.slice(-120)}
+                      current={fxJ3}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(1) + "%"}
+                      status={
+                        fxJ3 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fxJ3 <= -7
+                            ? { label: "套息风暴窗（恐慌买点）", tone: "ok" }
+                            : fxJ3 < 0
+                              ? { label: "日元温和升", tone: "ok" }
+                              : fxJ3 <= 7
+                                ? { label: "日元温和贬", tone: "ok" }
+                                : { label: "日元急贬带", tone: "warn" }
+                      }
+                      note={`v96 美元汇率族（DEXJPUS×GBPUSD 1971-01+ 56 年 671 月 × DEXUSEU 1999+ × BROAD_DOLLAR 2006+ 校验，零新数据）：美元本体美侧首次直检（v91 只做中美联动 A 股侧）——美元荒-美元潮汐通道 vs 日元套息开关两假说对撞。**主发现一（套息平仓风暴=买点，引擎级）**：日元 3 月急升（¥/$ 跌 ≤−7% 套息平仓风暴，n=18）→ 此后标普 12 月 **+16.1%/89%** vs 基线 +11.9%/85%——风暴是恐慌已发生的信号不是前瞻毒（1998 LTCM、2008、2024-08 三场风暴后全修复），半样本前后一致（前半 +12.1%/80%、后半 +17.5%/100%）；2024-07 现场验证（此后 12 月标普 +14.8%）；12 月窗日元大升 ≤−15%（n=7）+15.5%/86% 同向。**主发现二（大诚实否定：美元动量不择时股市）**：美元急弱带（三腿篮子 12 月 ≤−4%）标普 +6.4%/71% vs 中间带 +14.3%/89% 表面差 8pp，但半样本翻号（急弱前半 +5.0%/66% vs 后半 +18.2%/82%）——2008 弱美元=衰退镜像、2019 弱美元=宽松顺风，体制混杂判读级不稳定；美元动量前瞻通胀同样近零（急弱带此后 CPI +3.9% vs 急强带 +3.1%，仅 +0.8pp，同期 ρ+0.01——「弱美元输入通胀」56 年只剩微弱痕迹）。**主发现三（世纪画像）**：日元 ¥358（1971 固定 360 尾巴）→ 五大时代——美元危机 358→199、沃尔克美元牛 202→248、Plaza 超升 255→102（振幅 209%）、危机避险顶 ¥76（2012-01 史低）、安倍贬值时代 76→160（+113%）；年代中枢 289→217→119→112→105→**143（2020s 跳回贬值平台）**；英镑 $2.25→$1.31 单边世纪斜坡（−42%，无一代回升前代中枢）。**机制**：日元避险体制 2015 后死亡（日元升 vs 次月标普 ρ+0.19→−0.01，套息交易主导定价）；等权三腿篮子 vs 官方宽美元指数 ρ+0.86（代理有效）；美元篮子 vs 10Y 名义同期 ρ+0.07（「强美元=高美债利率」月度层面证伪）。**当前画像**：日元 ¥${fxJpy.length ? fxJpy[fxJpy.length - 1].toFixed(1) : ""} × 3 月 ${fxJ3 !== null ? (fxJ3 >= 0 ? "+" : "") + fxJ3.toFixed(1) + "%" : ""} × 12 月 ${fxJ12 !== null ? (fxJ12 >= 0 ? "+" : "") + fxJ12.toFixed(1) + "%" : ""}——安倍时代高位区、无风暴；英镑 $${fxG.vals.length ? fxG.vals[fxG.vals.length - 1].toFixed(2) : ""} × 12 月 ${fxG12 !== null ? (fxG12 >= 0 ? "+" : "") + fxG12.toFixed(1) + "%" : ""} 世纪斜坡延伸——盯 3 月 ¥/$ 跌破 −7%（套息风暴窗=恐慌买点 +16.1%/89% 区）与避险体制复活（日元升与美股滚动相关转负为正）。`}
+                      color={fxJ3 !== null && fxJ3 <= -7 ? "#34d399" : fxJ3 !== null && fxJ3 > 7 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="美元周期"
+        >
+                    <GaugeCard
+                      title="美元周期计（56 年）"
+                      values={dlDxy}
+                      current={dlDxy12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        dlDxy12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : dlDxy12 < -8
+                            ? { label: "美元急跌带", tone: "danger" }
+                            : dlDxy12 > 8
+                              ? { label: "美元急涨带", tone: "warn" }
+                              : { label: "稳态带", tone: "ok" }
+                      }
+                      note={`v106 美元周期族（H.10 双边 56 年：DEXJPUS 1971+ / DEXUSUK 1971+ / DEXCHUS 1981+ 45 年 + 广义贸易加权美元 DTWEXBGS 2006+——零新数据纯库内深矿，v105 十四商品全是美元计价，美元是缺的那根轴）：**时代结构（双边压力指数 = 日元 + 英镑逆 等权）**：Volcker 超级美元 1979-85 **+67%** → 广场协议崩 1985-87 **−39%** → 90 年代平台 → 强势美元 1995-2002 +18% → 弱美元时代 2002-11 −19% → QE 修复 2011-16 +35% → 现代 1.00-1.29 大箱体；广义美元四周期：2008 危机 +21%、2014-15 +15%、2022 +11%、当前 122.7 距峰 −5.1%。**主发现一（金美元镜像神话死亡）**：ρ(美元 12 月, 金 12 月后) 长史 406 月仅 **+0.05**——强美元带金反而 **+9.5%/86%**（现代广义口径 +13.8%/84%），两端急动带金都涨（弱带 +9.8%/83%）、稳带最弱 +2.7%——美元急动=危机尾部=金涨，与方向无关；2022+ 更是纪录美元与纪录金共存（>80 分位带金 +28.6%/100%，但 39/43 月落在 2022-25 单一 regime，非独立证据——恰是 v103 央行购金转向的镜像）。**主发现二（商品负传导真实）**：压力指数 vs 十四商品等权前瞻 ρ **−0.12**：美元弱 <-8% → 商品 **+14.0%/76%** vs 强带 +1.7%/54%——弱美元带=商品超级周期伴生（2003、2009-10）。**主发现三（A 股 0/17 死刑带）**：广义美元弱 <-8%（n=17，五段：2008-10→2008-05 / 2009-11→2010-03 / 2011-05→08 / 2018-01 / 2021-04→05）→ 上证 12 月后 **−20.2%/0%**（五段 −42.5%/−6.2%/−19.8%/−25.7%/−11.7% 全负）——美元急跌不是「宽松牛市」而是危机下半场，A 股从不缺席；美元强带上证仅 −2.1%/44% 但 2008-10 段 +38.8%（危机顶后均值回升）。ρ(美元 12 月, 中国外储 12 月) **−0.22**——美元强=中国外储承压（v103 资本回流美国第三证）。**主发现四（标普与美元同向悖论）**：强带 **+13.6%/87%** ≥ 稳带 +13.0%/82% > 弱带 +4.7%/73%——「弱美元利好美股」folk 死亡：强美元=美国相对跑赢（资本回流推股）。**大诚实否定**：(1) 利差锚死亡——美德利差 12 月增量 → 美元 ρ 同步仅 +0.08、领先 6 月 +0.01（n=657），carry 教科书 56 年近乎零；(2) 美元无动量——强带后自身 12 月 +0.7%/53% 无延续，弱带后 +7.4%/82% 是极端均值回归（2008/2011/2018/2022 全是危机反转）；(3) 水平分位高分位金信号是单一 regime 伪独立。**当前画像（2026-11）**：广义美元 ${dlDxy.length ? dlDxy[dlDxy.length - 1].toFixed(1) : ""} × 12 月 ${dlDxy12 !== null ? (dlDxy12 >= 0 ? "+" : "") + dlDxy12.toFixed(1) + "%" : ""} × 日元 ${dlJpy.length ? dlJpy[dlJpy.length - 1].toFixed(0) : ""}（12 月 ${dlJpy12 !== null ? (dlJpy12 >= 0 ? "+" : "") + dlJpy12.toFixed(1) + "%" : ""}）× 金 12 月 ${dlGold12 !== null ? (dlGold12 >= 0 ? "+" : "") + dlGold12.toFixed(0) + "%" : ""}——强美元平顶 × 金同涨 × 人民币 H10 6.67（12 月 −5.7% 逆美元升值）：镜像神话死亡后的新体制。`}
+                      color={dlDxy12 !== null && dlDxy12 < -8 ? "#f87171" : dlDxy12 !== null && dlDxy12 > 8 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="人民币与外储"
+        >
+                    <GaugeCard
+                      title="人民币汇率传导（弱币买点 / 急升逆风）"
+                      values={fxArr.slice(-60)}
+                      current={fxLast}
+                      fmt={(v) => v.toFixed(2)}
+                      status={
+                        fxLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fxPct !== null && fxPct > 0.8
+                            ? { label: "极弱分位·弱币买点", tone: "ok" }
+                            : (fx12 !== null && fx12 < -2) || (fx3 !== null && fx3 < -2)
+                              ? { label: "急升逆风", tone: "warn" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v39 人民币→A 股传导（1994+）：民间「贬值=坏」不成立——3 月急贬后上证 12 月中位 +3.0%（贬值利好出口+政策松）；反向才是风险：3 月急升 → −3.5%、特有升值（剔除美元解释）<20% 分位 → −5.5%（主动升值=紧缩，两半 −31.5%/−5.4% 同号但 2008 主导前半）；弱币极弱分位（>80%）是买点 +9.6%（n=68，全在 2012+ episode 聚集、体制前无样本）。当前 USDCNY ${fxLast !== null ? fxLast.toFixed(2) : ""}、12 月 ${fx12 !== null ? (fx12 >= 0 ? "+" : "") + fx12.toFixed(1) + "%" : ""}（正=贬值）、3 月 ${fx3 !== null ? (fx3 >= 0 ? "+" : "") + fx3.toFixed(1) + "%" : ""}、水平 ${fxPct !== null ? Math.round(fxPct * 100) + "%" : ""} 分位、特有成分 ${fxIdio !== null ? (fxIdio >= 0 ? "+" : "") + fxIdio.toFixed(1) + "pp" : ""}——正处急升逆风形态（与 v37 强势段/VIX 买恐慌区多空并存）。`}
+                      color={fxPct !== null && fxPct > 0.8 ? "#5eead4" : (fx12 !== null && fx12 < -2) || (fx3 !== null && fx3 < -2) ? "#fbbf24" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="人民币中间价压力（市场价 − 中间价）"
+                      values={fxpArr.slice(-60)}
+                      current={fxpLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+                      status={
+                        fxpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : fxpPct !== null && fxpPct > 0.8
+                            ? { label: "裂口极宽·贬值压力", tone: "warn" }
+                            : fxpPct !== null && fxpPct < 0.2
+                              ? { label: "倒挂·升值压力", tone: "ok" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v50 中间价压力（市场价=中行牌价买卖中间，2010+）：正裂口=市场弱于中间价（贬值压力、逆周期因子托着）；倒挂=市场强于中间价（升值压力、央行压中间价护出口）。体制：2013 深倒挂 −0.78（升值压力时代）→ 2015 汇改 +0.95 → 2023-24 最宽 +1.15（逆周期因子强托）→ 2026 深倒挂。诚实否定：前瞻信号时代翻转——宽裂口 2015-01/02 后 12 月 −14.7%/−18.8%（资本外流螺旋）vs 2023-24 最宽裂口后 +8.6%~+21.6%（政策底反转），半样本前半 −14.7%/后半 +9.7% 翻转，不进记分卡。机制：裂口 vs USDCNY 12 月变化 ρ=+0.44（贬得越快托得越紧）。当前月均 ${fxpLast !== null ? (fxpLast >= 0 ? "+" : "") + fxpLast.toFixed(2) + "pp" : ""} = ${fxpPct !== null ? Math.round(fxpPct * 100) + "%" : ""} 分位——深倒挂，2013 以来最强升值压力：市场推着人民币走强而央行压着中间价，与 v47 IF 深贴水（内资对冲悲观）形成内外分歧画像。`}
+                      color={fxpPct !== null && fxpPct > 0.8 ? "#fbbf24" : fxpPct !== null && fxpPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+                    <GaugeCard
+                      title="中国外汇储备长波计"
+                      values={rxFx}
+                      current={rxFx12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        rxFx12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : rxFx12 < -10
+                            ? { label: "失血警戒带", tone: "danger" }
+                            : rxFx12 > 30
+                              ? { label: "景气热流带", tone: "warn" }
+                              : rxFx12 > 5
+                                ? { label: "温和流入带", tone: "warn" }
+                                : { label: "稳态带", tone: "ok" }
+                      }
+                      note={`v103 外储长波族（CN_FX_RESERVES 1978-12+ 48 年 421 月亿美元——库内最深中国序列 × CN_GOLD_RESERVES 同跨度 × IMF_GOLD 1992+ × USDCNY 中间价 1994+ × 基础货币，零新数据）：外储是新兴市场资产负债表的命门（1997 亚洲危机死亡机制：外储耗尽→货币崩），48 年中国活体。**体制四时代**：稀缺 1978-94（2→319 亿，1980 年甚至 **−13 亿**转负）→ 大积累 1994-2013（351→39932 亿，+26.8%/y × 20 年）→ 保卫战 2014-16（−25% 万亿防御）→ 稳态+购金 2017-（+1.3%/y）。**金储世纪转向**：1978 1280 万盎司 → 2000 **1267（22 年纹丝不动）** → 2015 5666 → 当前 7830（**6 倍世纪线**，三波：2015-16 +75% / 2018-19 +6% / 2022-26 +25%）；金价计份额 2000 年 2.1% → 当前 **9.4%**——从美债到黄金的储备哲学切换。**主发现一（外储→汇率传导律，活着的 IMF 机制）**：外储 12 月变化带 → 人民币 12 月：暴增 >+30% → **92% 升值** / 温和流入 22% 贬值概率 / 稳态 52% / 流出 <-10% → **+4.7% 贬值、77% 概率**——外储失血是贬值前兆（2015-16 三杀实验：外储 −25% × 上证 −27% × 人民币 +13.5%）。**主发现二（失血带是 A 股反向买点）**：流出 <-10% → 上证 12 月 **+7.3%/79%**（n=14，中国版恐慌底：2016 初/2008 末/2020）；暴增带也偏正 +6.1%/56%——**V 型非单调**：温和流入反而最弱（−1.2%）——热钱不是牛市燃料，2005-07 展示柜（外储 +52% × 上证 +451%）是时代孤本。**大诚实否定**：(1) IMF 覆盖度（外储/基础货币）死亡——高覆盖 >73% → 人民币反而 −1.8% 升值（管制汇率下 adequacy 无前瞻力）；(2) 外储增速 vs 贸易顺差 ρ **−0.56**（不是镜子！顺差高企的 2015-16 恰逢外储大降——资本账户主导制，外储变化反映的是资本流动不是贸易）；(3) 外储水平分位带 +3.8% vs +0.6% 近零差（水平零信号第七例，弱单调性存疑）。**当前画像**：外储 ${rxFx.length ? (rxFx[rxFx.length - 1] / 1e4).toFixed(2) + " 万亿" : ""} × 12 月 ${rxFx12 !== null ? (rxFx12 >= 0 ? "+" : "") + rxFx12.toFixed(1) + "%" : ""}（稳态带）× 金储份额 ${rxGoldShare !== null ? rxGoldShare.toFixed(1) + "%" : ""} × 覆盖度 ${rxCover !== null ? rxCover.toFixed(0) + "%" : ""} × 中间价 ${rxCny.length ? rxCny[rxCny.length - 1].toFixed(2) : ""}（12 月 ${rxCny12 !== null ? (rxCny12 >= 0 ? "+" : "") + rxCny12.toFixed(1) + "%" : ""} ${rxCny12 !== null && rxCny12 > 0 ? "贬值中" : "升值中"}）——盯外储 12 月增速破 −10%（贬值前兆 + A 股反向买点双触发器）。`}
+                      color={rxFx12 !== null && rxFx12 < -10 ? "#f87171" : rxFx12 !== null && (rxFx12 > 5 || rxFx12 < -5) ? "#fbbf24" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="中美 10 年期国债利差"
+                      values={spreadSeries}
+                      current={spreadLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
+                      status={
+                        spreadLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : spreadLast > 2
+                            ? { label: "极值正利差·人民币承压体制", tone: "warn" }
+                            : spreadLast > 0
+                              ? { label: "正利差", tone: "ok" }
+                              : { label: "倒挂（中债高于美债）", tone: "warn" }
+                      }
+                      note={`v31：当前 ${spreadLast !== null ? spreadLast.toFixed(2) + "pp" : ""} = 2002 年以来 99% 分位极值。诚实否定——利差动量对人民币几乎无传导（3 月变化 vs USDCNY 3 月变化 Spearman 仅 +0.16，利率平价在中国失效：结汇盘/中间价管理主导）。但极值正利差（>2pp）体制本身值得盯：该体制下人民币 12 月中位 −3.2% vs 中间区间 −0.0%（n=24，高度聚集 2024-25 属体制样本非独立观测）；同期上证 +12.4%（宽松伴生牛市）。`}
+                      color={spreadLast !== null && spreadLast > 2 ? "#fbbf24" : spreadLast !== null && spreadLast < 0 ? "#f87171" : "#94a3b8"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-cmd"
+        title="商品"
+        truth="同步放大的温度计 + 极端状态反向信号器；商品是均值回归机器、金是唯一例外；风险调整后不配做核心仓位，只配做信号源"
+      >
+        <GaugeSub title="世纪与超级周期"
+        >
+                    <GaugeCard
+                      title="商品世纪计（14 商品 35 年）"
+                      values={cmCu}
+                      current={cmCu12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        cmCu12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : cmCu12 < -30
+                            ? { label: "商品崩带", tone: "danger" }
+                            : cmCu12 > 30
+                              ? { label: "商品过热带", tone: "warn" }
+                              : { label: "中性带", tone: "ok" }
+                      }
+                      note={`v105 大宗商品世纪族（IMF PCPS 全球价月度镜像 14 商品 **统一 1992-2026 同窗 35 年**：金/铜/铝/镍/锌/铁矿石 + 油/欧气/煤 + 小麦/玉米/大豆/糖/棉花，12 新腿 + 库内金铜；中国腿螺纹钢/沪铜）：商品是「不生息的实体赌注」。**世纪实际回报榜（CPI 平减）**：金 **+4.6%/y** > 欧气 +4.4% > 铁矿 +3.1% > 铜 +3.0% > 油 +2.6% > 煤 +1.4% > 锌 +1.0% > 铝 +0.4% ≈ 0（豆/镍/玉/糖）> 棉 −1.2% > 麦 **−1.5%/y**——世纪累计金 +1057% vs 小麦 +45%；等权名义 +4.5%/y、实际仅 **+1.9%/y** vs 同窗标普 +8.7%/y——商品篮子跑输股指一半，农产品实际归零。超级周期：2002-07 **+22.8%/y**（赢家镍）→ 2012-17 −8.6%/y → 2017-22 +13.2%（欧气）→ 2022-26 +1.1% 平。**中美镜像传导**：等权 12 月 vs 中国 PPI 同步 ρ **+0.78**（lag6 +0.68）vs 美核心 CPI lag0 仅 +0.10（lag12 +0.40）——中国是商品国（同步强传导）、美国是服务国（钝感）→ **商品带→股指前瞻中美符号相反**：商品崩 <-30% → 标普 **+25.3%/100%**（n=11，需求恐慌买点）vs 上证 **−3.8%/27%**（通缩需求崩）；商品热 >+40% → 标普 +4.3%/58%、上证 −3.4%/42%（成本毒）。**中国需求腿（螺纹钢毒带）**：螺纹热 >+25% → 上证 **−9.6%/22%**（超额 −11.7pp）；钢厂利润热 >+25% → **−12.1%/24%**（n=29 最强空）；利润崩反而 +5.1%/67%——钢价/利润过热=政策紧缩前兆。**联动结构**：金 vs 工业品全样本 ρ +0.16，2008 危机 +0.72（QE 同涨）、2020 **−0.55**（真避险切换）；平均两两相关 0.27→0.38→0.45 逐代抬升——金融化让商品越来越一篮子。**大诚实否定**：商品 12 月热 >+40% → 自身前瞻 **−1.7%/49%**、崩 <-30% → +8.9%/60%——**商品是均值回归不是动量**（与股票恐慌律同构）；金实际 +4.57%/y vs 等权实际 +1.86%/y——35 年真对冲只有金。**当前画像（2026-09）**：等权 12 月 **+34.0%**（过热带边缘）：铜 ${cmCu12 !== null ? (cmCu12 >= 0 ? "+" : "") + cmCu12.toFixed(0) + "%" : ""}（距峰 +0% 创新高）× 油 ${cmOil12 !== null ? (cmOil12 >= 0 ? "+" : "") + cmOil12.toFixed(0) + "%" : ""} × 金 ${cmGold12 !== null ? (cmGold12 >= 0 ? "+" : "") + cmGold12.toFixed(0) + "%" : ""}（距 2026 峰 −18%）× 麦 ${cmWheat12 !== null ? (cmWheat12 >= 0 ? "+" : "") + cmWheat12.toFixed(0) + "%" : ""} × 铁矿 ${cmIron12 !== null ? (cmIron12 >= 0 ? "+" : "") + cmIron12.toFixed(0) + "%" : ""}（−54% 深坑）× 中国 PPI +5.7%（已传导）× 美核心 CPI +2.6%（仍钝感）——商品热+中国 PPI 起但螺纹未过热：成本毒未到上证毒带阈值。`}
+                      color={cmCu12 !== null && (cmCu12 < -30 || cmCu12 > 40) ? (cmCu12 < -30 ? "#f87171" : "#fbbf24") : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="商品超级周期计（相位钟）"
+                      values={scMini}
+                      current={scDev}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        scDev === null
+                          ? { label: "加载中", tone: "warn" }
+                          : scDev < -25
+                            ? { label: "深坑带", tone: "danger" }
+                            : scDev < -8
+                              ? { label: "冷带（价值区）", tone: "ok" }
+                              : scDev <= 8
+                                ? { label: "中性带（下跌中继）", tone: "warn" }
+                                : scDev <= 25
+                                  ? { label: "热带（持有区）", tone: "ok" }
+                                  : { label: "过热带", tone: "warn" }
+                      }
+                      note={`v107 商品超级周期解剖族（v105 十四商品面板当单一资产类别拆解，零新数据；卡面相位 = 铜/油/金/麦/铁矿五腿迷你等权偏离 60 月均线）：**周期编年（名义等权 1992=1.00 → 今 4.61）**：2001-10→2008-07 **81 个月 +293%**（真超级周期，含 2008-11 V 型与 2011 双顶）→ 2011-04→2016-01 **57 个月 −58%** 大熊 → 2020-04→2022-08 压缩版 28 个月 +200% → 2024-02 起当前上弦 27 个月 +34%——形态：超级周期约 7 年上涨 + 5 年下跌，疫情周期压缩到 2 年。**相位钟（偏离 60 月均线分带 → 等权前瞻，非单调）**：深坑 <-25% 12 月后 +8.5%/68%、**36 月后 +20.0%/96%**（n=25——超级周期的肉在 3 年窗）；冷带 36 月后 +5.8%/79%；热带 +8~25% 12 月后 **+21.0%/57%**（相位有动量）；过热带 12 月后 +13.9%/64%；**最差是中性带 ±8%：12 月后 −5.3%/35%**——价格贴均线不是安全区是下跌中继。相位≠冲量：偏离度（相位）12 月窗有延续性、12 月涨幅（冲量）均值回归（v105 热 >+40% → −1.7%）——两者合成：深坑冷带买（3 年窗）、热带可持有、警惕「中性」。**板块轮动钟**：2002-07 金属领涨 +6.0%/y（农产品 −5.9%）→ 2011-16 熊市农产品防御 +5.9% → 2020-22 能源 **+32.2%** → 2023-26 金属再领涨 +19.7%；**当前 12 月能源 +27.2% 反超金属 −17.5%**——周期晚期能源接力形态。**个体解剖（实际价 30 年分位）**：铜 **99**（30 年最贵）> 金 97 > 欧气 96 > 煤 81 > 油 75 ≈ 铝 75 > 铁矿 59 … 深价值端棉花 21、糖 34、镍 37；**金是唯一有 12 月动量持续性的商品（AR1 +0.38）**，其余 13 个全部 ≈0 或负（均值回归机器）；欧气是赌场（年波动 94.8%、65 个暴涨月 vs 69 个崩月）。**油铜识别器（Hamilton 反转）**：油涨铜跌（教科书供给冲击）→ 标普 **+12.0%/92% 不毒**；四态全正，最弱是油铜双涨（过热晚期）+6.8%/76%——**对美股而言商品过热比供给冲击更毒**（与 v105 商品热毒带一致）；油/铜比高低分位无分辨力（+10.3% vs +18.6%）。**铜博士重定性**：铜 12 月 vs 美国 CLI 同步 ρ **+0.59**、领先 6 月 +0.30，但 vs 工业生产无领先（lag+6 −0.09）、对中国 CLI 领先 6 月 +0.36——铜不是先行指标，是「与先行指标同步的温度计」。**当前深读（2026-09 面板）**：相位 ${scDev !== null ? (scDev >= 0 ? "+" : "") + scDev.toFixed(1) + "%" : ""}（${scPct !== null ? "历史第 " + scPct.toFixed(0) + " 分位" : ""}）× 距 2019 谷 77 个月（谷后等权 +136%）× 油/铜比 12 分位（铜极贵）× 油铜双涨：油 ${cmOil12 !== null ? (cmOil12 >= 0 ? "+" : "") + cmOil12.toFixed(0) + "%" : ""} × 铜 ${cmCu12 !== null ? (cmCu12 >= 0 ? "+" : "") + cmCu12.toFixed(0) + "%" : ""}（四态中最弱前瞻 +6.8%/76%）× 实际等权 35 年仅 +1.9%/y——**形态像 2006-07：超级周期晚期（铜实际价新高、能源开始接力、油铜双涨过热态）**。`}
+                      color={scDev !== null ? (scDev < -25 ? "#f87171" : scDev <= 8 && scDev >= -8 ? "#fbbf24" : scDev > 25 ? "#fbbf24" : "#5eead4") : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="波动结构与比值"
+        >
+                    <GaugeCard
+                      title="商品波动率结构计"
+                      values={vlWhVol}
+                      current={vlWhV}
+                      fmt={(v) => `${v.toFixed(0)}%`}
+                      status={
+                        vlWhV === null
+                          ? { label: "加载中", tone: "warn" }
+                          : vlWhP !== null && vlWhP > 80
+                            ? { label: "农产品波动毒带", tone: "danger" }
+                            : (vlCuP !== null && vlCuP > 80) || (vlOilP !== null && vlOilP > 80)
+                              ? { label: "工业品波动买点带", tone: "ok" }
+                              : { label: "常态波动带", tone: "ok" }
+                      }
+                      note={`v109 商品波动率结构族（v105-v108 拆完商品价格结构，本族拆第二维波动率；零新数据；卡面 = 小麦 12 月滚动年化波动）：**波动世纪榜（分年代中位年化波动）**：欧气 15%→22%→22%→**68%**（2020s 爆炸）、煤 12→21→19→30%、铁矿 5→23→32→27%、等权 7→12→9→**14%**；**等权波动聚集 AR1(12) +0.55 vs 标普 +0.32——商品的波动比股市更可预测**（高波动月后面还是高波动月，能源贡献主导）。**波动冲击前瞻的分裂人格（>80 分位高波动带 → 自身 12 月后）**：**小麦 −19.3%/11% vs 低波动带 +12.4%/73%**（农产品波动冲击 = 毒——供给冲击进行时，价格冲顶后崩）；同带里油 +5.6%/56%、铜 +4.1%/61%、金 +5.9%/68%、等权 +5.9%/57% vs 低波动 −4.6%/43%——**工业品/油高波动 = 需求恐慌 V 型买点**。同指标反着用：农产品恐慌要跑、工业品恐慌要接。**波动传染 ≠ 价格传染**：平均两两波动相关 1993-02 +0.00 → 2003-12 +0.34 → 2013-26 +0.23（没持续），而价格相关单调升 0.27→0.38→0.45——金融化让价格一篮子化、波动各吵各的；油波动 → 铜波动 ρ+0.24 弱传染。**欧气赌场解剖**：季节性全场最强（8 月 +4.8%/月、2 月 −2.6%；波动 1 月 59% 冬春高）；**暴涨 >+80% → 12 月后 −17.6%/43%（n=37）、崩 <-40% → +23.4%/79%（n=43）——赌场里唯一稳的规则是强均值回归**：暴涨做空、崩了买。**风险调整世纪榜（实际回报/波动，夏普式）**：金 **0.36**（第二名铜 0.15 的 2.4 倍）、铁矿 0.11、欧气 0.10、油 0.09、6 个商品 ≤0；等权 ≈0.0x vs 标普 0.54——**商品整体风险调整后不配做核心仓位：只配做信号源 + 金的单独配置**。**诚实否定**：等权波动五分位前瞻驼形非单调（Q1 低 −4.6%/43% 最差、Q3 +11.1%/70% 最高、Q5 高 +5.9%/57%），ρ+0.05——「低波动 = 自满顶」只有 Q1 端弱支持，波动水平本身不是择时器，**分板块看才有信号**（B 节分裂人格）。**当前画像（2026-10 面板）**：铜 12 月波动 ${vlCuV !== null ? vlCuV.toFixed(0) + "%" : ""}（${vlCuP !== null ? vlCuP.toFixed(0) + " 分位" : ""}）× 麦 ${vlWhV !== null ? vlWhV.toFixed(0) + "%" : ""}（${vlWhP !== null ? vlWhP.toFixed(0) + " 分位" : ""}）× 油 ${vlOilV !== null ? vlOilV.toFixed(0) + "%" : ""}（${vlOilP !== null ? vlOilP.toFixed(0) + " 分位" : ""}）——农产品波动常态（毒带未触发）；油/欧气波动若进 80 分位上方即触发「工业品买点带」（v107 能源板块 92 分位互证，与油高波动前瞻 +5.6%/56% 一致）。`}
+                      color={vlWhP !== null && vlWhP > 80 ? "#f87171" : "#5eead4"}
+                    />
+                    <GaugeCard
+                      title="金银比（避险 vs 工业的相对定价）"
+                      values={gsrArr.slice(-60)}
+                      current={gsrLast}
+                      fmt={(v) => v.toFixed(1)}
+                      status={
+                        gsrLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : gsrPct !== null && gsrPct > 0.8
+                            ? { label: "高分位·避险主导", tone: "warn" }
+                            : gsrPct !== null && gsrPct < 0.2
+                              ? { label: "低分位·银强（工业/投机热）", tone: "warn" }
+                              : { label: "中带", tone: "ok" }
+                      }
+                      note={`v52 金银比（COMEX 金/银，2016-11+）：金=纯避险+货币，银=半避险半工业——比值走阔=避险主导、工业弱；收窄=工业过热或投机逼仓。机制（最强工业反向同步器）：GSR 12 月变化 vs 铜 ρ=−0.66、vs 标普 −0.51、vs BDI −0.44（工业熄火时金相对银跑赢）。诚实否定：高分位后银 12 月 +62.5% 看似强劲，但 n=13 集中 2025-04/05 单一事件（GSR 100 峰=银逼空前夜），可评窗口全在贵金属牛内——降格画像不进记分卡。体制：2017 低 74 → 2020-04 COVID 峰 112 → 2021 重开 72 → 2026-01 银逼空 GSR 崩至 52.5（银 116.55）→ 银崩 −64% 至 41.6、金距峰 5446 也 −35%，GSR 重新走阔至 ${gsrLast !== null ? gsrLast.toFixed(1) : ""}（${gsrPct !== null ? Math.round(gsrPct * 100) + "%" : ""} 分位、近 3 月 +17.5% 急走阔）——投机泡沫通缩 + 工业读数走弱的合成信号，与铜金比（v38）互证。`}
+                      color={gsrPct !== null && (gsrPct > 0.8 || gsrPct < 0.2) ? "#fbbf24" : "#94a3b8"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-gold"
+        title="黄金"
+        truth="三重锚切换：2022 后央行买盘主导趋势、短期仍随实际利率；金对冲的是股灾不是股；负实际利率不是 boom 的条件"
+      >
+        <GaugeSub title="三重锚"
+        >
+                    <GaugeCard
+                      title="黄金三重锚计（动量 × 实际利率 × 体制）"
+                      values={gmGold}
+                      current={gmGold12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        gmGold12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : gmGold12 < -20
+                            ? { label: "弱动量死亡带", tone: "danger" }
+                            : gmGold12 > 20
+                              ? { label: "强动量带", tone: "ok" }
+                              : { label: "盘整带", tone: "warn" }
+                      }
+                      note={`v108 金的三重锚族（v106 杀了美元锚 ρ+0.05、v107 发现金是 14 商品唯一动量商品 AR1+0.38——本族验剩下两根锚 + 体制切换；零新数据）：**动量锚（带层 vs 规则层）**：金强动量 >+20% → 12 月后 **+11.6%/77%**、36 月后 +20.8%/76%（延续）；弱动量 <-20% → 12 月后 **−5.7%/29%**、36 月后 −4.2%/0%（n=7 死亡带——金的熊是长阴跌不是 V 型）；但 **10 月均线择时规则在金上无效（−0.1pp）**而在油 +3.1pp、铜 +3.1pp、十四商品等权 **+3.6pp**（在场仅 54%）——规则超额来自崩盘规避，油/铜/等权崩得深所以躲得起，金回撤浅恢复快不吃这套：**商品用均线、金用年度动量带**。**实际利率锚断代史（滚动 60 月 ρ(金 12 月, 实际利率 12 月增量)）**：1992-2002 −0.12（70% 月负）→ 2003-11 −0.00（52%）→ **2012-21 −0.67（97% 月负，教科书时代）** → **2022+ +0.15（0% 月负——锚彻底翻转）**；市场实际利率口径（10Y−盈亏平衡 2003+）全窗 ρ−0.40；水平带非单调：**正 0~2% 温和区金最强 +15.1%/75%** vs 高 >2% +3.1%/60%、负 <0% +2.3%/58%——「负实际利率=金 boom」folk 死亡（1970s 是例外不是规律）。**危机对冲铁证**：标普熊市带 12 月 <-15%（n=15）→ 金 12 月后 **+28.1%/100%**；牛市带 +7.9%/65%；股 ρ 中位 −0.05——金不是股的对冲是**股灾的对冲**。**金银比（沪金/沪银 2012+）**：比值高位 >80 分位 → 沪银 12 月后 **+34.0%/100%**（n=35）；低位 <20 分位 → −20.2%/0%——白银是高贝塔金 + 比值强均值回归。**体制切换（2022 分界）**：旧体制 波动 12% × AR1 +0.28 × 利率敏感 −0.27 × 股ρ −0.08 × **+5.5%/y** → 新体制 波动 14% × **AR1 +0.59** × 利率敏感 −0.18（减半）× 股ρ +0.06 × **+18.4%/y**——v103 央行购金 6× 的市场投影。**大诚实否定**：金 10 年滚动实际年化中位 +4.3%、最差 −4.7%、**负十年占 23%**（最差窗 1992-2002）——金不是保证的通胀对冲，四分之一个十年亏实际购买力；高通胀 >4% → +6.1%/72% vs 低通胀 +4.2%/59%——短期通胀对冲只有弱版本。**当前画像（2026-10）**：金 ${gmGold.length ? gmGold[gmGold.length - 1].toFixed(0) : ""} × 12 月 ${gmGold12 !== null ? (gmGold12 >= 0 ? "+" : "") + gmGold12.toFixed(1) + "%" : ""} × 10 月均线${gmMa10 === null ? "" : gmMa10 ? "上方" : "下方（盘整）"} × 事后实际利率 ${gmReal !== null ? (gmReal >= 0 ? "+" : "") + gmReal.toFixed(2) + "%" : ""}（正 0~2% 温和区=历史最强带边缘）× 金银比 ${gmRatio !== null ? gmRatio.toFixed(0) : ""}（60 分位中性）× 新体制年化 +18%/y——盘整在最强实际利率带里：带层动量归零、体制层顺风未变。`}
+                      color={gmGold12 !== null && gmGold12 < -20 ? "#f87171" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="实际利率 × 金价"
+        >
+                    <GaugeCard
+                      title="美国实际利率 × 金价（压制修复）"
+                      values={rrArr.slice(-60)}
+                      current={rrLast}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
+                      status={
+                        rrLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : rrPct !== null && rrPct > 0.8
+                            ? { label: "利率极高位·金价买点形态", tone: "ok" }
+                            : rrPct !== null && rrPct < 0.2
+                              ? { label: "利率极低位·金价已兑现", tone: "warn" }
+                              : { label: "中性", tone: "ok" }
+                      }
+                      note={`v40 反教科书（2003+）：同期负相关真实且强（ρ=−0.45；2022+ 反而更紧 −0.81 vs −0.52——「实际利率-金价失效」是日线观感、月频 12 月变化口径不成立，只是 beta 从 −0.19 减半至 −0.08，官方买盘垫底，中国储备 2023-24 +14.7%/+13.4%）；但前瞻正号——实际利率 12 月急升后金价 12 月 +12.3%、水平 >80% 分位 → +21.5%（n=54；剔除 2022+ 仍 +14.0%）：金价是「被利率压制的修复」不是「利率的朋友」，利率急降时涨幅已同期兑现（+26.9%）前瞻只剩 +1.6%。当前 10Y 实际利率 ${rrLast !== null ? (rrLast >= 0 ? "+" : "") + rrLast.toFixed(2) + "%" : ""}、12 月 ${rr12 !== null ? (rr12 >= 0 ? "+" : "") + rr12.toFixed(2) + "pp" : ""}、滚动 ${rrPct !== null ? Math.round(rrPct * 100) + "%" : ""} 分位 = 极高位买点形态；金价 12 月 ${au12v !== null ? (au12v >= 0 ? "+" : "") + au12v.toFixed(1) + "%" : ""} 同期被压（与 v38 恐慌期不兑现、v26 购金潮三重印证）。`}
+                      color={rrPct !== null && rrPct > 0.8 ? "#5eead4" : rrPct !== null && rrPct < 0.2 ? "#fbbf24" : "#94a3b8"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="央行购金与管制溢价"
+        >
+                    <GaugeCard
+                      title="中国央行黄金储备 12 月增量"
+                      values={gold}
+                      current={gold12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}万盎司`}
+                      status={
+                        gold12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : gold12 > 0
+                            ? { label: "增持中·金价确认器", tone: "ok" }
+                            : { label: "减持（罕见）", tone: "warn" }
+                      }
+                      note={`v28 翻案（v26 曾判"央行购金无免费源"）：三大购金潮（2019-05/2023-04/2025-04）后 12 月金价 +33.7% / +16.7% / +46.5%，3/3 命中；买入月中位 +29.2% vs 非买入 +4.7%（2017+，n=40/66）。注意金价同期处 secular bull，动量与购金共线。当前总储备 ${goldLast !== null ? goldLast.toFixed(0) + " 万盎司" : ""}。`}
+                      color={gold12 !== null && gold12 > 0 ? "#5eead4" : "#fbbf24"}
+                    />
+                    <GaugeCard
+                      title="沪金溢价（上海金 − 纽约金 × 汇率）"
+                      values={gpArr.slice(-60)}
+                      current={gpLast}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2) + "pp"}
+                      status={
+                        gpLast === null
+                          ? { label: "加载中", tone: "warn" }
+                          : gpPct !== null && gpPct > 0.8
+                            ? { label: "高溢价·抢金焦虑", tone: "warn" }
+                            : gpPct !== null && gpPct < 0.2
+                              ? { label: "深折价·国内需求弱", tone: "ok" }
+                              : { label: "中带", tone: "ok" }
+                      }
+                      note={`v51 沪金溢价（AU0 主连 vs COMEX GC 主连×USDCNY/31.1035，2016-11+）：上海金贵过折算价 = 进口配额/资本管制的影子价格——贬值焦虑、避险抢购、资产荒都会推高它。体制：2017-19 管制时代 +1.2~+1.6pp → 2020 疫后折价 −1.2（COMEX 暴涨国内平静）→ 2023-09 记录级 +4.4pp（购房需求崩塌+央行购金+资产荒）→ 2026 折价年 −0.4。机制：溢价 vs 中间价裂口（v50）ρ=+0.54 双影子互证；vs 金价同期涨幅 ρ=−0.35——是逆势抢金而非追涨动量。前瞻：高溢价 >80% 分位后 COMEX 金 12 月 +37.9%（半样本 +28.9%/+39.7% 一致）、沪金 +33.6%、上证 +9.2%；但可评窗口 2021-10 起全落在金牛市内，n=14 集中 2023-24，无法与「金一直涨」干净分离——按纪律降格画像不进记分卡；2026 折价年与本周金价 −9% 互为反向印证。当前月均 ${gpLast !== null ? (gpLast >= 0 ? "+" : "") + gpLast.toFixed(2) + "pp" : ""} = ${gpPct !== null ? Math.round(gpPct * 100) + "%" : ""} 分位。`}
+                      color={gpPct !== null && gpPct > 0.8 ? "#fbbf24" : gpPct !== null && gpPct < 0.2 ? "#5eead4" : "#94a3b8"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-intl"
+        title="跨境与国际"
+        truth="定律地理学：买恐慌美欧活、日本死——反向恐慌是制度产物不是市场通律；美股→A 股月度传导为零"
+      >
+        <GaugeSub title="中美联动"
+        >
+                    <GaugeCard
+                      title="中美股市联动温度计（脱钩计）"
+                      subtitle="滚动 12 月相关 × 上证/标普比值"
+                      values={lnSh.vals.slice(-120)}
+                      current={lnCorr}
+                      fmt={(v) => (v >= 0 ? "+" : "") + v.toFixed(2)}
+                      status={
+                        lnRatioPct === null
+                          ? { label: "加载中", tone: "warn" }
+                          : lnRatioPct > 80
+                            ? { label: "相对泡沫带", tone: "danger" }
+                            : lnRatioPct < 20
+                              ? { label: "史低棘轮带", tone: "warn" }
+                              : { label: "脱钩常态带", tone: "ok" }
+                      }
+                      note={`v91 中美联动族（CN_SHCOMP 1990+ 36 年 × US_SPX，可评重叠 2004+ 274 月，零新数据）：全球因子 vs 本地因子的 A 股定价分野首次直检。**主发现一（美股→A 股月度传导三年代全零，大诚实否定）**：SPX 3 月回报 vs A 股次 3 月 ρ 2005-14 **−0.00**、2015-19 **−0.10**、2020-26 **−0.05**——月度尺度上美股对 A 股零领先信息（「美股涨 A 股跟涨」叙事定量证伪；隔夜情绪或有、月度没有）；美股上月跌 >5% 时 A 股次月反而 **+1.4%**（独立超跌反弹）。**主发现二（单向棘轮：极贵崩、极便宜不涨）**：上证/标普比值 >80 分位（>2.06）→ A 股 12 月 **−16.5%/23%**（2007/2015 双顶确认，与 v34 ERP/v59 大小盘钟同构相对贵=卖）；**<20 分位（<0.84）→ 仅 +1.2%/55% 均值回归失败**——A 股相对便宜不是买点（价值陷阱 20 年），比值是单向棘轮不是钟摆。**主发现三（当前史低活体）**：比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} = **${lnRatioPct !== null ? Math.round(lnRatioPct) + "" : ""}% 分位**（2007 峰 3.84 → 2026-10 史低 0.47，**−87%**；近 10 年 −65%）——A 股 vs 美股超长期跑输幅度史无前例。**相关体制诚实项**：滚动 12 月相关年代稳定 +0.28~+0.39；体制带前半/后半完全翻转（高相关前半 −16.2%/19% 2008 危机体 vs 后半 +8.0%/83% 共振体）判读级；机制腿：相关 vs VIX ρ+0.26 弱（恐慌略趋同）、vs 美元 ρ+0.02 零；高相关体制下美股上月跌 >3% → A 股当月 −0.6% vs 低相关体制 +1.5%（体制放大存在但 n=13 小）。**当前画像**：滚动相关 ${lnCorr !== null ? (lnCorr >= 0 ? "+" : "") + lnCorr.toFixed(2) : ""}（偏高·再挂钩中）× 比值 ${lnRatio !== null ? lnRatio.toFixed(2) : ""} 史低棘轮带 × 上证 12 月 ${lnSh12 !== null ? (lnSh12 * 100 >= 0 ? "+" : "") + (lnSh12 * 100).toFixed(1) + "%" : ""} vs 标普 ${lnSpx12 !== null ? (lnSpx12 * 100 >= 0 ? "+" : "") + (lnSpx12 * 100).toFixed(1) + "%" : ""} × VIX 28.4——史低比值 + 再挂钩 = 美股若回撤 A 股难独善；盯比值 >0.84（脱离棘轮带=修复开始）与相关破 0.6（全球一体=美股回调放大器）。`}
+                      color={lnRatioPct !== null && lnRatioPct > 80 ? "#f87171" : lnRatioPct !== null && lnRatioPct < 20 ? "#fbbf24" : "#34d399"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="日本"
+        >
+                    <GaugeCard
+                      title="定律出境计（日经）"
+                      values={ivN225}
+                      current={ivChg12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`}
+                      status={
+                        ivChg12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : ivChg12 < -20
+                            ? { label: "世纪陷阱带", tone: "danger" }
+                            : ivVol63 !== null && ivVol63 > 23
+                              ? { label: "高波动常态带", tone: "warn" }
+                              : { label: "水平零分辨带", tone: "ok" }
+                      }
+                      note={`v102 国际验证族（JP_N225 日经 1949+ 78 年 FRED 镜像——库中最深股指 × JP_RATE 1953 × JP_CPI 1955 × EA_HICP × DE_10Y 70 年）：101 族美国定律首次出国受审。**主发现一（反向恐慌族被日经处决）**：日经 12 月深跌 <-20% → 此后 12 月仅 **+2.7%/54%**、超额 **−6.4pp**（美股同带 +20.4%/92%）——-20% 带不是买点是飞刀；更深 <-30% 才 +19.0%/74%（只有世纪极值弹得动）；半样本前半 +25.6% vs 后半 −4.0%——规律随时段漂移，非结构不变量。零利率时代内深跌 → **−4.9%**（美国定律在失去的三十年里死亡）。**主发现二（波动恐慌同样失效）**：63 日已实现波动 >80 分位（恐慌带）→ +6.2%/61%，反而 <20 分位死水带 +11.7%/83%——高波动在日经标记的不是底是续跌。**主发现三（水平不择时完美复制）**：200DMA 热 +9.6% / 常态 +9.2% / 冷 +8.8% 三带全无差（水平零信号第六例，v92/94/97/99/101 同款——这条美国定律是真普适）。**日本实验室**：零利率 25 年（n=276 月）12 月前瞻 +9.2%/70% vs 高利率时代 +9.6%/70%（利率水平对股市零影响）；实际回报 1970-2022 名义 +15176% vs CPI 平减后 +2478%（通胀吃掉 6/7）；1990-2012 年化 **−5.4%/y** → 2013-2026 **+12.4%/y**（安倍体制一切两段）；世纪顶 1989-12（38916 点）→ 2024-02 才收复——**34 年来回**，谷底 −81%。**机制**：美股恐慌底有联储+财政兜底（v99/v101 实验场的 V 型），日经世纪熊无此结构——反向恐慌是制度产物不是市场通律。**当前画像**：日经 12 月 ${ivChg12 !== null ? (ivChg12 >= 0 ? "+" : "") + ivChg12.toFixed(0) + "%" : ""} × 波动 ${ivVol63 !== null ? ivVol63.toFixed(0) + "%" : ""}（90 分位恐慌带——在日无买点含义）× 200DMA ${ivMa200 !== null ? (ivMa200 >= 0 ? "+" : "") + ivMa200.toFixed(0) + "%" : ""}（冷带——无信号）× 日 10Y ${ivJp10Last !== null ? ivJp10Last.toFixed(2) + "%" : ""} × 德 10Y ${ivDe10Last !== null ? ivDe10Last.toFixed(2) + "%" : ""} × 欧元区 HICP ${ivEaCpi12 !== null ? (ivEaCpi12 >= 0 ? "+" : "") + ivEaCpi12.toFixed(1) + "%" : ""}——高波动+冷 200DMA 在美国读作买点组合、在日读作噪声（置信度按国别分账）。`}
+                      color={ivChg12 !== null && ivChg12 < -20 ? "#f87171" : ivVol63 !== null && ivVol63 > 23 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+        <GaugeSub title="欧洲"
+        >
+                    <GaugeCard
+                      title="欧洲世纪计（四国股指）"
+                      values={epFr}
+                      current={epFr12}
+                      fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                      status={
+                        epFr12 === null
+                          ? { label: "加载中", tone: "warn" }
+                          : epFr12 < -20
+                            ? { label: "深跌买点带", tone: "danger" }
+                            : epFr12 > 30
+                              ? { label: "热潮退潮带", tone: "warn" }
+                              : { label: "常态无信号带", tone: "ok" }
+                      }
+                      note={`v104 欧洲世纪面板族（OECD 股指月度镜像：FR_SP 法国 1955+ **72 年 862 月（面板最深）** × GB_SP 英国 1957+ 69 年 × DE_SP 德国 1960+ 67 年 × EZ_SP 欧元区 1986+ 39 年——yahoo 日线被 429 挡，月度镜像是欧洲腿现实最优解）：v102 只审了日本一国，欧洲四国是第二现场。**主发现一（反向恐慌族在欧洲复活）**：四国合并 12 月深跌 <-20%（n=231）→ 此后 12 月 **+16.6%/73%**（基准 +8.1%，超额 +8.5pp）；更深 <-30% n=87 → **+26.2%/91%**；逐国：英 +20.3%/79%、德 +16.0%/72%、法 +15.1%/76%、欧元区 +11.9%/64%——对比 v102 日经同带仅 **+2.7%/54%（死刑）**：定律地理学成形——美欧活、日本死（世纪熊无兜底结构）。分世纪：1990 前 +25.9%/85% vs 1990 后 **+12.0%/66%**——现代化衰减但未死。**主发现二（波动恐慌带四国全活）**：12 月滚动波动 >80 分位恐慌带：英 +14.6%/85%、德 +11.3%/71%、法 +17.0%/73%、欧元区 +19.0%/85%——全面跑赢死水带（+4.8~13.4%）；日经是全球唯一反例。**主发现三（10 月均线冷带跑赢热带——欧洲特色）**：冷 <-10%：英 +17.9% vs 热 +10.2%；德 +14.2% vs +9.2%；法 +13.6% vs +11.2%；深冷 <-25% 四国胜率全部 100%（n=4-8 小样本）——与美股 200DMA 零信号（v92 六例）不同，但与深跌带高度重叠、非独立水平信号。**实验场**：德国最深熊不是 2008（−54%）而是 **2003 科技熊 −68%**；英国战后最深 1974-12 **−70%**（石油危机）；2008 四国同步 V 型：谷底 12 月后 +46~49%；月度粒度漏掉 2020 闪崩（诚实）。**大诚实否定**：深跌带 3 月前瞻英国 **−2.8%/44%**（飞刀还在落，12 月窗才有肉）；EZ_SP 止 2026-01（陈旧 9 月，当前画像不采信）。**当前画像**：法国 12 月 ${epFr12 !== null ? (epFr12 >= 0 ? "+" : "") + epFr12.toFixed(0) + "%" : ""} × 英国 ${epGb12 !== null ? (epGb12 >= 0 ? "+" : "") + epGb12.toFixed(0) + "%" : ""} × 德国 ${epDe12 !== null ? (epDe12 >= 0 ? "+" : "") + epDe12.toFixed(0) + "%" : ""}（${epFr.length ? "1955 年以来第 " + Math.round((epFr.filter((x) => x < epFr[epFr.length - 1]).length / epFr.length) * 100) + " 分位" : ""}）——无深跌、无热潮：欧洲在两律的盲区里。`}
+                      color={epFr12 !== null && epFr12 < -20 ? "#f87171" : epFr12 !== null && epFr12 > 30 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
+      <GaugeGroup
+        id="gauge-synth"
+        title="合成仪表"
+        truth="40 条规则 → 复合风险分 R：胜率杀伤不是收益杀伤；R 是仪表不是方向盘，等恐慌旗第二盏亮"
+      >
+        <GaugeSub title="总闸"
+          slots={
+            <>
+              <div className="rounded-lg border border-border bg-bg/40 p-3">
+                <SurveyVsModelCard history={modelHistory} />
+              </div>
+            </>
+          }
+        >
+                    <GaugeCard
+                      title="总记分卡计（复合风险分 R）"
+                      values={bfBf.vals}
+                      current={tmDn}
+                      fmt={(v) => `${v}/6`}
+                      status={
+                        tmDn + tmPn === 0
+                          ? { label: "加载中", tone: "warn" }
+                          : tmPn >= 2
+                            ? { label: "买点共振区（恐慌旗 ≥2）", tone: "ok" }
+                            : tmDn >= 4
+                              ? { label: "旗海危险区", tone: "danger" }
+                              : tmDn >= 2
+                                ? { label: "多旗警戒区", tone: "warn" }
+                                : { label: "风平浪静区", tone: "ok" }
+                      }
+                      note={`v111 总记分卡族（收官族：v4-v110 的 40 条记分卡规则收敛成一个复合风险分 R = 危险旗比例 − 恐慌旗比例；14 旗全版跑在电池（油毒/IP 过热/信贷热/储蓄透支/估值棘轮/资本份额/核心剪刀差/曲线倒挂/对冲失效 + VIX 恐慌/股深跌/利差危机/商品崩/深收缩，1990-2026 436 月），卡面 = 前端 8 旗快版实时面板 × 巴菲特指标曲线（最强危险腿）；零新数据）：**胜率杀伤不是收益杀伤（主发现）**：R 五分位对股 12 月后中位收益**不单调**（Spearman −0.10，第 4 档 +18.4% 反而高——2021 类过热后仍有大年），但**胜率单调递减 85% → 84% → 73% → 68%**——风险分高不杀中位数、杀确定性；危险旗 0 面 +14.5%/87% → 2 面 74% → **≥4 面 57%**（n=7）。**恐慌旗共振独立复证**：≥2 面 → 股 12 月后 **+23.9%/92%**（n=12，与 v100 的 8 旗版 +29.1%/100% 不同旗集同结论——买点共振是全库最稳的结构）。**历史三峰同高 0.44**：1996-10、2000-07、2021-04（前两峰 12-18 月内见大顶，第三峰后 2022 熊）——R 见 0.4+ 是「进入顶部时区」不是「立即崩」。**动态仓位回测（大诚实）**：weight = 1 − 0.5·max(0, R) 月度去风险——年化 9.4% = 全持 9.4%，波动 16.0 vs 16.7，回撤 −44 vs −46.7%，夏普式 0.59 vs 0.57：**月度去风险几乎无用（均仓位 0.95）——R 是仪表不是方向盘**，与 v92「估值 12 月窗零分辨」一致。**旗间独立性好**：14 旗两两相关均值 +0.06（四面旗测四个器官在扩展版仍成立），最大 P3↔P4 利差危机×商品崩 +0.71（同一次衰退的两张脸）；危险/恐慌同时点亮仅 9.4%。**拟合警告**：阈值取自各族原检验（样本内）未重优化——样本外衰减一半仍是可用仪表，当收益预测器是过度拟合。**当前读数（前端 8 旗快版实时）**：危险旗 ${tmDn}/6${tmOn.length ? "（" + tmOn.filter((x) => x !== "VIX 恐慌" && x !== "股深跌").join("、") + "）" : ""} × 恐慌旗 ${tmPn}/2${tmOn.some((x) => x === "VIX 恐慌" || x === "股深跌") ? "（" + tmOn.filter((x) => x === "VIX 恐慌" || x === "股深跌").join("、") + "）" : ""}；电池 14 旗全版（2026-04 数据月）R **+0.33 处 90 分位线上方**（三峰 0.44 同区）——高位徘徊：不杀收益、杀胜率，等恐慌旗第二盏亮（买点共振触发器）。`}
+                      color={tmDn >= 4 ? "#f87171" : tmDn >= 2 ? "#fbbf24" : "#5eead4"}
+                    />
+        </GaugeSub>
+      </GaugeGroup>
     </div>
   );
 }
@@ -5613,7 +5987,7 @@ function LaborMomentumCard() {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
         <GaugeCard
-          title="Sahm 规则读数"
+          title="萨姆规则读数（Sahm）"
           values={sahm}
           current={sahmLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
@@ -5630,7 +6004,7 @@ function LaborMomentumCard() {
           color={sahmLast !== null && sahmLast >= 0.5 ? "#f87171" : sahmLast !== null && sahmLast >= 0.3 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="初请较 12m 低点"
+          title="初请失业金较 12 个月低点"
           values={ic}
           current={icLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
@@ -5647,7 +6021,7 @@ function LaborMomentumCard() {
           color={icLast !== null && icLast > 8 ? "#f87171" : icLast !== null && icLast > 5 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="非农就业 3 月变化"
+          title="非农就业 3 个月变化"
           values={pay3}
           current={p3Last}
           fmt={(v) => `${v >= 0 ? "+" : ""}${Math.round(v)}k`}
@@ -5664,7 +6038,7 @@ function LaborMomentumCard() {
           color={p3Last !== null && p3Last < 0 ? "#f87171" : p3Last !== null && p3Last < 100 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="失业率 12m 变化"
+          title="失业率 12 个月变化"
           values={un12}
           current={u12Last}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}pp`}
@@ -5725,14 +6099,14 @@ function CreditPanicCard() {
   return (
     <div>
       <div className="flex items-baseline gap-3 flex-wrap">
-        <h3 className="text-sm font-medium text-text">信用与恐慌仪表</h3>
+        <h3 className="text-sm font-medium text-text">美国信用与恐慌仪表</h3>
         <span className="text-[11px] text-muted">
           BAA 12m 走扩（1953+）· BAA 水平分位 · VIX 滚动分位体制（1990+，v36 升级）· 高收益利差（2023-11 起，FRED 付费墙后仅近 3 年）
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-2">
         <GaugeCard
-          title="BAA 利差 12m 走扩"
+          title="美国公司债利差（Baa−10Y）12 个月走扩"
           values={baaChg}
           current={chgLast}
           fmt={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}bp`}
@@ -5749,7 +6123,7 @@ function CreditPanicCard() {
           color={chgLast !== null && chgLast > 75 ? "#f87171" : chgLast !== null && chgLast > 25 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="BAA 水平历史分位"
+          title="美国公司债利差水平历史分位"
           values={baa}
           current={baaLast}
           fmt={(v) => `${v.toFixed(2)}pp / ${pctile === null ? "-" : pctile.toFixed(0)}%分位`}
@@ -5783,7 +6157,7 @@ function CreditPanicCard() {
           color={vixPct !== null && vixPct >= 0.9 ? "#5eead4" : vixLast !== null && vixLast > 30 ? "#f87171" : vixLast !== null && vixLast > 20 ? "#fbbf24" : "#5eead4"}
         />
         <GaugeCard
-          title="高收益债利差 OAS"
+          title="高收益债利差（OAS）"
           values={hy}
           current={hyLast}
           fmt={(v) => `${v.toFixed(2)}%`}
@@ -5815,35 +6189,15 @@ function CreditPanicCard() {
 function ResearchGaugesSection({ modelHistory }: { modelHistory: ProbPoint[] }) {
   return (
     <section>
-      <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-3 px-1">
-        研究仪表盘 · v4–v111 因子检验成果（111 族 · 40 条记分卡规则）
+      <h2 className="text-xs uppercase tracking-[0.2em] text-muted mb-2 px-1">
+        研究仪表盘 · v4–v111 因子检验成果（111 族 · 40 条记分卡规则）· 按资产轴分组
       </h2>
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div className="card p-5 xl:col-span-2">
-          <SurveyVsModelCard history={modelHistory} />
+      <GaugeGroupsProvider defaultId="gauge-us">
+        <GaugeNav />
+        <div className="mt-3 space-y-4">
+          <CNActivationCard modelHistory={modelHistory} />
         </div>
-        <div className="card p-5">
-          <GlobalClockCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <FundingPressureCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <CreditSurveyCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <CostShockCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <CNActivationCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <LaborMomentumCard />
-        </div>
-        <div className="card p-5 xl:col-span-3">
-          <CreditPanicCard />
-        </div>
-      </div>
+      </GaugeGroupsProvider>
     </section>
   );
 }
